@@ -33,3 +33,7 @@ htmlcov
 .hypothesis
 .mutmut-cache
 benchmark/faux_models/*
+
+# Rust
+Cargo.lock
+target/
