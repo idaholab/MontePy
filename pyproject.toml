@@ -61,7 +61,7 @@ doc = [
 	"pydata_sphinx_theme",
 	"sphinx-favicon",
 	"sphinx-copybutton",
-  	"sphinx_autodoc_typehints<3.18",
+  	"sphinx_autodoc_typehints>=3.17.8",
 	"autodocsumm",
 	"jupyterlite-sphinx>=0.22",
 	"jupyterlite-pyodide-kernel",
