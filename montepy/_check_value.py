@@ -30,7 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import copy
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from enum import EnumType
 import functools
 
@@ -51,23 +51,46 @@ if sys.version_info >= (3, 14):  # pragma: no cover
     _UNION_TYPES = _UNION_TYPES[:-1]
 
 
+def _checks_iterable_items(arg_type) -> bool:
+    """Whether ``arg_type`` is, or has a union member that is, ``Iterable[...]``.
+
+    Checking an argument against ``Iterable[...]`` iterates over it, which
+    would use up a one-shot iterator such as a generator.
+    """
+    if isinstance(arg_type, typing.TypeAliasType):
+        arg_type = arg_type.__value__
+    if isinstance(arg_type, typing._AnnotatedAlias):
+        arg_type = typing.get_args(arg_type)[0]
+    if isinstance(arg_type, _UNION_TYPES):
+        return any(_checks_iterable_items(arg) for arg in typing.get_args(arg_type))
+    return typing.get_origin(arg_type) is Iterable and bool(typing.get_args(arg_type))
+
+
 def _prepare_type_checker(func, arg_spec, none_ok):
     arg_type = arg_spec.annotation
     if arg_type is inspect._empty:
         return
     if isinstance(arg_type, str):
         arg_type = None
+        materialize = None
     else:
         arg_type = typing.get_type_hints(func, include_extras=True)[arg_spec.name]
+        materialize = _checks_iterable_items(arg_type)
 
     def type_evaler(arg):
-        nonlocal arg_type
+        nonlocal arg_type, materialize
         # if annotations are used; evaluate on first call
         if arg_type is None:
             arg_type = typing.get_type_hints(func, include_extras=True)[arg_spec.name]
-        return check_type_and_value(
+            materialize = _checks_iterable_items(arg_type)
+        # Checking the items would use up an iterator, so check, and pass on,
+        # a list of them.
+        if materialize and isinstance(arg, Iterator):
+            arg = list(arg)
+        check_type_and_value(
             func.__qualname__, arg_spec.name, arg, arg_type, none_ok=none_ok
         )
+        return arg
 
     return type_evaler
 
@@ -79,6 +102,10 @@ def args_checked(func: Callable):
     This will read the type annotations for all arguments and enforce that the argument is of
     that type at run-time.
     Value restrictions can also be applied as well with ``typing.Annotated``.
+
+    Checking an argument annotated as ``Iterable[...]`` iterates over it. So a
+    one-shot iterator, such as a generator, given for one is converted to a
+    ``list``, and the function gets that list.
 
     Examples
     ^^^^^^^^
@@ -175,6 +202,9 @@ def args_checked(func: Callable):
         # checking here and is left to raise its own TypeError from the
         # real call below, same as bind() would have raised, just without
         # duplicating that validation up front.
+        # A checker returns the value to pass on: a one-shot iterator is
+        # replaced with a list, since checking its items uses it up.
+        new_args = None
         for i, val in enumerate(args):
             if i < num_positional:
                 checkers = arg_checkers[positional_names[i]]
@@ -183,7 +213,13 @@ def args_checked(func: Callable):
             else:
                 continue
             for checker in checkers:
-                checker(val)
+                checked = checker(val)
+                if checked is not val:
+                    if new_args is None:
+                        new_args = list(args)
+                    new_args[i] = val = checked
+        if new_args is not None:
+            args = new_args
         for name, val in kwargs.items():
             checkers = arg_checkers.get(name)
             if checkers is None:
@@ -191,7 +227,9 @@ def args_checked(func: Callable):
                     continue
                 checkers = var_keyword_checkers
             for checker in checkers:
-                checker(val)
+                checked = checker(val)
+                if checked is not val:
+                    kwargs[name] = val = checked
         try:
             return func(*args, **kwargs)
         except Exception as e:
