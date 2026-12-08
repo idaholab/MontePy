@@ -1066,13 +1066,36 @@ class TestBinRoundTrip:
         fm = TallyMultiplier(
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
         )
-        bin_ = MultiplierBin([MultiplierSet(2.0, 27, [Reaction(102)])])
-        fm.add_bin(bin_)
-        fm.remove_bin(bin_)
-        assert bin_ not in fm.bins
+        bin_set = MultiplierBin([MultiplierSet(2.0, 27, [Reaction(102)])])
+        fm.add_bin(bin_set=bin_set)
+        fm.remove_bin(bin_set=bin_set)
+        assert bin_set not in fm.bins
         text = fm.mcnp_str()
         assert "27" not in text
         verify_export(fm)
+
+    def test_add_bin_multiplier_set(self):
+        fm = TallyMultiplier(
+            Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
+        )
+        mat = montepy.Material(number=27)
+        fm.add_bin(mat & Reaction.N_2N)
+        assert fm.bins[1] == MultiplierBin([MultiplierSet(1.0, 27, [Reaction(16)])])
+        assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
+        verify_export(fm)
+
+    def test_add_bin_multiplier_set_to_blank(self):
+        fm = TallyMultiplier()
+        fm.number = 4
+        mat = montepy.Material(number=27)
+        fm.add_bin(bin_set=mat & Reaction.N_2N)
+        assert fm.bins == [MultiplierBin([MultiplierSet(1.0, 27, [Reaction(16)])])]
+        assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
+
+    def test_add_bin_rejects_other_types(self):
+        fm = TallyMultiplier()
+        with pytest.raises(TypeError):
+            fm.add_bin(Reaction.N_2N)
 
     def test_multiplier_set_material_object_resolves_live(self):
         mat = montepy.Material()

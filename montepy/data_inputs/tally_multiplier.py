@@ -1795,27 +1795,32 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
 
     @args_checked
     @needs_full_cst
-    def add_bin(self, bin_: MultiplierBin) -> None:
+    def add_bin(self, bin_set: MultiplierBin | MultiplierSet) -> None:
         """Add a bin set to this FM card.
+
+        A :class:`MultiplierSet` is added as a bin set of that one set, so
+        ``fm.add_bin(mat & Reaction.N_2N)`` works.
 
         Parameters
         ----------
-        bin_ : MultiplierBin
+        bin_set : MultiplierBin | MultiplierSet
             The bin set to add.
         """
-        self._bins.append(bin_)
+        if isinstance(bin_set, MultiplierSet):
+            bin_set = MultiplierBin([bin_set])
+        self._bins.append(bin_set)
 
     @args_checked
     @needs_full_cst
-    def remove_bin(self, bin_: MultiplierBin) -> None:
+    def remove_bin(self, bin_set: MultiplierBin) -> None:
         """Remove a bin set from this FM card.
 
         Parameters
         ----------
-        bin_ : MultiplierBin
+        bin_set : MultiplierBin
             The bin set to remove.
         """
-        self._bins.remove(bin_)
+        self._bins.remove(bin_set)
 
     @property
     @needs_full_ast
