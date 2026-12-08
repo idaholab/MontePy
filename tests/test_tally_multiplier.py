@@ -1097,6 +1097,44 @@ class TestBinRoundTrip:
         with pytest.raises(TypeError):
             fm.add_bin(Reaction.N_2N)
 
+    def test_set_bins(self):
+        fm = TallyMultiplier(
+            Input(["fm4 (1.0 26 16) (2.0 27 102)"], BlockType.DATA), jit_parse=False
+        )
+        mat = montepy.Material(number=28)
+        new_bin = MultiplierBin([MultiplierSet(3.0, 29, [Reaction(103)])])
+        fm.bins = [mat & Reaction.N_2N, new_bin]
+        assert fm.bins == [
+            MultiplierBin([MultiplierSet(1.0, 28, [Reaction(16)])]),
+            new_bin,
+        ]
+        assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
+        verify_export(fm)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="args_checked consumes a generator while checking its items",
+    )
+    def test_set_bins_from_generator(self):
+        fm = TallyMultiplier("fm4 (1.0 26 16)")
+        sets = [MultiplierSet(1.0, n, [Reaction(16)]) for n in (5, 6)]
+        fm.bins = (s for s in sets)
+        assert fm.bins == [MultiplierBin([s]) for s in sets]
+
+    def test_set_bins_returns_copy(self):
+        fm = TallyMultiplier("fm4 (1.0 26 16)")
+        bins = fm.bins
+        bins.append(MultiplierBin([MultiplierSet(1.0, 5, [Reaction(16)])]))
+        assert len(fm.bins) == 1
+
+    @pytest.mark.parametrize("value", [[Reaction.N_2N], Reaction.N_2N, "fm4 1 2 3"])
+    def test_set_bins_rejects_other_types(self, value):
+        fm = TallyMultiplier("fm4 (1.0 26 16)")
+        before = fm.bins
+        with pytest.raises(TypeError):
+            fm.bins = value
+        assert fm.bins == before
+
     def test_multiplier_set_material_object_resolves_live(self):
         mat = montepy.Material()
         mat.number = 26

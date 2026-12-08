@@ -1666,6 +1666,13 @@ def _mark_never_pad(nodes):
             _mark_never_pad(n.nodes)
 
 
+def _as_bin_set(bin_set: MultiplierBin | MultiplierSet) -> MultiplierBin:
+    """Wrap a :class:`MultiplierSet` in a bin set of that one set."""
+    if isinstance(bin_set, MultiplierSet):
+        return MultiplierBin([bin_set])
+    return bin_set
+
+
 def _parse_multiplier_bins(tally_numbers_node) -> list[MultiplierBin]:
     """Parse a full FM card's ``tally numbers`` CST node into its bin sets."""
     raw = list(tally_numbers_node)
@@ -1790,8 +1797,20 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @property
     @needs_full_ast
     def bins(self) -> list[MultiplierBin]:
-        """The bin sets (top-level parenthesized groups) of this FM card."""
+        """The bin sets (top-level parenthesized groups) of this FM card.
+
+        This returns a copy; changing it doesn't change the card. To change
+        the bin sets, set this, or use :meth:`add_bin` and :meth:`remove_bin`.
+        A :class:`MultiplierSet` is set as a bin set of that one set, so
+        ``fm.bins = [mat & Reaction.N_2N]`` works.
+        """
         return list(self._bins)
+
+    @bins.setter
+    @args_checked
+    @needs_full_cst
+    def bins(self, bin_sets: ty.Iterable[MultiplierBin | MultiplierSet]):
+        self._bins = [_as_bin_set(bin_set) for bin_set in bin_sets]
 
     @args_checked
     @needs_full_cst
@@ -1806,9 +1825,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         bin_set : MultiplierBin | MultiplierSet
             The bin set to add.
         """
-        if isinstance(bin_set, MultiplierSet):
-            bin_set = MultiplierBin([bin_set])
-        self._bins.append(bin_set)
+        self._bins.append(_as_bin_set(bin_set))
 
     @args_checked
     @needs_full_cst
