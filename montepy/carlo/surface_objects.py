@@ -10,8 +10,6 @@ AI Disclosure:
 
 import openmc
 import montepy
-import montepy.data_inputs.transform
-import montepy.surfaces.surface
 
 _BOUNDARY_FLAGS = {"reflective": "is_reflecting", "white": "is_white_boundary"}
 
@@ -52,6 +50,13 @@ _REDUCED = {
 }
 
 
+def _describe(omc_surf):
+    desc = f"Surface {omc_surf.id}"
+    if omc_surf.name:
+        desc += f" ({omc_surf.name})"
+    return desc
+
+
 def _select(omc_surf):
     omc_type = type(omc_surf)
     keys = omc_surf._coeff_keys
@@ -63,17 +68,17 @@ def _select(omc_surf):
     # General Cylinder and Cone have no MCNP equivalent except GQ
     if isinstance(omc_surf, (openmc.Cylinder, openmc.Cone)):
         return montepy.GeneralQuadric, list(omc_surf._get_base_coeffs())
-    raise TypeError(f"OpenMC surface type {omc_type.__name__} has no MCNP equivalent.")
+    raise TypeError(f"{_describe(omc_surf)}: OpenMC surface type {omc_type.__name__} has no MCNP equivalent.")
 
 
 def surface_from_openmc(omc_surf: openmc.Surface) -> montepy.Surface:
     """Convert an OpenMC surface to the equivalent MontePy surface.
 
+    CAUTION: This will NOT set the periodic surface. That must be done later.
+
     The shortest MCNP form is used: ``openmc.ZCylinder(r=1.0)`` becomes ``CZ``,
     and ``openmc.ZCylinder(x0=1.0, r=1.0)`` becomes ``C/Z``.
     OpenMC's general ``Cylinder`` and ``Cone`` become ``GQ``.
-
-    Periodic boundaries are not set, because the partner surface may not be converted yet.
 
     Parameters
     ----------
@@ -89,7 +94,11 @@ def surface_from_openmc(omc_surf: openmc.Surface) -> montepy.Surface:
     ------
     TypeError
         If the OpenMC surface type has no MCNP equivalent.
+    ValueError
+        If the surface has an albedo other than 1.
     """
+    if omc_surf.albedo != 1.0:
+        raise ValueError(f"{_describe(omc_surf)} has an albedo of {omc_surf.albedo}. Only an albedo of 1 is supported.")
     surf_class, constants = _select(omc_surf)
     surf = surf_class(number=omc_surf.id)
     surf.surface_constants = [float(c) for c in constants]
