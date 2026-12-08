@@ -1111,10 +1111,6 @@ class TestBinRoundTrip:
         assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
         verify_export(fm)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="args_checked consumes a generator while checking its items",
-    )
     def test_set_bins_from_generator(self):
         fm = TallyMultiplier("fm4 (1.0 26 16)")
         sets = [MultiplierSet(1.0, n, [Reaction(16)]) for n in (5, 6)]
