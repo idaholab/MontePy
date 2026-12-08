@@ -314,18 +314,27 @@ class TestOperatorOverloading:
         assert expr.left == Reaction(16)
         assert expr.right == Reaction(103)
 
-    def test_rand_builds_multiplier_set(self):
-        built = 26 & Reaction.CAPTURE
-        assert built == MultiplierSet(1.0, 26, [Reaction.CAPTURE])
+    @pytest.mark.parametrize(
+        "reaction",
+        [Reaction.CAPTURE, Reaction.CAPTURE - Reaction.INELASTIC_SCATTER],
+    )
+    def test_and_material_builds_multiplier_set(self, reaction):
+        mat = montepy.Material(number=26)
+        expected = MultiplierSet(1.0, 26, [reaction])
+        assert mat & reaction == expected
+        assert reaction & mat == expected
+        assert (reaction & mat)._material is mat
 
-    def test_rand_with_material_object(self):
-        mat = montepy.Material()
-        mat.number = 26
-        built = mat & Reaction.CAPTURE
-        assert built == MultiplierSet(1.0, 26, [Reaction.CAPTURE])
+    @pytest.mark.parametrize("other", [26, 26.0, "26", Reaction(16)])
+    def test_and_requires_material(self, other):
+        with pytest.raises(TypeError):
+            other & Reaction.CAPTURE
+        with pytest.raises(TypeError):
+            Reaction.CAPTURE & other
 
     def test_rmul_scales_constant(self):
-        built = 1.5 * (26 & Reaction.CAPTURE)
+        mat = montepy.Material(number=26)
+        built = 1.5 * (mat & Reaction.CAPTURE)
         assert built == MultiplierSet(1.5, 26, [Reaction.CAPTURE])
 
     def test_named_reaction_constants_compose(self):

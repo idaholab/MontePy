@@ -234,20 +234,38 @@ class ReactionExpression:
     def __rsub__(self, other) -> ReactionExpression:
         return ReactionExpression(_coerce(other), ReactionOperator.SUBTRACT, self)
 
-    def __rand__(
-        self, material: Union[ty.Integral, "montepy.Material"]
-    ) -> MultiplierSet:
-        """``material_or_number & reaction_expr`` -> a one-term :class:`MultiplierSet`.
+    @args_checked
+    def __and__(self, material: montepy.Material) -> MultiplierSet:
+        """``reaction_expr & material`` -> a one-term :class:`MultiplierSet`.
 
         Defined here so both leaves and composite trees support it via
-        inheritance: ``mat1 & Reaction.CAPTURE`` and
-        ``26 & (Reaction.CAPTURE - Reaction.INELASTIC_SCATTER)`` both work,
+        inheritance: ``Reaction.CAPTURE & mat1`` and
+        ``(Reaction.CAPTURE - Reaction.INELASTIC_SCATTER) & mat1`` both work,
         building a single-reaction :class:`MultiplierSet` with
-        ``constant=1.0``. Scale it with ``*`` afterwards (see
+        ``constant=1.0``. The order doesn't matter: ``mat1 & Reaction.CAPTURE``
+        is the same. Scale it with ``*`` afterwards (see
         ``MultiplierSet.__rmul__``) or drop it straight into a
         :class:`~montepy.data_inputs.tally_multiplier.MultiplierBin`'s
         ``terms`` list.
+
+        The set is linked to ``material``, so it follows a renumbering.
+
+        Parameters
+        ----------
+        material : Material
+            The material whose cross sections are used.
+
+        Raises
+        ------
+        TypeError
+            If ``material`` isn't a :class:`~montepy.Material`, such as a
+            material number.
         """
+        return MultiplierSet(1.0, material, [self])
+
+    @args_checked
+    def __rand__(self, material: montepy.Material) -> MultiplierSet:
+        """``material & reaction_expr``: the same as ``reaction_expr & material``."""
         return MultiplierSet(1.0, material, [self])
 
     def __eq__(self, other):
@@ -274,7 +292,7 @@ class Reaction(ReactionExpression):
     Does **not** call ``ReactionExpression.__init__`` — mirrors
     ``UnitHalfSpace``, which holds independent leaf state rather than being a
     degenerate composite node pointing at itself. Inherits
-    ``__mul__``/``__add__``/``__sub__``/``__rand__`` from
+    ``__mul__``/``__add__``/``__sub__``/``__and__``/``__rand__`` from
     :class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` unchanged;
     only ``__eq__``/``__repr__`` need leaf-specific overrides.
 
@@ -1177,7 +1195,7 @@ class MultiplierSet:
     def __rmul__(self, constant: ty.Real) -> MultiplierSet:
         """``1.5 * (mat1 & Reaction.CAPTURE)`` sets the constant.
 
-        Completes the DSL alongside ``ReactionExpression.__rand__``:
+        Completes the DSL alongside ``ReactionExpression.__and__``:
         ``material & reaction`` builds a :class:`MultiplierSet` with
         ``constant=1.0``, and this lets you scale it afterwards, mirroring
         ``ReactionExpression.__rmul__``'s int-first convenience
