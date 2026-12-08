@@ -452,7 +452,9 @@ class TallyMultiplierParser(TallyParser):
         ret.append(p.rparen_phrase)
         return ret
 
-    @_("number_phrase", "null_phrase", "shortcut_phrase")
+    # reaction_operator: a card that is a single multiplier set may omit
+    # its outer parentheses (FM parenthesization rule 3).
+    @_("number_phrase", "null_phrase", "shortcut_phrase", "reaction_operator")
     def tally_flat_item(self, p):
         return p[0]
 

@@ -1570,9 +1570,10 @@ def _parse_multiplier_bins(tally_numbers_node) -> list[MultiplierBin]:
     _mark_never_pad(raw)
     items = _non_padding(raw)
     top_groups = [n for n in items if _is_group(n)]
-    if not top_groups:
+    if not top_groups or len(top_groups) != len(items):
         # FM parenthesization rule 3: the whole card is one bin set with one
-        # term, and no parens are used anywhere.
+        # term, written without outer parens. Any groups are its reaction
+        # lists, e.g. ``FM4 1.0 5 (16) (102)``.
         return [MultiplierBin.from_items(items)]
     return [MultiplierBin.from_items(_group_body(g)) for g in top_groups]
 

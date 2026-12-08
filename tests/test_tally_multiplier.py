@@ -98,7 +98,67 @@ FM_FIXTURE_LINES = [
     "fm174:n (1 -3)",
     "fm184:n (1.0 26 16) (2.0 27 102) T",
     "fm194:n (1.0 26 16) (2.0 27 102) C",
+    # FM parenthesization rule 3: a single bin set of one term needs no
+    # outer parens, even with operators or several reaction lists.
+    "fm274:n 1.0 26 (16) (103)",
+    "fm284:n 1.0 26 16:103",
+    "fm294:n 1.0 26 16 # 103 104",
+    "fm304:n 1.0 26 16 : 103 # 104 T",
 ]
+
+
+class TestUnparenthesizedSingleBin:
+    """FM parenthesization rule 3: a card that is a single bin set of a
+    single multiplier set may omit the outer parentheses."""
+
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            (
+                "fm4 1.0 5 (16)(102)",
+                MultiplierSet(1.0, 5, [Reaction(16), Reaction(102)]),
+            ),
+            (
+                "fm4 1.0 5 (16 103) (16 : 102)",
+                MultiplierSet(
+                    1.0, 5, [Reaction(16) * Reaction(103), Reaction(16) + Reaction(102)]
+                ),
+            ),
+            (
+                "fm4 1.0 5 16 # 102",
+                MultiplierSet(1.0, 5, [Reaction(16) - Reaction(102)]),
+            ),
+            ("fm4 1.0 5 16:102", MultiplierSet(1.0, 5, [Reaction(16) + Reaction(102)])),
+            (
+                "fm4 1.0 5 16 103 : 102",
+                MultiplierSet(1.0, 5, [Reaction(16) * Reaction(103) + Reaction(102)]),
+            ),
+        ],
+    )
+    def test_parses_as_one_bin(self, line, expected):
+        fm = TallyMultiplier(line)
+        assert fm.bins == [MultiplierBin([expected])]
+
+    def test_parenthesized_bins_still_split(self):
+        fm = TallyMultiplier("fm4 (1.0 5 16) (2.0 6 102)")
+        assert fm.bins == [
+            MultiplierBin([MultiplierSet(1.0, 5, [Reaction(16)])]),
+            MultiplierBin([MultiplierSet(2.0, 6, [Reaction(102)])]),
+        ]
+
+    @pytest.mark.parametrize(
+        "multiplier_set",
+        [
+            MultiplierSet(1.0, 5, [Reaction(16), Reaction(16) - Reaction(102)]),
+            MultiplierSet(1.0, 5, [Reaction(16) - Reaction(102)]),
+            MultiplierSet(1.0, 5, [Reaction(16) * Reaction(103) + Reaction(102)]),
+        ],
+    )
+    def test_built_card_round_trips(self, multiplier_set):
+        fm = TallyMultiplier()
+        fm.number = 4
+        fm.add_bin(MultiplierBin([multiplier_set]))
+        assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
 
 
 class TestGrammar:
@@ -842,7 +902,7 @@ class TestMultiplierSetMcnpStr:
 
     def test_round_trips(self):
         ms = MultiplierSet(1.0, 5, [Reaction(16), Reaction(16) - Reaction(102)])
-        fm = TallyMultiplier(f"fm4 ({ms.mcnp_str()})")
+        fm = TallyMultiplier(f"fm4 {ms.mcnp_str()}")
         assert fm.bins[0].terms[0] == ms
 
     def test_parsed_keeps_formatting(self):
