@@ -10,7 +10,7 @@ from montepy.data_inputs.tally_multiplier_type import (
     ReactionOperator,
     SpecialMultiplier,
 )
-from montepy.exceptions import MalformedInputWarning
+from montepy.exceptions import MalformedInputWarning, ReactionExpansionWarning
 from montepy.input_parser import syntax_node, tally_parser
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 import montepy.types as ty
@@ -58,6 +58,52 @@ def _precedence(expression: ReactionExpression) -> int:
     return _OPERATOR_PRECEDENCE[expression.operator]
 
 
+def _format_expression(
+    left: ReactionExpression, operator: ReactionOperator, right: ReactionExpression
+) -> str:
+    """Format ``left operator right``, with parentheses where precedence needs them."""
+    precedence = _OPERATOR_PRECEDENCE[operator]
+    left_str = str(left)
+    if _precedence(left) < precedence:
+        left_str = f"({left_str})"
+    right_str = str(right)
+    right_precedence = _precedence(right)
+    if right_precedence < precedence or (
+        operator == ReactionOperator.SUBTRACT and right_precedence == precedence
+    ):
+        right_str = f"({right_str})"
+    return f"{left_str} {_OPERATOR_SYMBOLS[operator]} {right_str}"
+
+
+def _signed_products(
+    left: ReactionExpression, operator: ReactionOperator, right: ReactionExpression
+) -> list[tuple[bool, list[Reaction]]]:
+    """Expand ``left operator right`` into a sum of products.
+
+    Returns
+    -------
+    list[tuple[bool, list[Reaction]]]
+        One ``(is_subtracted, factors)`` pair per product term, in order.
+    """
+
+    def expand(expression):
+        if isinstance(expression, Reaction):
+            return [(False, [expression])]
+        return _signed_products(expression.left, expression.operator, expression.right)
+
+    left_terms = expand(left)
+    right_terms = expand(right)
+    if operator == ReactionOperator.MULTIPLY:
+        return [
+            (left_negative != right_negative, left_factors + right_factors)
+            for left_negative, left_factors in left_terms
+            for right_negative, right_factors in right_terms
+        ]
+    if operator == ReactionOperator.SUBTRACT:
+        right_terms = [(not negative, factors) for negative, factors in right_terms]
+    return left_terms + right_terms
+
+
 class ReactionExpression:
     """A binary expression tree for one FM reaction list.
 
@@ -68,7 +114,22 @@ class ReactionExpression:
     ``Reaction(16) * Reaction(103) + Reaction(104)`` builds ``(16*103) + 104``
     with no custom precedence-climbing code.
 
+    An MCNP reaction list can't contain parentheses, so it is always a sum
+    of products, such as ``16 103 : 104``. An expression that needs
+    parentheses is expanded into that form, with a
+    :class:`~montepy.exceptions.ReactionExpansionWarning`:
+    ``Reaction(16) * (Reaction(103) + Reaction(104))`` becomes
+    ``16 103 : 16 104``, and ``Reaction(16) - (Reaction(103) + Reaction(104))``
+    becomes ``16 # 103 # 104``. The tree is always stored as a
+    left-to-right sum of left-to-right products, the same as a parsed
+    reaction list.
+
     .. versionadded:: 1.6.0b2
+
+    Warns
+    -----
+    ReactionExpansionWarning
+        If the expression needs parentheses, and so is expanded.
     """
 
     def __init__(
@@ -77,10 +138,44 @@ class ReactionExpression:
         operator: ReactionOperator,
         right: ReactionExpression,
     ):
-        self._left = left
-        self._operator = operator
-        self._right = right
         self._node = None
+        left_ok = operator != ReactionOperator.MULTIPLY or _precedence(left) > 1
+        if left_ok and _precedence(right) > 1:
+            self._left = left
+            self._operator = operator
+            self._right = right
+            return
+        # Grouping that the MCNP text can't show without parentheses.
+        if operator == ReactionOperator.MULTIPLY or (
+            operator == ReactionOperator.SUBTRACT and _precedence(right) == 1
+        ):
+            original = _format_expression(left, operator, right)
+            expanded = True
+        else:
+            # ``a + (b - c)``: same meaning and same text as ``(a + b) - c``.
+            expanded = False
+        terms = _signed_products(left, operator, right)
+
+        def product(factors):
+            ret = factors[0]
+            for factor in factors[1:]:
+                ret = ReactionExpression(ret, ReactionOperator.MULTIPLY, factor)
+            return ret
+
+        root = product(terms[0][1])
+        for negative, factors in terms[1:]:
+            op = ReactionOperator.SUBTRACT if negative else ReactionOperator.ADD
+            root = ReactionExpression(root, op, product(factors))
+        self._left = root._left
+        self._operator = root._operator
+        self._right = root._right
+        if expanded:
+            warnings.warn(
+                f"The reaction expression {original} was expanded to {self}, "
+                "because an MCNP reaction list can't contain parentheses.",
+                ReactionExpansionWarning,
+                stacklevel=3,
+            )
 
     @property
     def node(self) -> syntax_node.ListNode:
@@ -165,18 +260,7 @@ class ReactionExpression:
         )
 
     def __str__(self):
-        precedence = _OPERATOR_PRECEDENCE[self._operator]
-        left = str(self._left)
-        if _precedence(self._left) < precedence:
-            left = f"({left})"
-        right = str(self._right)
-        right_precedence = _precedence(self._right)
-        if right_precedence < precedence or (
-            self._operator == ReactionOperator.SUBTRACT
-            and right_precedence == precedence
-        ):
-            right = f"({right})"
-        return f"{left} {_OPERATOR_SYMBOLS[self._operator]} {right}"
+        return _format_expression(self._left, self._operator, self._right)
 
     def __repr__(self):
         return (

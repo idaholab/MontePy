@@ -13,6 +13,7 @@ from montepy.data_inputs.tally_multiplier import (
     MultiplierScore,
     MultiplierSet,
     Reaction,
+    ReactionExpression,
     SpecialMultiplierSet,
     TallyMultiplier,
 )
@@ -207,6 +208,93 @@ class TestReactionExpressionPrecedence:
         fm = tally_problem.tallies[number].multiplier
         [reaction] = fm.bins[0].terms[0].reactions
         assert reaction == expected
+
+
+class TestReactionExpansion:
+    """An MCNP reaction list can't contain parentheses, so expressions that
+    need them are expanded into a sum of products."""
+
+    R16, R103, R104, R105 = Reaction(16), Reaction(103), Reaction(104), Reaction(105)
+
+    @pytest.mark.parametrize(
+        "build, expected, mcnp",
+        [
+            (
+                lambda a, b, c, d: a * (b + c),
+                "MT16 × MT103 + MT16 × MT104",
+                "16 103 : 16 104",
+            ),
+            (
+                lambda a, b, c, d: (a + b) * c,
+                "MT16 × MT104 + MT103 × MT104",
+                "16 104 : 103 104",
+            ),
+            (
+                lambda a, b, c, d: a - (b + c),
+                "MT16 - MT103 - MT104",
+                "16 # 103 # 104",
+            ),
+            (
+                lambda a, b, c, d: a - (b - c),
+                "MT16 - MT103 + MT104",
+                "16 # 103 : 104",
+            ),
+            (
+                lambda a, b, c, d: (a - b) * (c - d),
+                "MT16 × MT104 - MT16 × MT105 - MT103 × MT104 + MT103 × MT105",
+                "16 104 # 16 105 # 103 104 : 103 105",
+            ),
+            (
+                lambda a, b, c, d: a * (b * c + d),
+                "MT16 × MT103 × MT104 + MT16 × MT105",
+                "16 103 104 : 16 105",
+            ),
+            (
+                lambda a, b, c, d: 16 * (b + c),
+                "MT16 × MT103 + MT16 × MT104",
+                "16 103 : 16 104",
+            ),
+        ],
+    )
+    def test_expands_with_warning(self, build, expected, mcnp):
+        with pytest.warns(montepy.exceptions.ReactionExpansionWarning):
+            expr = build(self.R16, self.R103, self.R104, self.R105)
+        assert str(expr) == expected
+        ms = MultiplierSet(1.0, 5, [expr])
+        assert ms.mcnp_str() == f"1.0 5 {mcnp}"
+        assert TallyMultiplier(f"fm4 {ms.mcnp_str()}").bins[0].terms[0] == ms
+
+    def test_direct_construction_expands(self):
+        with pytest.warns(montepy.exceptions.ReactionExpansionWarning):
+            expr = ReactionExpression(
+                self.R16, ReactionOperator.MULTIPLY, self.R103 + self.R104
+            )
+        assert expr == self.R16 * self.R103 + self.R16 * self.R104
+
+    def test_equal_to_expanded_form(self):
+        with pytest.warns(montepy.exceptions.ReactionExpansionWarning):
+            expr = self.R16 * (self.R103 + self.R104)
+        assert expr == self.R16 * self.R103 + self.R16 * self.R104
+
+    def test_regrouped_add_does_not_warn(self):
+        # a + (b - c) has the same meaning and text as (a + b) - c.
+        expr = self.R16 + (self.R103 - self.R104)
+        assert expr == self.R16 + self.R103 - self.R104
+        assert expr.left == self.R16 + self.R103
+        assert MultiplierSet(1.0, 5, [expr]).mcnp_str() == "1.0 5 16 : 103 # 104"
+
+    @pytest.mark.parametrize(
+        "build",
+        [
+            lambda a, b, c: a * b + c,
+            lambda a, b, c: a + b * c,
+            lambda a, b, c: a - b * c,
+            lambda a, b, c: a * b * c,
+            lambda a, b, c: a - b + c,
+        ],
+    )
+    def test_sum_of_products_does_not_warn(self, build):
+        build(self.R16, self.R103, self.R104)
 
 
 class TestOperatorOverloading:
@@ -817,10 +905,6 @@ class TestStr:
             (Reaction(16) + Reaction(103), "MT16 + MT103"),
             (Reaction(16) - Reaction(103), "MT16 - MT103"),
             (Reaction(16) * Reaction(103) + Reaction(104), "MT16 × MT103 + MT104"),
-            (Reaction(16) * (Reaction(103) + Reaction(104)), "MT16 × (MT103 + MT104)"),
-            ((Reaction(16) + Reaction(103)) * Reaction(104), "(MT16 + MT103) × MT104"),
-            (Reaction(16) - (Reaction(103) + Reaction(104)), "MT16 - (MT103 + MT104)"),
-            (Reaction(16) + (Reaction(103) - Reaction(104)), "MT16 + MT103 - MT104"),
             (AttenuatorLayer(26, 0.5), "σ(m26) × 0.5 (atom)"),
             (
                 AttenuatorLayer(26, 0.5, is_atom_density=False),

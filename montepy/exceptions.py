@@ -238,6 +238,19 @@ class PathContainmentWarning(UserWarning):
     pass
 
 
+class ReactionExpansionWarning(UserWarning):
+    """Warning for when a reaction expression is expanded into a sum of products.
+
+    An MCNP reaction list can't contain parentheses, so an expression such
+    as ``Reaction(16) * (Reaction(103) + Reaction(104))`` is stored and
+    written as ``16 103 : 16 104``.
+
+    .. versionadded:: 1.6.0b2
+    """
+
+    pass
+
+
 class LineExpansionWarning(Warning):
     """Warning for when a field or line expands that may damage user formatting."""
 
