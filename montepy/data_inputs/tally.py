@@ -1020,14 +1020,6 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             multiplier.clone(ret)
         return ret
 
-    def __repr__(self):
-        try:
-            ttype = getattr(self, "_tally_type", None)
-            ngroups = len(getattr(self, "_groups", []))
-            return f"TALLY: {self.number}, type: {ttype}, groups: {ngroups}"
-        except Exception:
-            return "TALLY: (unparsed)"
-
 
 class SurfaceTally(Tally):
     """Intermediate class for tallies that score on surfaces (``F1``, ``F2``).

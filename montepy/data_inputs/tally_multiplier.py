@@ -40,6 +40,24 @@ def _coerce(value) -> ReactionExpression:
     raise TypeError(f"Cannot combine a reaction expression with {value!r}.")
 
 
+_OPERATOR_SYMBOLS = {
+    ReactionOperator.MULTIPLY: "×",
+    ReactionOperator.ADD: "+",
+    ReactionOperator.SUBTRACT: "-",
+}
+_OPERATOR_PRECEDENCE = {
+    ReactionOperator.MULTIPLY: 2,
+    ReactionOperator.ADD: 1,
+    ReactionOperator.SUBTRACT: 1,
+}
+
+
+def _precedence(expression: ReactionExpression) -> int:
+    if isinstance(expression, Reaction):
+        return 3
+    return _OPERATOR_PRECEDENCE[expression.operator]
+
+
 class ReactionExpression:
     """A binary expression tree for one FM reaction list.
 
@@ -146,8 +164,24 @@ class ReactionExpression:
             and self._right == other._right
         )
 
+    def __str__(self):
+        precedence = _OPERATOR_PRECEDENCE[self._operator]
+        left = str(self._left)
+        if _precedence(self._left) < precedence:
+            left = f"({left})"
+        right = str(self._right)
+        right_precedence = _precedence(self._right)
+        if right_precedence < precedence or (
+            self._operator == ReactionOperator.SUBTRACT
+            and right_precedence == precedence
+        ):
+            right = f"({right})"
+        return f"{left} {_OPERATOR_SYMBOLS[self._operator]} {right}"
+
     def __repr__(self):
-        return f"ReactionExpression({self._left!r}, {self._operator}, {self._right!r})"
+        return (
+            f"ReactionExpression({self._left!r}, {self._operator!s}, {self._right!r})"
+        )
 
 
 class Reaction(ReactionExpression):
@@ -229,6 +263,11 @@ class Reaction(ReactionExpression):
         if not isinstance(other, Reaction):
             return NotImplemented
         return self._number == other._number
+
+    def __str__(self):
+        if self._number < 0:
+            return f"R{self._number}"
+        return f"MT{self._number}"
 
     def __repr__(self):
         return f"Reaction({self._number})"
@@ -874,6 +913,10 @@ class AttenuatorLayer:
             and self._is_atom_density == other._is_atom_density
         )
 
+    def __str__(self):
+        kind = "atom" if self._is_atom_density else "mass"
+        return f"σ(m{self._material}) × {self._areal_density} ({kind})"
+
     def __repr__(self):
         return f"AttenuatorLayer({self._material}, {self._areal_density}, is_atom_density={self._is_atom_density})"
 
@@ -949,6 +992,10 @@ class AttenuatorSet:
         if not isinstance(other, AttenuatorSet):
             return NotImplemented
         return self._constant == other._constant and self._layers == other._layers
+
+    def __str__(self):
+        exponent = " - ".join(str(layer) for layer in self._layers)
+        return f"{self._constant} × exp(-{exponent})"
 
     def __repr__(self):
         return f"AttenuatorSet({self._constant}, {self._layers!r})"
@@ -1063,6 +1110,31 @@ class MultiplierSet:
             and self._reactions == other._reactions
         )
 
+    def mcnp_str(self) -> str:
+        """The MCNP input text for this multiplier set.
+
+        A set read from an input keeps its original formatting, including
+        comments.
+
+        .. versionadded:: 1.6.0b2
+
+        Returns
+        -------
+        str
+            The text of this set, as it would be written in an ``FM`` card.
+        """
+        return self.node.format().rstrip()
+
+    def __str__(self):
+        parts = [str(self._constant)]
+        if self.material is not None:
+            parts.append(f"m{self.material}")
+        if len(self._reactions) == 1:
+            parts.append(str(self._reactions[0]))
+        elif self._reactions:
+            parts.append(f"[{', '.join(str(r) for r in self._reactions)}]")
+        return " × ".join(parts)
+
     def __repr__(self):
         return f"MultiplierSet({self._constant}, {self.material}, {self._reactions!r})"
 
@@ -1119,6 +1191,9 @@ class SpecialMultiplierSet:
         if not isinstance(other, SpecialMultiplierSet):
             return NotImplemented
         return self._constant == other._constant and self._kind == other._kind
+
+    def __str__(self):
+        return f"{self._constant} × {self._kind.name}"
 
     def __repr__(self):
         return f"SpecialMultiplierSet({self._constant}, {self._kind})"
@@ -1186,10 +1261,31 @@ class MultiplierScore:
             and self._attenuator == other._attenuator
         )
 
+    def __str__(self):
+        # A bin with only an attenuator set: the constant is the attenuator's own.
+        if (
+            self._reaction is None
+            and self._kind is None
+            and self._material is None
+            and self._attenuator is not None
+            and self._constant == self._attenuator.constant
+        ):
+            return str(self._attenuator)
+        parts = [str(self._constant)]
+        if self._material is not None:
+            parts.append(f"m{self._material}")
+        if self._reaction is not None:
+            parts.append(str(self._reaction))
+        if self._kind is not None:
+            parts.append(self._kind.name)
+        if self._attenuator is not None:
+            parts.append(str(self._attenuator))
+        return " × ".join(parts)
+
     def __repr__(self):
         return (
-            f"MultiplierScore(constant={self._constant}, material={self._material}, "
-            f"reaction={self._reaction!r}, kind={self._kind}, attenuator={self._attenuator!r})"
+            f"MultiplierScore({self._constant}, {self._material}, "
+            f"{self._reaction!r}, {self._kind!s}, {self._attenuator!r})"
         )
 
 
@@ -1339,8 +1435,19 @@ class MultiplierBin:
             return NotImplemented
         return self._terms == other._terms and self._attenuator == other._attenuator
 
+    def __str__(self):
+        if not self._terms:
+            return str(self._attenuator)
+        if len(self._terms) == 1:
+            ret = str(self._terms[0])
+        else:
+            ret = f"[{', '.join(str(term) for term in self._terms)}]"
+        if self._attenuator is not None:
+            ret += f" × {self._attenuator}"
+        return ret
+
     def __repr__(self):
-        return f"MultiplierBin(terms={self._terms!r}, attenuator={self._attenuator!r})"
+        return f"MultiplierBin({self._terms!r}, attenuator={self._attenuator!r})"
 
 
 def _is_group(node) -> bool:
@@ -1720,16 +1827,3 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         if self._cumulative:
             return "C"
         return None
-
-    def __str__(self):
-        try:
-            return f"{type(self).__name__}: {self.number}"
-        except Exception:
-            return f"{type(self).__name__}: (unparsed)"
-
-    def __repr__(self):
-        try:
-            nbins = len(getattr(self, "_bins", []))
-            return f"TALLY MULTIPLIER: {self.number}, bins: {nbins}"
-        except Exception:
-            return "TALLY MULTIPLIER: (unparsed)"

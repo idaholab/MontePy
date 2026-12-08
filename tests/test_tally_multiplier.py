@@ -652,13 +652,10 @@ class TestBlankConstruction:
         assert str(fm)
         assert repr(fm)
 
-    def test_str_and_repr_on_uninitialized_tally_multiplier(self):
-        # __new__ bypasses __init__ entirely -- exactly the partially
-        # constructed state __str__/__repr__'s except branches exist to
-        # report gracefully.
-        fm = TallyMultiplier.__new__(TallyMultiplier)
-        assert str(fm) == "TallyMultiplier: (unparsed)"
-        assert repr(fm) == "TALLY MULTIPLIER: (unparsed)"
+    def test_str_and_repr(self):
+        fm = TallyMultiplier("fm4 1.0 5 16")
+        assert str(fm) == "TallyMultiplier: 4"
+        assert repr(fm) == "TallyMultiplier('fm4 1.0 5 16', number=4, jit_parse=True)"
 
 
 class TestReprAndEquality:
@@ -673,7 +670,10 @@ class TestReprAndEquality:
     def test_reaction_expression_eq_wrong_type_and_repr(self):
         expr = Reaction(16) * Reaction(103)
         assert expr != "not an expression"
-        assert "ReactionExpression" in repr(expr)
+        assert (
+            repr(expr)
+            == "ReactionExpression(Reaction(16), ReactionOperator.MULTIPLY, Reaction(103))"
+        )
 
     def test_reaction_number_and_eq_wrong_type_and_repr(self):
         r = Reaction(16)
@@ -686,24 +686,29 @@ class TestReprAndEquality:
         assert layer.material == 26
         assert layer.is_atom_density is True
         assert layer != "not a layer"
-        assert "AttenuatorLayer" in repr(layer)
+        assert repr(layer) == "AttenuatorLayer(26, 0.5, is_atom_density=True)"
 
     def test_attenuator_set_constant_and_eq_wrong_type_and_repr(self):
         att = AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5)])
         assert att.constant == 1.0
         assert att != "not an attenuator set"
-        assert "AttenuatorSet" in repr(att)
+        assert (
+            repr(att)
+            == "AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5, is_atom_density=True)])"
+        )
 
     def test_multiplier_set_eq_wrong_type_and_repr(self):
         ms = MultiplierSet(1.0, 26, [Reaction(16)])
         assert ms != "not a multiplier set"
-        assert "MultiplierSet" in repr(ms)
+        assert repr(ms) == "MultiplierSet(1.0, 26, [Reaction(16)])"
 
     def test_special_multiplier_set_eq_wrong_type_and_repr(self):
         sms = SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT)
         assert sms == SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT)
         assert sms != "not a special multiplier set"
-        assert "SpecialMultiplierSet" in repr(sms)
+        assert (
+            repr(sms) == "SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT)"
+        )
 
     def test_multiplier_score_properties_eq_wrong_type_and_repr(self):
         attenuator = AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5)])
@@ -716,16 +721,139 @@ class TestReprAndEquality:
         assert score.kind == SpecialMultiplier.INVERSE_WEIGHT
         assert score.attenuator == attenuator
         assert score != "not a score"
-        assert "MultiplierScore" in repr(score)
+        assert repr(score) == (
+            "MultiplierScore(1.0, 26, Reaction(16), SpecialMultiplier.INVERSE_WEIGHT, "
+            "AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5, is_atom_density=True)]))"
+        )
 
     def test_multiplier_bin_eq_wrong_type_and_repr(self):
         mb = MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])])
         assert mb == MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])])
         assert mb != "not a bin"
-        assert "MultiplierBin" in repr(mb)
+        assert (
+            repr(mb)
+            == "MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])], attenuator=None)"
+        )
 
     def test_parent_collections(self):
         assert TallyMultiplier._parent_collections() == ()
+
+
+_ATTENUATOR = AttenuatorSet(
+    1.0,
+    [AttenuatorLayer(3, 0.05), AttenuatorLayer(4, 0.1, is_atom_density=False)],
+)
+
+
+class TestStr:
+    """``str()`` of the FM value objects is a short, readable formula."""
+
+    @pytest.mark.parametrize(
+        "obj, expected",
+        [
+            (Reaction(16), "MT16"),
+            (Reaction(-6), "R-6"),
+            (Reaction(16) * Reaction(103), "MT16 × MT103"),
+            (Reaction(16) + Reaction(103), "MT16 + MT103"),
+            (Reaction(16) - Reaction(103), "MT16 - MT103"),
+            (Reaction(16) * Reaction(103) + Reaction(104), "MT16 × MT103 + MT104"),
+            (Reaction(16) * (Reaction(103) + Reaction(104)), "MT16 × (MT103 + MT104)"),
+            ((Reaction(16) + Reaction(103)) * Reaction(104), "(MT16 + MT103) × MT104"),
+            (Reaction(16) - (Reaction(103) + Reaction(104)), "MT16 - (MT103 + MT104)"),
+            (Reaction(16) + (Reaction(103) - Reaction(104)), "MT16 + MT103 - MT104"),
+            (AttenuatorLayer(26, 0.5), "σ(m26) × 0.5 (atom)"),
+            (
+                AttenuatorLayer(26, 0.5, is_atom_density=False),
+                "σ(m26) × 0.5 (mass)",
+            ),
+            (
+                _ATTENUATOR,
+                "1.0 × exp(-σ(m3) × 0.05 (atom) - σ(m4) × 0.1 (mass))",
+            ),
+            (MultiplierSet(1.0, 26, [Reaction(16)]), "1.0 × m26 × MT16"),
+            (MultiplierSet(2.5, None, [Reaction(16)]), "2.5 × MT16"),
+            (MultiplierSet(2.5, None, []), "2.5"),
+            (
+                MultiplierSet(1.0, 26, [Reaction(16), Reaction(16) + Reaction(102)]),
+                "1.0 × m26 × [MT16, MT16 + MT102]",
+            ),
+            (
+                SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT),
+                "1.0 × INVERSE_WEIGHT",
+            ),
+            (
+                MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])]),
+                "1.0 × m26 × MT16",
+            ),
+            (MultiplierBin([], _ATTENUATOR), str(_ATTENUATOR)),
+            (
+                MultiplierBin(
+                    [
+                        MultiplierSet(1.0, 26, [Reaction(16)]),
+                        SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT),
+                    ],
+                    _ATTENUATOR,
+                ),
+                f"[1.0 × m26 × MT16, 1.0 × INVERSE_WEIGHT] × {_ATTENUATOR}",
+            ),
+            (
+                MultiplierScore(2.0, 26, Reaction(16), None, _ATTENUATOR),
+                f"2.0 × m26 × MT16 × {_ATTENUATOR}",
+            ),
+            (
+                MultiplierScore(
+                    2.0, None, None, SpecialMultiplier.INVERSE_WEIGHT, None
+                ),
+                "2.0 × INVERSE_WEIGHT",
+            ),
+            (MultiplierScore(1.0, None, None, None, _ATTENUATOR), str(_ATTENUATOR)),
+        ],
+    )
+    def test_str(self, obj, expected):
+        assert str(obj) == expected
+
+    def test_scores_str(self):
+        fm = TallyMultiplier("fm4 ((2.0 5 16 102) (1.0 -1 3 0.05))")
+        assert [str(score) for score in fm.bins[0].scores] == [
+            "2.0 × m5 × MT16 × MT102 × 1.0 × exp(-σ(m3) × 0.05 (atom))"
+        ]
+
+    def test_multiplier_set_str_follows_material_renumber(self):
+        mat = montepy.Material(number=5)
+        ms = mat & Reaction.N_2N
+        mat.number = 50
+        assert str(ms) == "1.0 × m50 × MT16"
+
+
+class TestMultiplierSetMcnpStr:
+    @pytest.mark.parametrize(
+        "ms, expected",
+        [
+            (MultiplierSet(1.0, 5, [Reaction(16)]), "1.0 5 16"),
+            (MultiplierSet(1.0, None, [Reaction(16) * Reaction(102)]), "1.0 16 102"),
+            (
+                MultiplierSet(1.0, 5, [Reaction(16) + Reaction(102)]),
+                "1.0 5 16 : 102",
+            ),
+        ],
+    )
+    def test_built(self, ms, expected):
+        assert ms.mcnp_str() == expected
+
+    def test_round_trips(self):
+        ms = MultiplierSet(1.0, 5, [Reaction(16), Reaction(16) - Reaction(102)])
+        fm = TallyMultiplier(f"fm4 ({ms.mcnp_str()})")
+        assert fm.bins[0].terms[0] == ms
+
+    def test_parsed_keeps_formatting(self):
+        fm = TallyMultiplier("fm4 2.0 5 16 $ comment\n     102")
+        assert fm.bins[0].terms[0].mcnp_str() == "2.0 5 16 $ comment\n     102"
+
+    def test_follows_material_renumber(self):
+        mat = montepy.Material(number=5)
+        ms = mat & Reaction.N_2N
+        mat.number = 50
+        assert ms.mcnp_str() == "1.0 50 16"
 
 
 class TestBinRoundTrip:
