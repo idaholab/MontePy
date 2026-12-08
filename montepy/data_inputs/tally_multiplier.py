@@ -287,63 +287,84 @@ class ReactionExpression:
 
 
 class Reaction(ReactionExpression):
-    """A leaf reaction number: a single ENDF (MT) or special (R) reaction.
+    """A reaction number in an FM card's reaction list.
 
-    Does **not** call ``ReactionExpression.__init__`` — mirrors
-    ``UnitHalfSpace``, which holds independent leaf state rather than being a
-    degenerate composite node pointing at itself. Inherits
-    ``__mul__``/``__add__``/``__sub__``/``__and__``/``__rand__`` from
-    :class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` unchanged;
-    only ``__eq__``/``__repr__`` need leaf-specific overrides.
+    A reaction number is either:
 
-    Common reaction numbers are available as ready-to-use class attributes,
-    e.g. ``Reaction.CAPTURE`` for MT 102, (n,gamma) radiative capture, so you
-    don't need to remember raw MT numbers. These are not exhaustive or
-    closed — any other MT/reaction number still works via ``Reaction(n)``
-    directly; the class attributes are just a convenience. The full list is
-    intentionally large (500+ constants, covering every officially-assigned
-    ENDF-6 MT), so use your editor's autocomplete or search rather than
-    scanning the alphabetical attribute list below. Roughly, the categories
-    are:
+    * an ENDF reaction type (MT) number, such as 102 for radiative capture, or
+    * one of MCNP's special reaction (R) numbers, which are negative, such as -6
+      for the total fission cross section of neutrons (see
+      :manual631sub:`5.9.7.2`).
 
-    * **Everyday physics** — ``TOTAL``, ``ELASTIC``, ``INELASTIC_SCATTER``,
-      ``N_2N``, ``N_3N``, ``FISSION``, ``CAPTURE``, ``N_P``, ``N_D``, ``N_T``,
-      ``N_HE3``, ``N_ALPHA`` — the handful of reactions most tallies actually
-      use.
-    * **MCNP's own aliases** (negative numbers: ``TOTAL_MCNP``,
-      ``ABSORPTION``, ``ELASTIC_MCNP``, ``HEATING``, ``PHOTON_PRODUCTION``,
-      ``FISSION_MCNP``) — computed directly from transport data, not a
-      single ENDF MT channel.
-    * **NJOY-derived quantities** — ``RADIATION_DAMAGE`` and its
-      ``RADIATION_DAMAGE_*`` siblings (HEATR displacement-damage energies,
-      split the same way ENDF splits total/elastic/inelastic/capture), plus
-      ``AVERAGE_LETHARGY``, ``INVERSE_VELOCITY``, ``WEIGHTING_FLUX``,
-      ``PHOTON_HEATING``, ``KINEMATIC_KERMA``,
-      ``FISSION_STEADY_STATE_SPECTRUM``, and ``FISSION_DELAYED_SPECTRUM``
-      (from GROUPR/HEATR/DTFR) — not official ENDF-6 reaction numbers, but
-      real values NJOY computes and MCNP libraries carry.
-    * **Everything else in ENDF-6 Appendix B** — redundant summary/total
-      cross sections (``NONELASTIC``, ``TOTAL_ABSORPTION``, ...); partial
-      fission chances (``FISSION_FIRST_CHANCE`` .. ``FISSION_FOURTH_CHANCE``);
-      exclusive multi-particle-emission channels (``N_2N_D``, ``N_N_ALPHA``,
-      ... roughly MT 11-200); total-particle-production sums
-      (``TOTAL_NEUTRON_PRODUCTION``, ...); fission nu-bar/yield/decay data
-      (``NU_TOTAL``, ``NU_DELAYED``, ...); photo-/electro-atomic data for
-      incident photons/electrons (``TOTAL_ATOMIC_INTERACTION``,
-      ``PHOTON_COHERENT_SCATTERING``, atomic subshells ``SUBSHELL_K`` ..
-      ``SUBSHELL_Q3``, ...); and discrete-level exit channels (``_L00`` ..
-      ``_L48``, plus a trailing ``_CONTINUUM``) for ``INELASTIC_SCATTER``,
-      ``N_P``, ``N_D``, ``N_T``, ``N_HE3``, ``N_ALPHA``, and ``N_2N``.
+    You don't need to remember the numbers: use the named constants listed
+    below, such as ``Reaction.CAPTURE``. Any other number works too, such as
+    ``Reaction(11102)``; MontePy doesn't check reaction numbers against a list.
 
-    Non-standard, library-specific MT numbers that aren't covered by any
-    named constant — e.g. IRDF-II's non-standard capture reaction, MT 11102
-    — still work via plain ``Reaction(n)``: MontePy doesn't validate MT
-    numbers against any of these lists.
+    The meaning of a special R number depends on the particle being tallied.
+    The negative named constants, such as ``Reaction.ABSORPTION``, have their
+    neutron meanings. For photons, for example, -1 is incoherent scattering,
+    not the total cross section.
+
+    The positive named constants follow Appendix B of the ENDF-6 formats manual
+    (ENDF-102), where :math:`z` is any incident particle and :math:`n` an
+    incident neutron. A few, such as ``Reaction.RADIATION_DAMAGE``, are numbers
+    that NJOY uses for quantities it computes, and aren't assigned by ENDF.
+
+    Combine reactions into a reaction list with Python's operators:
+
+    * ``a * b`` multiplies their cross sections, written ``a b`` in MCNP,
+    * ``a + b`` adds them, written ``a:b``, and
+    * ``a - b`` subtracts them, written ``a#b``.
+
+    As in MCNP, multiplying comes before adding and subtracting. Join a
+    reaction, or a reaction list, and a :class:`~montepy.Material` with ``&``
+    to make a :class:`~montepy.MultiplierSet`. For more, see
+    :doc:`/guide/tallies`.
+
+    Examples
+    --------
+
+    .. doctest::
+
+        >>> import montepy
+        >>> from montepy import Reaction
+        >>> Reaction.CAPTURE
+        Reaction(102)
+        >>> print(Reaction.N_2N * Reaction.N_P + Reaction.CAPTURE)
+        MT16 × MT103 + MT102
+        >>> iron = montepy.Material(number=26)
+        >>> print(iron & Reaction.CAPTURE)
+        1.0 × m26 × MT102
+        >>> (iron & Reaction.CAPTURE).mcnp_str()
+        '1.0 26 102'
+
+    MCNP Manual references
+    ----------------------
+
+    .. mcnp-manuals::
+
+       :632: 5.9.7
+       :631: 5.9.7
+       :63: 5.9.7
+       :62: 264
+       :4c: 342
+       :4b: 303
+       :3a: 236
+       :2: 156
 
     .. versionadded:: 1.6.0b2
+
+    Parameters
+    ----------
+    number : int
+        The ENDF (MT) or special (R) reaction number.
     """
 
     def __init__(self, number: int):
+        # A leaf: doesn't call ReactionExpression.__init__, like UnitHalfSpace,
+        # which holds its own state, not a composite node pointing at itself.
+        # The operators are inherited unchanged; only __eq__, __str__, and
+        # __repr__ are overridden.
         self._number = number
         self._left = None
         self._operator = None
@@ -374,588 +395,1963 @@ class Reaction(ReactionExpression):
     def __repr__(self):
         return f"Reaction({self._number})"
 
+    # Named reaction numbers. They're plain ints here, since a Reaction can't be
+    # made inside its own class body; they're turned into Reaction objects right
+    # after the class. Sphinx documents each one from its "#:" comment.
 
-# Common reaction numbers as ready-to-use Reaction instances, attached here
-# rather than in the class body above, since `Reaction` isn't bound as a
-# name until the class statement finishes executing.
+    # ENDF MT numbers (positive; direct ENDF cross-section channel)
+    #: Total cross section, :math:`\sigma_t`.
+    TOTAL = 1
 
-# ENDF MT numbers (positive; direct ENDF cross-section channel)
-Reaction.TOTAL = Reaction(1)
-Reaction.ELASTIC = Reaction(2)
-Reaction.INELASTIC_SCATTER = Reaction(4)
-Reaction.N_2N = Reaction(16)
-Reaction.N_3N = Reaction(17)
-Reaction.FISSION = Reaction(18)
-Reaction.CAPTURE = Reaction(102)
-Reaction.N_P = Reaction(103)
-Reaction.N_D = Reaction(104)
-Reaction.N_T = Reaction(105)
-Reaction.N_HE3 = Reaction(106)
-Reaction.N_ALPHA = Reaction(107)
+    #: Elastic scattering, :math:`(z,z_0)`.
+    ELASTIC = 2
 
-# NJOY HEATR radiation-damage-energy family.
-Reaction.RADIATION_DAMAGE = Reaction(444)
-Reaction.RADIATION_DAMAGE_ELASTIC = Reaction(445)
-Reaction.RADIATION_DAMAGE_INELASTIC = Reaction(446)
-Reaction.RADIATION_DAMAGE_DISAPPEARANCE = Reaction(447)
+    #: Production of one neutron, :math:`(z,n')`, which for incident neutrons is
+    #: inelastic scattering; the sum of MT 51–91.
+    INELASTIC_SCATTER = 4
 
-# Other NJOY-module-specific "MT" identifiers that aren't official ENDF-6
-# reaction numbers (transcribed from the NJOY2016 manual, LA-UR-17-20093):
-# GROUPR's special mtd values for slowing-down-moment group constants,
-# HEATR's mtk values for heating diagnostics, and DTFR's special edit MTs
-# for its DTF-format multigroup edits.
-Reaction.AVERAGE_LETHARGY = Reaction(258)
-Reaction.INVERSE_VELOCITY = Reaction(259)
-Reaction.WEIGHTING_FLUX = Reaction(300)
-Reaction.PHOTON_HEATING = Reaction(442)
-Reaction.KINEMATIC_KERMA = Reaction(443)
-Reaction.FISSION_STEADY_STATE_SPECTRUM = Reaction(470)
-Reaction.FISSION_DELAYED_SPECTRUM = Reaction(471)
+    #: Production of two neutrons, :math:`(z,2n)`; the sum of MT 875–891.
+    N_2N = 16
 
-# MCNP's own special reaction-number aliases (negative; computed directly
-# from transport data, not a single ENDF MT channel).
-Reaction.TOTAL_MCNP = Reaction(-1)
-Reaction.ABSORPTION = Reaction(-2)
-Reaction.ELASTIC_MCNP = Reaction(-3)
-Reaction.HEATING = Reaction(-4)
-Reaction.PHOTON_PRODUCTION = Reaction(-5)
-Reaction.FISSION_MCNP = Reaction(-6)
+    #: Production of three neutrons, :math:`(z,3n)`.
+    N_3N = 17
 
-# The remaining constants below cover every other officially-assigned
-# ENDF-6 MT number from Appendix B of the ENDF-6 Formats Manual, transcribed
-# directly from that appendix. Skipped: MT numbers Appendix B marks
-# "(Unassigned)" or "Not allowed in Version 6"; MT 6-9, 26, 31, 39, 40, 46-49,
-# 120, 465-466 (old Version-5-only assignments); MT 301-450 (a formulaic
-# "MT=300+reaction" energy-release/KERMA transform over the other reaction
-# MTs, not itself a set of individually-assigned reactions); MT 451 (File 1
-# heading/title metadata, not a cross section); and MT 851-870 ("Lumped
-# reaction covariances", a covariance grouping rather than a reaction).
+    #: Total fission, :math:`(z,f)`; the sum of the first- through fourth-chance
+    #: fission, MT 19, 20, 21, and 38.
+    FISSION = 18
 
-# Redundant summary / total-type cross sections.
-Reaction.NONELASTIC = Reaction(3)
-Reaction.ANYTHING = Reaction(5)
-Reaction.TOTAL_CONTINUUM = Reaction(10)
-Reaction.TOTAL_ABSORPTION = Reaction(27)
+    #: Radiative capture, :math:`(z,\gamma)`.
+    CAPTURE = 102
 
-# Partial (chance) fission cross sections; sum to Reaction.FISSION.
-Reaction.FISSION_FIRST_CHANCE = Reaction(19)
-Reaction.FISSION_SECOND_CHANCE = Reaction(20)
-Reaction.FISSION_THIRD_CHANCE = Reaction(21)
-Reaction.FISSION_FOURTH_CHANCE = Reaction(38)
+    #: Production of a proton, :math:`(z,p)`; the sum of MT 600–649.
+    N_P = 103
 
-# Exclusive multi-particle-emission channels (single/few discrete exit
-# channels, as opposed to the summed families like N_P above).
-Reaction.N_2N_D = Reaction(11)
-Reaction.N_N_ALPHA = Reaction(22)
-Reaction.N_N_3ALPHA = Reaction(23)
-Reaction.N_2N_ALPHA = Reaction(24)
-Reaction.N_3N_ALPHA = Reaction(25)
-Reaction.N_N_P = Reaction(28)
-Reaction.N_N_2ALPHA = Reaction(29)
-Reaction.N_2N_2ALPHA = Reaction(30)
-Reaction.N_N_D = Reaction(32)
-Reaction.N_N_T = Reaction(33)
-Reaction.N_N_HE3 = Reaction(34)
-Reaction.N_N_D_2ALPHA = Reaction(35)
-Reaction.N_N_T_2ALPHA = Reaction(36)
-Reaction.N_4N = Reaction(37)
-Reaction.N_2N_P = Reaction(41)
-Reaction.N_3N_P = Reaction(42)
-Reaction.N_N_2P = Reaction(44)
-Reaction.N_N_P_ALPHA = Reaction(45)
-Reaction.N_2ALPHA = Reaction(108)
-Reaction.N_3ALPHA = Reaction(109)
-Reaction.N_2P = Reaction(111)
-Reaction.N_P_ALPHA = Reaction(112)
-Reaction.N_T_2ALPHA = Reaction(113)
-Reaction.N_D_2ALPHA = Reaction(114)
-Reaction.N_P_D = Reaction(115)
-Reaction.N_P_T = Reaction(116)
-Reaction.N_D_ALPHA = Reaction(117)
+    #: Production of a deuteron, :math:`(z,d)`; the sum of MT 650–699.
+    N_D = 104
 
-# Neutron disappearance (capture-like absorption, excludes fission).
-Reaction.NEUTRON_DISAPPEARANCE = Reaction(101)
+    #: Production of a triton, :math:`(z,t)`; the sum of MT 700–749.
+    N_T = 105
 
-# Resonance-parameter data (File 2); incident neutrons only.
-Reaction.RESONANCE_PARAMETERS = Reaction(151)
+    #: Production of a helion, :math:`(z,{}^3\mathrm{He})`; the sum of MT 750–799.
+    N_HE3 = 106
 
-# High-energy multi-particle-emission open channels, allocated to cover
-# all reaction channels (within +/-10 mb) up to 60 MeV incident energy.
-Reaction.N_5N = Reaction(152)
-Reaction.N_6N = Reaction(153)
-Reaction.N_2N_T = Reaction(154)
-Reaction.N_T_ALPHA = Reaction(155)
-Reaction.N_4N_P = Reaction(156)
-Reaction.N_3N_D = Reaction(157)
-Reaction.N_N_D_ALPHA = Reaction(158)
-Reaction.N_2N_P_ALPHA = Reaction(159)
-Reaction.N_7N = Reaction(160)
-Reaction.N_8N = Reaction(161)
-Reaction.N_5N_P = Reaction(162)
-Reaction.N_6N_P = Reaction(163)
-Reaction.N_7N_P = Reaction(164)
-Reaction.N_4N_ALPHA = Reaction(165)
-Reaction.N_5N_ALPHA = Reaction(166)
-Reaction.N_6N_ALPHA = Reaction(167)
-Reaction.N_7N_ALPHA = Reaction(168)
-Reaction.N_4N_D = Reaction(169)
-Reaction.N_5N_D = Reaction(170)
-Reaction.N_6N_D = Reaction(171)
-Reaction.N_3N_T = Reaction(172)
-Reaction.N_4N_T = Reaction(173)
-Reaction.N_5N_T = Reaction(174)
-Reaction.N_6N_T = Reaction(175)
-Reaction.N_2N_HE3 = Reaction(176)
-Reaction.N_3N_HE3 = Reaction(177)
-Reaction.N_4N_HE3 = Reaction(178)
-Reaction.N_3N_2P = Reaction(179)
-Reaction.N_3N_2ALPHA = Reaction(180)
-Reaction.N_3N_P_ALPHA = Reaction(181)
-Reaction.N_D_T = Reaction(182)
-Reaction.N_N_P_D = Reaction(183)
-Reaction.N_N_P_T = Reaction(184)
-Reaction.N_N_D_T = Reaction(185)
-Reaction.N_N_P_HE3 = Reaction(186)
-Reaction.N_N_D_HE3 = Reaction(187)
-Reaction.N_N_T_HE3 = Reaction(188)
-Reaction.N_N_T_ALPHA = Reaction(189)
-Reaction.N_2N_2P = Reaction(190)
-Reaction.N_P_HE3 = Reaction(191)
-Reaction.N_D_HE3 = Reaction(192)
-Reaction.N_HE3_ALPHA = Reaction(193)
-Reaction.N_4N_2P = Reaction(194)
-Reaction.N_4N_2ALPHA = Reaction(195)
-Reaction.N_4N_P_ALPHA = Reaction(196)
-Reaction.N_3P = Reaction(197)
-Reaction.N_N_3P = Reaction(198)
-Reaction.N_3N_2P_ALPHA = Reaction(199)
-Reaction.N_5N_2P = Reaction(200)
+    #: Production of an alpha particle, :math:`(z,\alpha)`; the sum of MT 800–849.
+    N_ALPHA = 107
 
-# Redundant total-particle-production cross sections (derived files).
-Reaction.TOTAL_NEUTRON_PRODUCTION = Reaction(201)
-Reaction.TOTAL_GAMMA_PRODUCTION = Reaction(202)
-Reaction.TOTAL_PROTON_PRODUCTION = Reaction(203)
-Reaction.TOTAL_DEUTERON_PRODUCTION = Reaction(204)
-Reaction.TOTAL_TRITON_PRODUCTION = Reaction(205)
-Reaction.TOTAL_HE3_PRODUCTION = Reaction(206)
-Reaction.TOTAL_ALPHA_PRODUCTION = Reaction(207)
-Reaction.TOTAL_PI_PLUS_PRODUCTION = Reaction(208)
-Reaction.TOTAL_PI_ZERO_PRODUCTION = Reaction(209)
-Reaction.TOTAL_PI_MINUS_PRODUCTION = Reaction(210)
-Reaction.TOTAL_MU_PLUS_PRODUCTION = Reaction(211)
-Reaction.TOTAL_MU_MINUS_PRODUCTION = Reaction(212)
-Reaction.TOTAL_KAON_PLUS_PRODUCTION = Reaction(213)
-Reaction.TOTAL_KAON_ZERO_LONG_PRODUCTION = Reaction(214)
-Reaction.TOTAL_KAON_ZERO_SHORT_PRODUCTION = Reaction(215)
-Reaction.TOTAL_KAON_MINUS_PRODUCTION = Reaction(216)
-Reaction.TOTAL_ANTIPROTON_PRODUCTION = Reaction(217)
-Reaction.TOTAL_ANTINEUTRON_PRODUCTION = Reaction(218)
+    # NJOY HEATR radiation-damage-energy family.
+    #: Total damage energy production, in :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR
+    #: module.
+    RADIATION_DAMAGE = 444
 
-# Elastic-scattering slowing-down moments (derived files only).
-Reaction.AVERAGE_COSINE_ELASTIC = Reaction(251)
-Reaction.AVERAGE_LOG_ENERGY_DECREMENT_ELASTIC = Reaction(252)
-Reaction.AVERAGE_ENERGY_DECREMENT_RATIO_ELASTIC = Reaction(253)
+    #: Damage energy production from elastic scattering (MT 2), in
+    #: :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR module.
+    RADIATION_DAMAGE_ELASTIC = 445
 
-# Fission nu-bar, yield, and decay data.
-Reaction.NU_TOTAL = Reaction(452)
-Reaction.FISSION_YIELD_INDEPENDENT = Reaction(454)
-Reaction.NU_DELAYED = Reaction(455)
-Reaction.NU_PROMPT = Reaction(456)
-Reaction.RADIOACTIVE_DECAY_DATA = Reaction(457)
-Reaction.FISSION_ENERGY_RELEASE = Reaction(458)
-Reaction.FISSION_YIELD_CUMULATIVE = Reaction(459)
-Reaction.DELAYED_FISSION_PHOTONS = Reaction(460)
+    #: Damage energy production from inelastic scattering (MT 51–91), in
+    #: :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR module.
+    RADIATION_DAMAGE_INELASTIC = 446
 
-# Photo-/electro-atomic interaction data (incident photons/electrons
-# only, never incident neutrons; kept plainly-named for that reason).
-Reaction.TOTAL_CHARGED_PARTICLE_STOPPING_POWER = Reaction(500)
-Reaction.TOTAL_ATOMIC_INTERACTION = Reaction(501)
-Reaction.PHOTON_COHERENT_SCATTERING = Reaction(502)
-Reaction.PHOTON_INCOHERENT_SCATTERING = Reaction(504)
-Reaction.IMAGINARY_SCATTERING_FACTOR = Reaction(505)
-Reaction.REAL_SCATTERING_FACTOR = Reaction(506)
-Reaction.PAIR_PRODUCTION_ELECTRON_FIELD = Reaction(515)
-Reaction.PAIR_PRODUCTION_TOTAL = Reaction(516)
-Reaction.PAIR_PRODUCTION_NUCLEAR_FIELD = Reaction(517)
-Reaction.IONIZATION_TOTAL = Reaction(522)
-Reaction.PHOTOEXCITATION = Reaction(523)
-Reaction.LARGE_ANGLE_SCATTERING = Reaction(525)
-Reaction.TOTAL_ELECTRO_ATOMIC_SCATTERING = Reaction(526)
-Reaction.ELECTRO_ATOMIC_BREMSSTRAHLUNG = Reaction(527)
-Reaction.ELECTRO_ATOMIC_EXCITATION = Reaction(528)
-Reaction.ATOMIC_RELAXATION_DATA = Reaction(533)
+    #: Damage energy production from neutron disappearance (MT 102–120), in
+    #: :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR module.
+    RADIATION_DAMAGE_DISAPPEARANCE = 447
 
-# Atomic-subshell photoelectric/electro-atomic cross sections.
-Reaction.SUBSHELL_K = Reaction(534)
-Reaction.SUBSHELL_L1 = Reaction(535)
-Reaction.SUBSHELL_L2 = Reaction(536)
-Reaction.SUBSHELL_L3 = Reaction(537)
-Reaction.SUBSHELL_M1 = Reaction(538)
-Reaction.SUBSHELL_M2 = Reaction(539)
-Reaction.SUBSHELL_M3 = Reaction(540)
-Reaction.SUBSHELL_M4 = Reaction(541)
-Reaction.SUBSHELL_M5 = Reaction(542)
-Reaction.SUBSHELL_N1 = Reaction(543)
-Reaction.SUBSHELL_N2 = Reaction(544)
-Reaction.SUBSHELL_N3 = Reaction(545)
-Reaction.SUBSHELL_N4 = Reaction(546)
-Reaction.SUBSHELL_N5 = Reaction(547)
-Reaction.SUBSHELL_N6 = Reaction(548)
-Reaction.SUBSHELL_N7 = Reaction(549)
-Reaction.SUBSHELL_O1 = Reaction(550)
-Reaction.SUBSHELL_O2 = Reaction(551)
-Reaction.SUBSHELL_O3 = Reaction(552)
-Reaction.SUBSHELL_O4 = Reaction(553)
-Reaction.SUBSHELL_O5 = Reaction(554)
-Reaction.SUBSHELL_O6 = Reaction(555)
-Reaction.SUBSHELL_O7 = Reaction(556)
-Reaction.SUBSHELL_O8 = Reaction(557)
-Reaction.SUBSHELL_O9 = Reaction(558)
-Reaction.SUBSHELL_P1 = Reaction(559)
-Reaction.SUBSHELL_P2 = Reaction(560)
-Reaction.SUBSHELL_P3 = Reaction(561)
-Reaction.SUBSHELL_P4 = Reaction(562)
-Reaction.SUBSHELL_P5 = Reaction(563)
-Reaction.SUBSHELL_P6 = Reaction(564)
-Reaction.SUBSHELL_P7 = Reaction(565)
-Reaction.SUBSHELL_P8 = Reaction(566)
-Reaction.SUBSHELL_P9 = Reaction(567)
-Reaction.SUBSHELL_P10 = Reaction(568)
-Reaction.SUBSHELL_P11 = Reaction(569)
-Reaction.SUBSHELL_Q1 = Reaction(570)
-Reaction.SUBSHELL_Q2 = Reaction(571)
-Reaction.SUBSHELL_Q3 = Reaction(572)
+    # Other NJOY-module-specific "MT" identifiers that aren't official ENDF-6
+    # reaction numbers (transcribed from the NJOY2016 manual, LA-UR-17-20093):
+    # GROUPR's special mtd values for slowing-down-moment group constants,
+    # HEATR's mtk values for heating diagnostics, and DTFR's special edit MTs
+    # for its DTF-format multigroup edits.
+    #: Average lethargy, :math:`\bar{u}`, for each group, from NJOY's GROUPR module.
+    AVERAGE_LETHARGY = 258
 
-# (n,n') to individual discrete excited levels of the residual nucleus,
-# and the continuum remainder; sum to Reaction.INELASTIC_SCATTER (MT 4).
-# No L00/MT 50 (ground state) for incident neutrons -- that's elastic
-# scattering, Reaction.ELASTIC.
-Reaction.INELASTIC_SCATTER_L01 = Reaction(51)
-Reaction.INELASTIC_SCATTER_L02 = Reaction(52)
-Reaction.INELASTIC_SCATTER_L03 = Reaction(53)
-Reaction.INELASTIC_SCATTER_L04 = Reaction(54)
-Reaction.INELASTIC_SCATTER_L05 = Reaction(55)
-Reaction.INELASTIC_SCATTER_L06 = Reaction(56)
-Reaction.INELASTIC_SCATTER_L07 = Reaction(57)
-Reaction.INELASTIC_SCATTER_L08 = Reaction(58)
-Reaction.INELASTIC_SCATTER_L09 = Reaction(59)
-Reaction.INELASTIC_SCATTER_L10 = Reaction(60)
-Reaction.INELASTIC_SCATTER_L11 = Reaction(61)
-Reaction.INELASTIC_SCATTER_L12 = Reaction(62)
-Reaction.INELASTIC_SCATTER_L13 = Reaction(63)
-Reaction.INELASTIC_SCATTER_L14 = Reaction(64)
-Reaction.INELASTIC_SCATTER_L15 = Reaction(65)
-Reaction.INELASTIC_SCATTER_L16 = Reaction(66)
-Reaction.INELASTIC_SCATTER_L17 = Reaction(67)
-Reaction.INELASTIC_SCATTER_L18 = Reaction(68)
-Reaction.INELASTIC_SCATTER_L19 = Reaction(69)
-Reaction.INELASTIC_SCATTER_L20 = Reaction(70)
-Reaction.INELASTIC_SCATTER_L21 = Reaction(71)
-Reaction.INELASTIC_SCATTER_L22 = Reaction(72)
-Reaction.INELASTIC_SCATTER_L23 = Reaction(73)
-Reaction.INELASTIC_SCATTER_L24 = Reaction(74)
-Reaction.INELASTIC_SCATTER_L25 = Reaction(75)
-Reaction.INELASTIC_SCATTER_L26 = Reaction(76)
-Reaction.INELASTIC_SCATTER_L27 = Reaction(77)
-Reaction.INELASTIC_SCATTER_L28 = Reaction(78)
-Reaction.INELASTIC_SCATTER_L29 = Reaction(79)
-Reaction.INELASTIC_SCATTER_L30 = Reaction(80)
-Reaction.INELASTIC_SCATTER_L31 = Reaction(81)
-Reaction.INELASTIC_SCATTER_L32 = Reaction(82)
-Reaction.INELASTIC_SCATTER_L33 = Reaction(83)
-Reaction.INELASTIC_SCATTER_L34 = Reaction(84)
-Reaction.INELASTIC_SCATTER_L35 = Reaction(85)
-Reaction.INELASTIC_SCATTER_L36 = Reaction(86)
-Reaction.INELASTIC_SCATTER_L37 = Reaction(87)
-Reaction.INELASTIC_SCATTER_L38 = Reaction(88)
-Reaction.INELASTIC_SCATTER_L39 = Reaction(89)
-Reaction.INELASTIC_SCATTER_L40 = Reaction(90)
-Reaction.INELASTIC_SCATTER_CONTINUUM = Reaction(91)
+    #: Average inverse neutron velocity, :math:`\overline{1/v}`, for each group, in s/m,
+    #: from NJOY's GROUPR module.
+    INVERSE_VELOCITY = 259
 
-# (n,p) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_P (MT 103).
-Reaction.N_P_L00 = Reaction(600)
-Reaction.N_P_L01 = Reaction(601)
-Reaction.N_P_L02 = Reaction(602)
-Reaction.N_P_L03 = Reaction(603)
-Reaction.N_P_L04 = Reaction(604)
-Reaction.N_P_L05 = Reaction(605)
-Reaction.N_P_L06 = Reaction(606)
-Reaction.N_P_L07 = Reaction(607)
-Reaction.N_P_L08 = Reaction(608)
-Reaction.N_P_L09 = Reaction(609)
-Reaction.N_P_L10 = Reaction(610)
-Reaction.N_P_L11 = Reaction(611)
-Reaction.N_P_L12 = Reaction(612)
-Reaction.N_P_L13 = Reaction(613)
-Reaction.N_P_L14 = Reaction(614)
-Reaction.N_P_L15 = Reaction(615)
-Reaction.N_P_L16 = Reaction(616)
-Reaction.N_P_L17 = Reaction(617)
-Reaction.N_P_L18 = Reaction(618)
-Reaction.N_P_L19 = Reaction(619)
-Reaction.N_P_L20 = Reaction(620)
-Reaction.N_P_L21 = Reaction(621)
-Reaction.N_P_L22 = Reaction(622)
-Reaction.N_P_L23 = Reaction(623)
-Reaction.N_P_L24 = Reaction(624)
-Reaction.N_P_L25 = Reaction(625)
-Reaction.N_P_L26 = Reaction(626)
-Reaction.N_P_L27 = Reaction(627)
-Reaction.N_P_L28 = Reaction(628)
-Reaction.N_P_L29 = Reaction(629)
-Reaction.N_P_L30 = Reaction(630)
-Reaction.N_P_L31 = Reaction(631)
-Reaction.N_P_L32 = Reaction(632)
-Reaction.N_P_L33 = Reaction(633)
-Reaction.N_P_L34 = Reaction(634)
-Reaction.N_P_L35 = Reaction(635)
-Reaction.N_P_L36 = Reaction(636)
-Reaction.N_P_L37 = Reaction(637)
-Reaction.N_P_L38 = Reaction(638)
-Reaction.N_P_L39 = Reaction(639)
-Reaction.N_P_L40 = Reaction(640)
-Reaction.N_P_L41 = Reaction(641)
-Reaction.N_P_L42 = Reaction(642)
-Reaction.N_P_L43 = Reaction(643)
-Reaction.N_P_L44 = Reaction(644)
-Reaction.N_P_L45 = Reaction(645)
-Reaction.N_P_L46 = Reaction(646)
-Reaction.N_P_L47 = Reaction(647)
-Reaction.N_P_L48 = Reaction(648)
-Reaction.N_P_CONTINUUM = Reaction(649)
+    #: Weighting flux, :math:`\phi`, from NJOY's DTFR module (from MF 3, MT 1).
+    WEIGHTING_FLUX = 300
 
-# (n,d) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_D (MT 104).
-Reaction.N_D_L00 = Reaction(650)
-Reaction.N_D_L01 = Reaction(651)
-Reaction.N_D_L02 = Reaction(652)
-Reaction.N_D_L03 = Reaction(653)
-Reaction.N_D_L04 = Reaction(654)
-Reaction.N_D_L05 = Reaction(655)
-Reaction.N_D_L06 = Reaction(656)
-Reaction.N_D_L07 = Reaction(657)
-Reaction.N_D_L08 = Reaction(658)
-Reaction.N_D_L09 = Reaction(659)
-Reaction.N_D_L10 = Reaction(660)
-Reaction.N_D_L11 = Reaction(661)
-Reaction.N_D_L12 = Reaction(662)
-Reaction.N_D_L13 = Reaction(663)
-Reaction.N_D_L14 = Reaction(664)
-Reaction.N_D_L15 = Reaction(665)
-Reaction.N_D_L16 = Reaction(666)
-Reaction.N_D_L17 = Reaction(667)
-Reaction.N_D_L18 = Reaction(668)
-Reaction.N_D_L19 = Reaction(669)
-Reaction.N_D_L20 = Reaction(670)
-Reaction.N_D_L21 = Reaction(671)
-Reaction.N_D_L22 = Reaction(672)
-Reaction.N_D_L23 = Reaction(673)
-Reaction.N_D_L24 = Reaction(674)
-Reaction.N_D_L25 = Reaction(675)
-Reaction.N_D_L26 = Reaction(676)
-Reaction.N_D_L27 = Reaction(677)
-Reaction.N_D_L28 = Reaction(678)
-Reaction.N_D_L29 = Reaction(679)
-Reaction.N_D_L30 = Reaction(680)
-Reaction.N_D_L31 = Reaction(681)
-Reaction.N_D_L32 = Reaction(682)
-Reaction.N_D_L33 = Reaction(683)
-Reaction.N_D_L34 = Reaction(684)
-Reaction.N_D_L35 = Reaction(685)
-Reaction.N_D_L36 = Reaction(686)
-Reaction.N_D_L37 = Reaction(687)
-Reaction.N_D_L38 = Reaction(688)
-Reaction.N_D_L39 = Reaction(689)
-Reaction.N_D_L40 = Reaction(690)
-Reaction.N_D_L41 = Reaction(691)
-Reaction.N_D_L42 = Reaction(692)
-Reaction.N_D_L43 = Reaction(693)
-Reaction.N_D_L44 = Reaction(694)
-Reaction.N_D_L45 = Reaction(695)
-Reaction.N_D_L46 = Reaction(696)
-Reaction.N_D_L47 = Reaction(697)
-Reaction.N_D_L48 = Reaction(698)
-Reaction.N_D_CONTINUUM = Reaction(699)
+    #: Photon contribution to heating, in :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR
+    #: module.
+    PHOTON_HEATING = 442
 
-# (n,t) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_T (MT 105).
-Reaction.N_T_L00 = Reaction(700)
-Reaction.N_T_L01 = Reaction(701)
-Reaction.N_T_L02 = Reaction(702)
-Reaction.N_T_L03 = Reaction(703)
-Reaction.N_T_L04 = Reaction(704)
-Reaction.N_T_L05 = Reaction(705)
-Reaction.N_T_L06 = Reaction(706)
-Reaction.N_T_L07 = Reaction(707)
-Reaction.N_T_L08 = Reaction(708)
-Reaction.N_T_L09 = Reaction(709)
-Reaction.N_T_L10 = Reaction(710)
-Reaction.N_T_L11 = Reaction(711)
-Reaction.N_T_L12 = Reaction(712)
-Reaction.N_T_L13 = Reaction(713)
-Reaction.N_T_L14 = Reaction(714)
-Reaction.N_T_L15 = Reaction(715)
-Reaction.N_T_L16 = Reaction(716)
-Reaction.N_T_L17 = Reaction(717)
-Reaction.N_T_L18 = Reaction(718)
-Reaction.N_T_L19 = Reaction(719)
-Reaction.N_T_L20 = Reaction(720)
-Reaction.N_T_L21 = Reaction(721)
-Reaction.N_T_L22 = Reaction(722)
-Reaction.N_T_L23 = Reaction(723)
-Reaction.N_T_L24 = Reaction(724)
-Reaction.N_T_L25 = Reaction(725)
-Reaction.N_T_L26 = Reaction(726)
-Reaction.N_T_L27 = Reaction(727)
-Reaction.N_T_L28 = Reaction(728)
-Reaction.N_T_L29 = Reaction(729)
-Reaction.N_T_L30 = Reaction(730)
-Reaction.N_T_L31 = Reaction(731)
-Reaction.N_T_L32 = Reaction(732)
-Reaction.N_T_L33 = Reaction(733)
-Reaction.N_T_L34 = Reaction(734)
-Reaction.N_T_L35 = Reaction(735)
-Reaction.N_T_L36 = Reaction(736)
-Reaction.N_T_L37 = Reaction(737)
-Reaction.N_T_L38 = Reaction(738)
-Reaction.N_T_L39 = Reaction(739)
-Reaction.N_T_L40 = Reaction(740)
-Reaction.N_T_L41 = Reaction(741)
-Reaction.N_T_L42 = Reaction(742)
-Reaction.N_T_L43 = Reaction(743)
-Reaction.N_T_L44 = Reaction(744)
-Reaction.N_T_L45 = Reaction(745)
-Reaction.N_T_L46 = Reaction(746)
-Reaction.N_T_L47 = Reaction(747)
-Reaction.N_T_L48 = Reaction(748)
-Reaction.N_T_CONTINUUM = Reaction(749)
+    #: Kinematic KERMA factor, the high limit computed from reaction kinematics, in
+    #: :math:`\mathrm{eV \cdot b}`, from NJOY's HEATR module.
+    KINEMATIC_KERMA = 443
 
-# (n,He3) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_HE3 (MT 106).
-Reaction.N_HE3_L00 = Reaction(750)
-Reaction.N_HE3_L01 = Reaction(751)
-Reaction.N_HE3_L02 = Reaction(752)
-Reaction.N_HE3_L03 = Reaction(753)
-Reaction.N_HE3_L04 = Reaction(754)
-Reaction.N_HE3_L05 = Reaction(755)
-Reaction.N_HE3_L06 = Reaction(756)
-Reaction.N_HE3_L07 = Reaction(757)
-Reaction.N_HE3_L08 = Reaction(758)
-Reaction.N_HE3_L09 = Reaction(759)
-Reaction.N_HE3_L10 = Reaction(760)
-Reaction.N_HE3_L11 = Reaction(761)
-Reaction.N_HE3_L12 = Reaction(762)
-Reaction.N_HE3_L13 = Reaction(763)
-Reaction.N_HE3_L14 = Reaction(764)
-Reaction.N_HE3_L15 = Reaction(765)
-Reaction.N_HE3_L16 = Reaction(766)
-Reaction.N_HE3_L17 = Reaction(767)
-Reaction.N_HE3_L18 = Reaction(768)
-Reaction.N_HE3_L19 = Reaction(769)
-Reaction.N_HE3_L20 = Reaction(770)
-Reaction.N_HE3_L21 = Reaction(771)
-Reaction.N_HE3_L22 = Reaction(772)
-Reaction.N_HE3_L23 = Reaction(773)
-Reaction.N_HE3_L24 = Reaction(774)
-Reaction.N_HE3_L25 = Reaction(775)
-Reaction.N_HE3_L26 = Reaction(776)
-Reaction.N_HE3_L27 = Reaction(777)
-Reaction.N_HE3_L28 = Reaction(778)
-Reaction.N_HE3_L29 = Reaction(779)
-Reaction.N_HE3_L30 = Reaction(780)
-Reaction.N_HE3_L31 = Reaction(781)
-Reaction.N_HE3_L32 = Reaction(782)
-Reaction.N_HE3_L33 = Reaction(783)
-Reaction.N_HE3_L34 = Reaction(784)
-Reaction.N_HE3_L35 = Reaction(785)
-Reaction.N_HE3_L36 = Reaction(786)
-Reaction.N_HE3_L37 = Reaction(787)
-Reaction.N_HE3_L38 = Reaction(788)
-Reaction.N_HE3_L39 = Reaction(789)
-Reaction.N_HE3_L40 = Reaction(790)
-Reaction.N_HE3_L41 = Reaction(791)
-Reaction.N_HE3_L42 = Reaction(792)
-Reaction.N_HE3_L43 = Reaction(793)
-Reaction.N_HE3_L44 = Reaction(794)
-Reaction.N_HE3_L45 = Reaction(795)
-Reaction.N_HE3_L46 = Reaction(796)
-Reaction.N_HE3_L47 = Reaction(797)
-Reaction.N_HE3_L48 = Reaction(798)
-Reaction.N_HE3_CONTINUUM = Reaction(799)
+    #: Steady-state fission spectrum, :math:`\chi^{SS}`, from NJOY's DTFR module.
+    FISSION_STEADY_STATE_SPECTRUM = 470
 
-# (n,alpha) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_ALPHA (MT 107).
-Reaction.N_ALPHA_L00 = Reaction(800)
-Reaction.N_ALPHA_L01 = Reaction(801)
-Reaction.N_ALPHA_L02 = Reaction(802)
-Reaction.N_ALPHA_L03 = Reaction(803)
-Reaction.N_ALPHA_L04 = Reaction(804)
-Reaction.N_ALPHA_L05 = Reaction(805)
-Reaction.N_ALPHA_L06 = Reaction(806)
-Reaction.N_ALPHA_L07 = Reaction(807)
-Reaction.N_ALPHA_L08 = Reaction(808)
-Reaction.N_ALPHA_L09 = Reaction(809)
-Reaction.N_ALPHA_L10 = Reaction(810)
-Reaction.N_ALPHA_L11 = Reaction(811)
-Reaction.N_ALPHA_L12 = Reaction(812)
-Reaction.N_ALPHA_L13 = Reaction(813)
-Reaction.N_ALPHA_L14 = Reaction(814)
-Reaction.N_ALPHA_L15 = Reaction(815)
-Reaction.N_ALPHA_L16 = Reaction(816)
-Reaction.N_ALPHA_L17 = Reaction(817)
-Reaction.N_ALPHA_L18 = Reaction(818)
-Reaction.N_ALPHA_L19 = Reaction(819)
-Reaction.N_ALPHA_L20 = Reaction(820)
-Reaction.N_ALPHA_L21 = Reaction(821)
-Reaction.N_ALPHA_L22 = Reaction(822)
-Reaction.N_ALPHA_L23 = Reaction(823)
-Reaction.N_ALPHA_L24 = Reaction(824)
-Reaction.N_ALPHA_L25 = Reaction(825)
-Reaction.N_ALPHA_L26 = Reaction(826)
-Reaction.N_ALPHA_L27 = Reaction(827)
-Reaction.N_ALPHA_L28 = Reaction(828)
-Reaction.N_ALPHA_L29 = Reaction(829)
-Reaction.N_ALPHA_L30 = Reaction(830)
-Reaction.N_ALPHA_L31 = Reaction(831)
-Reaction.N_ALPHA_L32 = Reaction(832)
-Reaction.N_ALPHA_L33 = Reaction(833)
-Reaction.N_ALPHA_L34 = Reaction(834)
-Reaction.N_ALPHA_L35 = Reaction(835)
-Reaction.N_ALPHA_L36 = Reaction(836)
-Reaction.N_ALPHA_L37 = Reaction(837)
-Reaction.N_ALPHA_L38 = Reaction(838)
-Reaction.N_ALPHA_L39 = Reaction(839)
-Reaction.N_ALPHA_L40 = Reaction(840)
-Reaction.N_ALPHA_L41 = Reaction(841)
-Reaction.N_ALPHA_L42 = Reaction(842)
-Reaction.N_ALPHA_L43 = Reaction(843)
-Reaction.N_ALPHA_L44 = Reaction(844)
-Reaction.N_ALPHA_L45 = Reaction(845)
-Reaction.N_ALPHA_L46 = Reaction(846)
-Reaction.N_ALPHA_L47 = Reaction(847)
-Reaction.N_ALPHA_L48 = Reaction(848)
-Reaction.N_ALPHA_CONTINUUM = Reaction(849)
+    #: Delayed neutron spectrum, :math:`\chi^{D}`, from NJOY's DTFR module (from MF 5,
+    #: MT 455).
+    FISSION_DELAYED_SPECTRUM = 471
 
-# (n,2n) to individual discrete levels (L00 = ground state) and the
-# continuum remainder; sum to Reaction.N_2N (MT 16).
-Reaction.N_2N_L00 = Reaction(875)
-Reaction.N_2N_L01 = Reaction(876)
-Reaction.N_2N_L02 = Reaction(877)
-Reaction.N_2N_L03 = Reaction(878)
-Reaction.N_2N_L04 = Reaction(879)
-Reaction.N_2N_L05 = Reaction(880)
-Reaction.N_2N_L06 = Reaction(881)
-Reaction.N_2N_L07 = Reaction(882)
-Reaction.N_2N_L08 = Reaction(883)
-Reaction.N_2N_L09 = Reaction(884)
-Reaction.N_2N_L10 = Reaction(885)
-Reaction.N_2N_L11 = Reaction(886)
-Reaction.N_2N_L12 = Reaction(887)
-Reaction.N_2N_L13 = Reaction(888)
-Reaction.N_2N_L14 = Reaction(889)
-Reaction.N_2N_L15 = Reaction(890)
-Reaction.N_2N_CONTINUUM = Reaction(891)
+    # MCNP's own special reaction-number aliases (negative; computed directly
+    # from transport data, not a single ENDF MT channel).
+    #: For neutrons, the total cross section without thermal effects, :math:`\sigma_t`.
+    TOTAL_MCNP = -1
+
+    #: For neutrons, the absorption cross section, :math:`\sigma_a`.
+    ABSORPTION = -2
+
+    #: For neutrons, the elastic cross section without thermal effects,
+    #: :math:`\sigma_{el}`.
+    ELASTIC_MCNP = -3
+
+    #: For neutrons, the average heating number, :math:`H`, in MeV per collision.
+    HEATING = -4
+
+    #: For neutrons, the gamma-ray production cross section, :math:`\sigma_{\gamma}`, in
+    #: barns.
+    PHOTON_PRODUCTION = -5
+
+    #: For neutrons, the total fission cross section, :math:`\sigma_f`.
+    FISSION_MCNP = -6
+
+    # The remaining constants below cover every other officially-assigned
+    # ENDF-6 MT number from Appendix B of the ENDF-6 Formats Manual, transcribed
+    # directly from that appendix. Skipped: MT numbers Appendix B marks
+    # "(Unassigned)" or "Not allowed in Version 6"; MT 6-9, 26, 31, 39, 40, 46-49,
+    # 120, 465-466 (old Version-5-only assignments); MT 301-450 (a formulaic
+    # "MT=300+reaction" energy-release/KERMA transform over the other reaction
+    # MTs, not itself a set of individually-assigned reactions); MT 451 (File 1
+    # heading/title metadata, not a cross section); and MT 851-870 ("Lumped
+    # reaction covariances", a covariance grouping rather than a reaction).
+
+    # Redundant summary / total-type cross sections.
+    #: Nonelastic cross section, :math:`\sigma_t - \sigma_{el}`.
+    NONELASTIC = 3
+
+    #: The sum of all reactions not given by another MT number,
+    #: :math:`(z,\mathrm{anything})`.
+    ANYTHING = 5
+
+    #: All continuum reactions, excluding all discrete reactions,
+    #: :math:`(z,\mathrm{continuum})`.
+    TOTAL_CONTINUUM = 10
+
+    #: Absorption, :math:`(n,\mathrm{abs})`; the sum of MT 18, 102–117, 155, 182,
+    #: 191–193, and 197.
+    TOTAL_ABSORPTION = 27
+
+    # Partial (chance) fission cross sections; sum to Reaction.FISSION.
+    #: First-chance neutron-induced fission, :math:`(n,f)`.
+    FISSION_FIRST_CHANCE = 19
+
+    #: Second-chance neutron-induced fission, :math:`(n,nf)`.
+    FISSION_SECOND_CHANCE = 20
+
+    #: Third-chance neutron-induced fission, :math:`(n,2nf)`.
+    FISSION_THIRD_CHANCE = 21
+
+    #: Fourth-chance neutron-induced fission, :math:`(n,3nf)`.
+    FISSION_FOURTH_CHANCE = 38
+
+    # Exclusive multi-particle-emission channels (single/few discrete exit
+    # channels, as opposed to the summed families like N_P above).
+    #: Production of two neutrons and a deuteron, :math:`(z,2nd)`.
+    N_2N_D = 11
+
+    #: Production of a neutron and an alpha particle, :math:`(z,n\alpha)`.
+    N_N_ALPHA = 22
+
+    #: Production of a neutron and three alpha particles, :math:`(n,n3\alpha)`.
+    N_N_3ALPHA = 23
+
+    #: Production of two neutrons and an alpha particle, :math:`(z,2n\alpha)`.
+    N_2N_ALPHA = 24
+
+    #: Production of three neutrons and an alpha particle, :math:`(z,3n\alpha)`.
+    N_3N_ALPHA = 25
+
+    #: Production of a neutron and a proton, :math:`(z,np)`.
+    N_N_P = 28
+
+    #: Production of a neutron and two alpha particles, :math:`(z,n2\alpha)`.
+    N_N_2ALPHA = 29
+
+    #: Production of two neutrons and two alpha particles, :math:`(z,2n2\alpha)`.
+    N_2N_2ALPHA = 30
+
+    #: Production of a neutron and a deuteron, :math:`(z,nd)`.
+    N_N_D = 32
+
+    #: Production of a neutron and a triton, :math:`(z,nt)`.
+    N_N_T = 33
+
+    #: Production of a neutron and a helion, :math:`(z,n{}^3\mathrm{He})`.
+    N_N_HE3 = 34
+
+    #: Production of a neutron, a deuteron, and two alpha particles,
+    #: :math:`(z,nd2\alpha)`.
+    N_N_D_2ALPHA = 35
+
+    #: Production of a neutron, a triton, and two alpha particles,
+    #: :math:`(z,nt2\alpha)`.
+    N_N_T_2ALPHA = 36
+
+    #: Production of four neutrons, :math:`(z,4n)`.
+    N_4N = 37
+
+    #: Production of two neutrons and a proton, :math:`(z,2np)`.
+    N_2N_P = 41
+
+    #: Production of three neutrons and a proton, :math:`(z,3np)`.
+    N_3N_P = 42
+
+    #: Production of a neutron and two protons, :math:`(z,n2p)`.
+    N_N_2P = 44
+
+    #: Production of a neutron, a proton, and an alpha particle, :math:`(z,np\alpha)`.
+    N_N_P_ALPHA = 45
+
+    #: Production of two alpha particles, :math:`(z,2\alpha)`.
+    N_2ALPHA = 108
+
+    #: Production of three alpha particles, :math:`(z,3\alpha)`.
+    N_3ALPHA = 109
+
+    #: Production of two protons, :math:`(z,2p)`.
+    N_2P = 111
+
+    #: Production of a proton and an alpha particle, :math:`(z,p\alpha)`.
+    N_P_ALPHA = 112
+
+    #: Production of a triton and two alpha particles, :math:`(z,t2\alpha)`.
+    N_T_2ALPHA = 113
+
+    #: Production of a deuteron and two alpha particles, :math:`(z,d2\alpha)`.
+    N_D_2ALPHA = 114
+
+    #: Production of a proton and a deuteron, :math:`(z,pd)`.
+    N_P_D = 115
+
+    #: Production of a proton and a triton, :math:`(z,pt)`.
+    N_P_T = 116
+
+    #: Production of a deuteron and an alpha particle, :math:`(z,d\alpha)`.
+    N_D_ALPHA = 117
+
+    # Neutron disappearance (capture-like absorption, excludes fission).
+    #: Neutron disappearance, :math:`(n,\mathrm{disap})`; the sum of MT 102–117, 155,
+    #: 182, 191–193, and 197.
+    NEUTRON_DISAPPEARANCE = 101
+
+    # Resonance-parameter data (File 2); incident neutrons only.
+    #: Resonance parameters, :math:`(n,\mathrm{RES})`, used to calculate cross sections
+    #: at different temperatures in the resolved and unresolved energy ranges.
+    RESONANCE_PARAMETERS = 151
+
+    # High-energy multi-particle-emission open channels, allocated to cover
+    # all reaction channels (within +/-10 mb) up to 60 MeV incident energy.
+    #: Production of five neutrons, :math:`(z,5n)`.
+    N_5N = 152
+
+    #: Production of six neutrons, :math:`(z,6n)`.
+    N_6N = 153
+
+    #: Production of two neutrons and a triton, :math:`(z,2nt)`.
+    N_2N_T = 154
+
+    #: Production of a triton and an alpha particle, :math:`(z,t\alpha)`.
+    N_T_ALPHA = 155
+
+    #: Production of four neutrons and a proton, :math:`(z,4np)`.
+    N_4N_P = 156
+
+    #: Production of three neutrons and a deuteron, :math:`(z,3nd)`.
+    N_3N_D = 157
+
+    #: Production of a neutron, a deuteron, and an alpha particle, :math:`(z,nd\alpha)`.
+    N_N_D_ALPHA = 158
+
+    #: Production of two neutrons, a proton, and an alpha particle,
+    #: :math:`(z,2np\alpha)`.
+    N_2N_P_ALPHA = 159
+
+    #: Production of seven neutrons, :math:`(z,7n)`.
+    N_7N = 160
+
+    #: Production of eight neutrons, :math:`(z,8n)`.
+    N_8N = 161
+
+    #: Production of five neutrons and a proton, :math:`(z,5np)`.
+    N_5N_P = 162
+
+    #: Production of six neutrons and a proton, :math:`(z,6np)`.
+    N_6N_P = 163
+
+    #: Production of seven neutrons and a proton, :math:`(z,7np)`.
+    N_7N_P = 164
+
+    #: Production of four neutrons and an alpha particle, :math:`(z,4n\alpha)`.
+    N_4N_ALPHA = 165
+
+    #: Production of five neutrons and an alpha particle, :math:`(z,5n\alpha)`.
+    N_5N_ALPHA = 166
+
+    #: Production of six neutrons and an alpha particle, :math:`(z,6n\alpha)`.
+    N_6N_ALPHA = 167
+
+    #: Production of seven neutrons and an alpha particle, :math:`(z,7n\alpha)`.
+    N_7N_ALPHA = 168
+
+    #: Production of four neutrons and a deuteron, :math:`(z,4nd)`.
+    N_4N_D = 169
+
+    #: Production of five neutrons and a deuteron, :math:`(z,5nd)`.
+    N_5N_D = 170
+
+    #: Production of six neutrons and a deuteron, :math:`(z,6nd)`.
+    N_6N_D = 171
+
+    #: Production of three neutrons and a triton, :math:`(z,3nt)`.
+    N_3N_T = 172
+
+    #: Production of four neutrons and a triton, :math:`(z,4nt)`.
+    N_4N_T = 173
+
+    #: Production of five neutrons and a triton, :math:`(z,5nt)`.
+    N_5N_T = 174
+
+    #: Production of six neutrons and a triton, :math:`(z,6nt)`.
+    N_6N_T = 175
+
+    #: Production of two neutrons and a helion, :math:`(z,2n{}^3\mathrm{He})`.
+    N_2N_HE3 = 176
+
+    #: Production of three neutrons and a helion, :math:`(z,3n{}^3\mathrm{He})`.
+    N_3N_HE3 = 177
+
+    #: Production of four neutrons and a helion, :math:`(z,4n{}^3\mathrm{He})`.
+    N_4N_HE3 = 178
+
+    #: Production of three neutrons and two protons, :math:`(z,3n2p)`.
+    N_3N_2P = 179
+
+    #: Production of three neutrons and two alpha particles, :math:`(z,3n2\alpha)`.
+    N_3N_2ALPHA = 180
+
+    #: Production of three neutrons, a proton, and an alpha particle,
+    #: :math:`(z,3np\alpha)`.
+    N_3N_P_ALPHA = 181
+
+    #: Production of a deuteron and a triton, :math:`(z,dt)`.
+    N_D_T = 182
+
+    #: Production of a neutron, a proton, and a deuteron, :math:`(z,npd)`.
+    N_N_P_D = 183
+
+    #: Production of a neutron, a proton, and a triton, :math:`(z,npt)`.
+    N_N_P_T = 184
+
+    #: Production of a neutron, a deuteron, and a triton, :math:`(z,ndt)`.
+    N_N_D_T = 185
+
+    #: Production of a neutron, a proton, and a helion, :math:`(z,np{}^3\mathrm{He})`.
+    N_N_P_HE3 = 186
+
+    #: Production of a neutron, a deuteron, and a helion, :math:`(z,nd{}^3\mathrm{He})`.
+    N_N_D_HE3 = 187
+
+    #: Production of a neutron, a triton, and a helion, :math:`(z,nt{}^3\mathrm{He})`.
+    N_N_T_HE3 = 188
+
+    #: Production of a neutron, a triton, and an alpha particle, :math:`(z,nt\alpha)`.
+    N_N_T_ALPHA = 189
+
+    #: Production of two neutrons and two protons, :math:`(z,2n2p)`.
+    N_2N_2P = 190
+
+    #: Production of a proton and a helion, :math:`(z,p{}^3\mathrm{He})`.
+    N_P_HE3 = 191
+
+    #: Production of a deuteron and a helion, :math:`(z,d{}^3\mathrm{He})`.
+    N_D_HE3 = 192
+
+    #: Production of a helion and an alpha particle, :math:`(z,{}^3\mathrm{He}\alpha)`.
+    N_HE3_ALPHA = 193
+
+    #: Production of four neutrons and two protons, :math:`(z,4n2p)`.
+    N_4N_2P = 194
+
+    #: Production of four neutrons and two alpha particles, :math:`(z,4n2\alpha)`.
+    N_4N_2ALPHA = 195
+
+    #: Production of four neutrons, a proton, and an alpha particle,
+    #: :math:`(z,4np\alpha)`.
+    N_4N_P_ALPHA = 196
+
+    #: Production of three protons, :math:`(z,3p)`.
+    N_3P = 197
+
+    #: Production of a neutron and three protons, :math:`(z,n3p)`.
+    N_N_3P = 198
+
+    #: Production of three neutrons, two protons, and an alpha particle,
+    #: :math:`(z,3n2p\alpha)`.
+    N_3N_2P_ALPHA = 199
+
+    #: Production of five neutrons and two protons, :math:`(z,5n2p)`.
+    N_5N_2P = 200
+
+    # Redundant total-particle-production cross sections (derived files).
+    #: Total neutron production, :math:`(z,Xn)`.
+    TOTAL_NEUTRON_PRODUCTION = 201
+
+    #: Total gamma-ray production, :math:`(z,X\gamma)`.
+    TOTAL_GAMMA_PRODUCTION = 202
+
+    #: Total proton production, :math:`(z,Xp)`.
+    TOTAL_PROTON_PRODUCTION = 203
+
+    #: Total deuteron production, :math:`(z,Xd)`.
+    TOTAL_DEUTERON_PRODUCTION = 204
+
+    #: Total triton production, :math:`(z,Xt)`.
+    TOTAL_TRITON_PRODUCTION = 205
+
+    #: Total helion production, :math:`(z,X{}^3\mathrm{He})`.
+    TOTAL_HE3_PRODUCTION = 206
+
+    #: Total alpha particle production, :math:`(z,X\alpha)`.
+    TOTAL_ALPHA_PRODUCTION = 207
+
+    #: Total positive pion production, :math:`(z,X\pi^+)`.
+    TOTAL_PI_PLUS_PRODUCTION = 208
+
+    #: Total neutral pion production, :math:`(z,X\pi^0)`.
+    TOTAL_PI_ZERO_PRODUCTION = 209
+
+    #: Total negative pion production, :math:`(z,X\pi^-)`.
+    TOTAL_PI_MINUS_PRODUCTION = 210
+
+    #: Total positive muon production, :math:`(z,X\mu^+)`.
+    TOTAL_MU_PLUS_PRODUCTION = 211
+
+    #: Total negative muon production, :math:`(z,X\mu^-)`.
+    TOTAL_MU_MINUS_PRODUCTION = 212
+
+    #: Total positive kaon production, :math:`(z,XK^+)`.
+    TOTAL_KAON_PLUS_PRODUCTION = 213
+
+    #: Total long-lived neutral kaon production, :math:`(z,XK^0_L)`.
+    TOTAL_KAON_ZERO_LONG_PRODUCTION = 214
+
+    #: Total short-lived neutral kaon production, :math:`(z,XK^0_S)`.
+    TOTAL_KAON_ZERO_SHORT_PRODUCTION = 215
+
+    #: Total negative kaon production, :math:`(z,XK^-)`.
+    TOTAL_KAON_MINUS_PRODUCTION = 216
+
+    #: Total antiproton production, :math:`(z,X\bar{p})`.
+    TOTAL_ANTIPROTON_PRODUCTION = 217
+
+    #: Total antineutron production, :math:`(z,X\bar{n})`.
+    TOTAL_ANTINEUTRON_PRODUCTION = 218
+
+    # Elastic-scattering slowing-down moments (derived files only).
+    #: Average cosine of the scattering angle in the laboratory system,
+    #: :math:`\bar{\mu}`, for elastic scattering of neutrons.
+    AVERAGE_COSINE_ELASTIC = 251
+
+    #: Average logarithmic energy decrement, :math:`\xi`, for elastic scattering of
+    #: neutrons.
+    AVERAGE_LOG_ENERGY_DECREMENT_ELASTIC = 252
+
+    #: The average of the square of the logarithmic energy decrement divided by twice
+    #: the average logarithmic energy decrement,
+    #: :math:`\gamma = \overline{\xi^2} / 2\bar{\xi}`, for elastic scattering of
+    #: neutrons.
+    AVERAGE_ENERGY_DECREMENT_RATIO_ELASTIC = 253
+
+    # Fission nu-bar, yield, and decay data.
+    #: Average total (prompt plus delayed) number of neutrons released per fission,
+    #: :math:`\bar{\nu}_T`.
+    NU_TOTAL = 452
+
+    #: Independent fission product yields, :math:`Y_I`.
+    FISSION_YIELD_INDEPENDENT = 454
+
+    #: Average number of delayed neutrons released per fission, :math:`\bar{\nu}_d`.
+    NU_DELAYED = 455
+
+    #: Average number of prompt neutrons released per fission, :math:`\bar{\nu}_p`.
+    NU_PROMPT = 456
+
+    #: Radioactive decay data, such as the decay constant :math:`\lambda`.
+    RADIOACTIVE_DECAY_DATA = 457
+
+    #: Energy release in fission for incident neutrons, :math:`Q_f`.
+    FISSION_ENERGY_RELEASE = 458
+
+    #: Cumulative fission product yields, :math:`Y_C`.
+    FISSION_YIELD_CUMULATIVE = 459
+
+    #: Delayed fission photons, :math:`\gamma_d`.
+    DELAYED_FISSION_PHOTONS = 460
+
+    # Photo-/electro-atomic interaction data (incident photons/electrons
+    # only, never incident neutrons; kept plainly-named for that reason).
+    #: Total charged-particle stopping power, :math:`-dE/dx`.
+    TOTAL_CHARGED_PARTICLE_STOPPING_POWER = 500
+
+    #: Total photo- or electro-atomic interaction, :math:`\sigma_t`.
+    TOTAL_ATOMIC_INTERACTION = 501
+
+    #: Photon coherent scattering, :math:`\sigma_{coh}`.
+    PHOTON_COHERENT_SCATTERING = 502
+
+    #: Photon incoherent scattering, :math:`\sigma_{incoh}`.
+    PHOTON_INCOHERENT_SCATTERING = 504
+
+    #: Imaginary scattering factor, :math:`f''`.
+    IMAGINARY_SCATTERING_FACTOR = 505
+
+    #: Real scattering factor, :math:`f'`.
+    REAL_SCATTERING_FACTOR = 506
+
+    #: Pair production in the field of an electron, :math:`\sigma_{pp,e}`.
+    PAIR_PRODUCTION_ELECTRON_FIELD = 515
+
+    #: Total pair production, :math:`\sigma_{pp} = \sigma_{pp,e} + \sigma_{pp,n}`; the
+    #: sum of MT 515 and 517.
+    PAIR_PRODUCTION_TOTAL = 516
+
+    #: Pair production in the field of the nucleus, :math:`\sigma_{pp,n}`.
+    PAIR_PRODUCTION_NUCLEAR_FIELD = 517
+
+    #: Ionization, the sum over all subshells, :math:`\sum_i \sigma_i`; the sum of MT
+    #: 534–572.
+    IONIZATION_TOTAL = 522
+
+    #: Photo-excitation cross section, :math:`\sigma_{exc}`.
+    PHOTOEXCITATION = 523
+
+    #: Large-angle electron scattering, :math:`\sigma_{la}`.
+    LARGE_ANGLE_SCATTERING = 525
+
+    #: Total electro-atomic scattering, :math:`\sigma_{el}`.
+    TOTAL_ELECTRO_ATOMIC_SCATTERING = 526
+
+    #: Electro-atomic bremsstrahlung, :math:`\sigma_{brem}`.
+    ELECTRO_ATOMIC_BREMSSTRAHLUNG = 527
+
+    #: Electro-atomic excitation cross section, :math:`\sigma_{exc}`.
+    ELECTRO_ATOMIC_EXCITATION = 528
+
+    #: Atomic relaxation data, such as fluorescence and Auger transitions.
+    ATOMIC_RELAXATION_DATA = 533
+
+    # Atomic-subshell photoelectric/electro-atomic cross sections.
+    #: Photoelectric or electro-atomic cross section of the K (:math:`1s_{1/2}`)
+    #: subshell.
+    SUBSHELL_K = 534
+
+    #: Photoelectric or electro-atomic cross section of the L1 (:math:`2s_{1/2}`)
+    #: subshell.
+    SUBSHELL_L1 = 535
+
+    #: Photoelectric or electro-atomic cross section of the L2 (:math:`2p_{1/2}`)
+    #: subshell.
+    SUBSHELL_L2 = 536
+
+    #: Photoelectric or electro-atomic cross section of the L3 (:math:`2p_{3/2}`)
+    #: subshell.
+    SUBSHELL_L3 = 537
+
+    #: Photoelectric or electro-atomic cross section of the M1 (:math:`3s_{1/2}`)
+    #: subshell.
+    SUBSHELL_M1 = 538
+
+    #: Photoelectric or electro-atomic cross section of the M2 (:math:`3p_{1/2}`)
+    #: subshell.
+    SUBSHELL_M2 = 539
+
+    #: Photoelectric or electro-atomic cross section of the M3 (:math:`3p_{3/2}`)
+    #: subshell.
+    SUBSHELL_M3 = 540
+
+    #: Photoelectric or electro-atomic cross section of the M4 (:math:`3d_{3/2}`)
+    #: subshell.
+    SUBSHELL_M4 = 541
+
+    #: Photoelectric or electro-atomic cross section of the M5 (:math:`3d_{5/2}`)
+    #: subshell.
+    SUBSHELL_M5 = 542
+
+    #: Photoelectric or electro-atomic cross section of the N1 (:math:`4s_{1/2}`)
+    #: subshell.
+    SUBSHELL_N1 = 543
+
+    #: Photoelectric or electro-atomic cross section of the N2 (:math:`4p_{1/2}`)
+    #: subshell.
+    SUBSHELL_N2 = 544
+
+    #: Photoelectric or electro-atomic cross section of the N3 (:math:`4p_{3/2}`)
+    #: subshell.
+    SUBSHELL_N3 = 545
+
+    #: Photoelectric or electro-atomic cross section of the N4 (:math:`4d_{3/2}`)
+    #: subshell.
+    SUBSHELL_N4 = 546
+
+    #: Photoelectric or electro-atomic cross section of the N5 (:math:`4d_{5/2}`)
+    #: subshell.
+    SUBSHELL_N5 = 547
+
+    #: Photoelectric or electro-atomic cross section of the N6 (:math:`4f_{5/2}`)
+    #: subshell.
+    SUBSHELL_N6 = 548
+
+    #: Photoelectric or electro-atomic cross section of the N7 (:math:`4f_{7/2}`)
+    #: subshell.
+    SUBSHELL_N7 = 549
+
+    #: Photoelectric or electro-atomic cross section of the O1 (:math:`5s_{1/2}`)
+    #: subshell.
+    SUBSHELL_O1 = 550
+
+    #: Photoelectric or electro-atomic cross section of the O2 (:math:`5p_{1/2}`)
+    #: subshell.
+    SUBSHELL_O2 = 551
+
+    #: Photoelectric or electro-atomic cross section of the O3 (:math:`5p_{3/2}`)
+    #: subshell.
+    SUBSHELL_O3 = 552
+
+    #: Photoelectric or electro-atomic cross section of the O4 (:math:`5d_{3/2}`)
+    #: subshell.
+    SUBSHELL_O4 = 553
+
+    #: Photoelectric or electro-atomic cross section of the O5 (:math:`5d_{5/2}`)
+    #: subshell.
+    SUBSHELL_O5 = 554
+
+    #: Photoelectric or electro-atomic cross section of the O6 (:math:`5f_{5/2}`)
+    #: subshell.
+    SUBSHELL_O6 = 555
+
+    #: Photoelectric or electro-atomic cross section of the O7 (:math:`5f_{7/2}`)
+    #: subshell.
+    SUBSHELL_O7 = 556
+
+    #: Photoelectric or electro-atomic cross section of the O8 (:math:`5g_{7/2}`)
+    #: subshell.
+    SUBSHELL_O8 = 557
+
+    #: Photoelectric or electro-atomic cross section of the O9 (:math:`5g_{9/2}`)
+    #: subshell.
+    SUBSHELL_O9 = 558
+
+    #: Photoelectric or electro-atomic cross section of the P1 (:math:`6s_{1/2}`)
+    #: subshell.
+    SUBSHELL_P1 = 559
+
+    #: Photoelectric or electro-atomic cross section of the P2 (:math:`6p_{1/2}`)
+    #: subshell.
+    SUBSHELL_P2 = 560
+
+    #: Photoelectric or electro-atomic cross section of the P3 (:math:`6p_{3/2}`)
+    #: subshell.
+    SUBSHELL_P3 = 561
+
+    #: Photoelectric or electro-atomic cross section of the P4 (:math:`6d_{3/2}`)
+    #: subshell.
+    SUBSHELL_P4 = 562
+
+    #: Photoelectric or electro-atomic cross section of the P5 (:math:`6d_{5/2}`)
+    #: subshell.
+    SUBSHELL_P5 = 563
+
+    #: Photoelectric or electro-atomic cross section of the P6 (:math:`6f_{5/2}`)
+    #: subshell.
+    SUBSHELL_P6 = 564
+
+    #: Photoelectric or electro-atomic cross section of the P7 (:math:`6f_{7/2}`)
+    #: subshell.
+    SUBSHELL_P7 = 565
+
+    #: Photoelectric or electro-atomic cross section of the P8 (:math:`6g_{7/2}`)
+    #: subshell.
+    SUBSHELL_P8 = 566
+
+    #: Photoelectric or electro-atomic cross section of the P9 (:math:`6g_{9/2}`)
+    #: subshell.
+    SUBSHELL_P9 = 567
+
+    #: Photoelectric or electro-atomic cross section of the P10 (:math:`6h_{9/2}`)
+    #: subshell.
+    SUBSHELL_P10 = 568
+
+    #: Photoelectric or electro-atomic cross section of the P11 (:math:`6h_{11/2}`)
+    #: subshell.
+    SUBSHELL_P11 = 569
+
+    #: Photoelectric or electro-atomic cross section of the Q1 (:math:`7s_{1/2}`)
+    #: subshell.
+    SUBSHELL_Q1 = 570
+
+    #: Photoelectric or electro-atomic cross section of the Q2 (:math:`7p_{1/2}`)
+    #: subshell.
+    SUBSHELL_Q2 = 571
+
+    #: Photoelectric or electro-atomic cross section of the Q3 (:math:`7p_{3/2}`)
+    #: subshell.
+    SUBSHELL_Q3 = 572
+
+    # (n,n') to individual discrete excited levels of the residual nucleus,
+    # and the continuum remainder; sum to Reaction.INELASTIC_SCATTER (MT 4).
+    # No L00/MT 50 (ground state) for incident neutrons -- that's elastic
+    # scattering, Reaction.ELASTIC.
+    #: Production of a neutron, leaving the residual nucleus in the 1st excited state,
+    #: :math:`(z,n_{1})`.
+    INELASTIC_SCATTER_L01 = 51
+
+    #: Production of a neutron, leaving the residual nucleus in the 2nd excited state,
+    #: :math:`(z,n_{2})`.
+    INELASTIC_SCATTER_L02 = 52
+
+    #: Production of a neutron, leaving the residual nucleus in the 3rd excited state,
+    #: :math:`(z,n_{3})`.
+    INELASTIC_SCATTER_L03 = 53
+
+    #: Production of a neutron, leaving the residual nucleus in the 4th excited state,
+    #: :math:`(z,n_{4})`.
+    INELASTIC_SCATTER_L04 = 54
+
+    #: Production of a neutron, leaving the residual nucleus in the 5th excited state,
+    #: :math:`(z,n_{5})`.
+    INELASTIC_SCATTER_L05 = 55
+
+    #: Production of a neutron, leaving the residual nucleus in the 6th excited state,
+    #: :math:`(z,n_{6})`.
+    INELASTIC_SCATTER_L06 = 56
+
+    #: Production of a neutron, leaving the residual nucleus in the 7th excited state,
+    #: :math:`(z,n_{7})`.
+    INELASTIC_SCATTER_L07 = 57
+
+    #: Production of a neutron, leaving the residual nucleus in the 8th excited state,
+    #: :math:`(z,n_{8})`.
+    INELASTIC_SCATTER_L08 = 58
+
+    #: Production of a neutron, leaving the residual nucleus in the 9th excited state,
+    #: :math:`(z,n_{9})`.
+    INELASTIC_SCATTER_L09 = 59
+
+    #: Production of a neutron, leaving the residual nucleus in the 10th excited state,
+    #: :math:`(z,n_{10})`.
+    INELASTIC_SCATTER_L10 = 60
+
+    #: Production of a neutron, leaving the residual nucleus in the 11th excited state,
+    #: :math:`(z,n_{11})`.
+    INELASTIC_SCATTER_L11 = 61
+
+    #: Production of a neutron, leaving the residual nucleus in the 12th excited state,
+    #: :math:`(z,n_{12})`.
+    INELASTIC_SCATTER_L12 = 62
+
+    #: Production of a neutron, leaving the residual nucleus in the 13th excited state,
+    #: :math:`(z,n_{13})`.
+    INELASTIC_SCATTER_L13 = 63
+
+    #: Production of a neutron, leaving the residual nucleus in the 14th excited state,
+    #: :math:`(z,n_{14})`.
+    INELASTIC_SCATTER_L14 = 64
+
+    #: Production of a neutron, leaving the residual nucleus in the 15th excited state,
+    #: :math:`(z,n_{15})`.
+    INELASTIC_SCATTER_L15 = 65
+
+    #: Production of a neutron, leaving the residual nucleus in the 16th excited state,
+    #: :math:`(z,n_{16})`.
+    INELASTIC_SCATTER_L16 = 66
+
+    #: Production of a neutron, leaving the residual nucleus in the 17th excited state,
+    #: :math:`(z,n_{17})`.
+    INELASTIC_SCATTER_L17 = 67
+
+    #: Production of a neutron, leaving the residual nucleus in the 18th excited state,
+    #: :math:`(z,n_{18})`.
+    INELASTIC_SCATTER_L18 = 68
+
+    #: Production of a neutron, leaving the residual nucleus in the 19th excited state,
+    #: :math:`(z,n_{19})`.
+    INELASTIC_SCATTER_L19 = 69
+
+    #: Production of a neutron, leaving the residual nucleus in the 20th excited state,
+    #: :math:`(z,n_{20})`.
+    INELASTIC_SCATTER_L20 = 70
+
+    #: Production of a neutron, leaving the residual nucleus in the 21st excited state,
+    #: :math:`(z,n_{21})`.
+    INELASTIC_SCATTER_L21 = 71
+
+    #: Production of a neutron, leaving the residual nucleus in the 22nd excited state,
+    #: :math:`(z,n_{22})`.
+    INELASTIC_SCATTER_L22 = 72
+
+    #: Production of a neutron, leaving the residual nucleus in the 23rd excited state,
+    #: :math:`(z,n_{23})`.
+    INELASTIC_SCATTER_L23 = 73
+
+    #: Production of a neutron, leaving the residual nucleus in the 24th excited state,
+    #: :math:`(z,n_{24})`.
+    INELASTIC_SCATTER_L24 = 74
+
+    #: Production of a neutron, leaving the residual nucleus in the 25th excited state,
+    #: :math:`(z,n_{25})`.
+    INELASTIC_SCATTER_L25 = 75
+
+    #: Production of a neutron, leaving the residual nucleus in the 26th excited state,
+    #: :math:`(z,n_{26})`.
+    INELASTIC_SCATTER_L26 = 76
+
+    #: Production of a neutron, leaving the residual nucleus in the 27th excited state,
+    #: :math:`(z,n_{27})`.
+    INELASTIC_SCATTER_L27 = 77
+
+    #: Production of a neutron, leaving the residual nucleus in the 28th excited state,
+    #: :math:`(z,n_{28})`.
+    INELASTIC_SCATTER_L28 = 78
+
+    #: Production of a neutron, leaving the residual nucleus in the 29th excited state,
+    #: :math:`(z,n_{29})`.
+    INELASTIC_SCATTER_L29 = 79
+
+    #: Production of a neutron, leaving the residual nucleus in the 30th excited state,
+    #: :math:`(z,n_{30})`.
+    INELASTIC_SCATTER_L30 = 80
+
+    #: Production of a neutron, leaving the residual nucleus in the 31st excited state,
+    #: :math:`(z,n_{31})`.
+    INELASTIC_SCATTER_L31 = 81
+
+    #: Production of a neutron, leaving the residual nucleus in the 32nd excited state,
+    #: :math:`(z,n_{32})`.
+    INELASTIC_SCATTER_L32 = 82
+
+    #: Production of a neutron, leaving the residual nucleus in the 33rd excited state,
+    #: :math:`(z,n_{33})`.
+    INELASTIC_SCATTER_L33 = 83
+
+    #: Production of a neutron, leaving the residual nucleus in the 34th excited state,
+    #: :math:`(z,n_{34})`.
+    INELASTIC_SCATTER_L34 = 84
+
+    #: Production of a neutron, leaving the residual nucleus in the 35th excited state,
+    #: :math:`(z,n_{35})`.
+    INELASTIC_SCATTER_L35 = 85
+
+    #: Production of a neutron, leaving the residual nucleus in the 36th excited state,
+    #: :math:`(z,n_{36})`.
+    INELASTIC_SCATTER_L36 = 86
+
+    #: Production of a neutron, leaving the residual nucleus in the 37th excited state,
+    #: :math:`(z,n_{37})`.
+    INELASTIC_SCATTER_L37 = 87
+
+    #: Production of a neutron, leaving the residual nucleus in the 38th excited state,
+    #: :math:`(z,n_{38})`.
+    INELASTIC_SCATTER_L38 = 88
+
+    #: Production of a neutron, leaving the residual nucleus in the 39th excited state,
+    #: :math:`(z,n_{39})`.
+    INELASTIC_SCATTER_L39 = 89
+
+    #: Production of a neutron, leaving the residual nucleus in the 40th excited state,
+    #: :math:`(z,n_{40})`.
+    INELASTIC_SCATTER_L40 = 90
+
+    #: Production of a neutron in the continuum, not included in the discrete levels,
+    #: :math:`(z,n_c)`.
+    INELASTIC_SCATTER_CONTINUUM = 91
+
+    # (n,p) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_P (MT 103).
+    #: Production of a proton, leaving the residual nucleus in the ground state,
+    #: :math:`(z,p_0)`.
+    N_P_L00 = 600
+
+    #: Production of a proton, leaving the residual nucleus in the 1st excited state,
+    #: :math:`(z,p_{1})`.
+    N_P_L01 = 601
+
+    #: Production of a proton, leaving the residual nucleus in the 2nd excited state,
+    #: :math:`(z,p_{2})`.
+    N_P_L02 = 602
+
+    #: Production of a proton, leaving the residual nucleus in the 3rd excited state,
+    #: :math:`(z,p_{3})`.
+    N_P_L03 = 603
+
+    #: Production of a proton, leaving the residual nucleus in the 4th excited state,
+    #: :math:`(z,p_{4})`.
+    N_P_L04 = 604
+
+    #: Production of a proton, leaving the residual nucleus in the 5th excited state,
+    #: :math:`(z,p_{5})`.
+    N_P_L05 = 605
+
+    #: Production of a proton, leaving the residual nucleus in the 6th excited state,
+    #: :math:`(z,p_{6})`.
+    N_P_L06 = 606
+
+    #: Production of a proton, leaving the residual nucleus in the 7th excited state,
+    #: :math:`(z,p_{7})`.
+    N_P_L07 = 607
+
+    #: Production of a proton, leaving the residual nucleus in the 8th excited state,
+    #: :math:`(z,p_{8})`.
+    N_P_L08 = 608
+
+    #: Production of a proton, leaving the residual nucleus in the 9th excited state,
+    #: :math:`(z,p_{9})`.
+    N_P_L09 = 609
+
+    #: Production of a proton, leaving the residual nucleus in the 10th excited state,
+    #: :math:`(z,p_{10})`.
+    N_P_L10 = 610
+
+    #: Production of a proton, leaving the residual nucleus in the 11th excited state,
+    #: :math:`(z,p_{11})`.
+    N_P_L11 = 611
+
+    #: Production of a proton, leaving the residual nucleus in the 12th excited state,
+    #: :math:`(z,p_{12})`.
+    N_P_L12 = 612
+
+    #: Production of a proton, leaving the residual nucleus in the 13th excited state,
+    #: :math:`(z,p_{13})`.
+    N_P_L13 = 613
+
+    #: Production of a proton, leaving the residual nucleus in the 14th excited state,
+    #: :math:`(z,p_{14})`.
+    N_P_L14 = 614
+
+    #: Production of a proton, leaving the residual nucleus in the 15th excited state,
+    #: :math:`(z,p_{15})`.
+    N_P_L15 = 615
+
+    #: Production of a proton, leaving the residual nucleus in the 16th excited state,
+    #: :math:`(z,p_{16})`.
+    N_P_L16 = 616
+
+    #: Production of a proton, leaving the residual nucleus in the 17th excited state,
+    #: :math:`(z,p_{17})`.
+    N_P_L17 = 617
+
+    #: Production of a proton, leaving the residual nucleus in the 18th excited state,
+    #: :math:`(z,p_{18})`.
+    N_P_L18 = 618
+
+    #: Production of a proton, leaving the residual nucleus in the 19th excited state,
+    #: :math:`(z,p_{19})`.
+    N_P_L19 = 619
+
+    #: Production of a proton, leaving the residual nucleus in the 20th excited state,
+    #: :math:`(z,p_{20})`.
+    N_P_L20 = 620
+
+    #: Production of a proton, leaving the residual nucleus in the 21st excited state,
+    #: :math:`(z,p_{21})`.
+    N_P_L21 = 621
+
+    #: Production of a proton, leaving the residual nucleus in the 22nd excited state,
+    #: :math:`(z,p_{22})`.
+    N_P_L22 = 622
+
+    #: Production of a proton, leaving the residual nucleus in the 23rd excited state,
+    #: :math:`(z,p_{23})`.
+    N_P_L23 = 623
+
+    #: Production of a proton, leaving the residual nucleus in the 24th excited state,
+    #: :math:`(z,p_{24})`.
+    N_P_L24 = 624
+
+    #: Production of a proton, leaving the residual nucleus in the 25th excited state,
+    #: :math:`(z,p_{25})`.
+    N_P_L25 = 625
+
+    #: Production of a proton, leaving the residual nucleus in the 26th excited state,
+    #: :math:`(z,p_{26})`.
+    N_P_L26 = 626
+
+    #: Production of a proton, leaving the residual nucleus in the 27th excited state,
+    #: :math:`(z,p_{27})`.
+    N_P_L27 = 627
+
+    #: Production of a proton, leaving the residual nucleus in the 28th excited state,
+    #: :math:`(z,p_{28})`.
+    N_P_L28 = 628
+
+    #: Production of a proton, leaving the residual nucleus in the 29th excited state,
+    #: :math:`(z,p_{29})`.
+    N_P_L29 = 629
+
+    #: Production of a proton, leaving the residual nucleus in the 30th excited state,
+    #: :math:`(z,p_{30})`.
+    N_P_L30 = 630
+
+    #: Production of a proton, leaving the residual nucleus in the 31st excited state,
+    #: :math:`(z,p_{31})`.
+    N_P_L31 = 631
+
+    #: Production of a proton, leaving the residual nucleus in the 32nd excited state,
+    #: :math:`(z,p_{32})`.
+    N_P_L32 = 632
+
+    #: Production of a proton, leaving the residual nucleus in the 33rd excited state,
+    #: :math:`(z,p_{33})`.
+    N_P_L33 = 633
+
+    #: Production of a proton, leaving the residual nucleus in the 34th excited state,
+    #: :math:`(z,p_{34})`.
+    N_P_L34 = 634
+
+    #: Production of a proton, leaving the residual nucleus in the 35th excited state,
+    #: :math:`(z,p_{35})`.
+    N_P_L35 = 635
+
+    #: Production of a proton, leaving the residual nucleus in the 36th excited state,
+    #: :math:`(z,p_{36})`.
+    N_P_L36 = 636
+
+    #: Production of a proton, leaving the residual nucleus in the 37th excited state,
+    #: :math:`(z,p_{37})`.
+    N_P_L37 = 637
+
+    #: Production of a proton, leaving the residual nucleus in the 38th excited state,
+    #: :math:`(z,p_{38})`.
+    N_P_L38 = 638
+
+    #: Production of a proton, leaving the residual nucleus in the 39th excited state,
+    #: :math:`(z,p_{39})`.
+    N_P_L39 = 639
+
+    #: Production of a proton, leaving the residual nucleus in the 40th excited state,
+    #: :math:`(z,p_{40})`.
+    N_P_L40 = 640
+
+    #: Production of a proton, leaving the residual nucleus in the 41st excited state,
+    #: :math:`(z,p_{41})`.
+    N_P_L41 = 641
+
+    #: Production of a proton, leaving the residual nucleus in the 42nd excited state,
+    #: :math:`(z,p_{42})`.
+    N_P_L42 = 642
+
+    #: Production of a proton, leaving the residual nucleus in the 43rd excited state,
+    #: :math:`(z,p_{43})`.
+    N_P_L43 = 643
+
+    #: Production of a proton, leaving the residual nucleus in the 44th excited state,
+    #: :math:`(z,p_{44})`.
+    N_P_L44 = 644
+
+    #: Production of a proton, leaving the residual nucleus in the 45th excited state,
+    #: :math:`(z,p_{45})`.
+    N_P_L45 = 645
+
+    #: Production of a proton, leaving the residual nucleus in the 46th excited state,
+    #: :math:`(z,p_{46})`.
+    N_P_L46 = 646
+
+    #: Production of a proton, leaving the residual nucleus in the 47th excited state,
+    #: :math:`(z,p_{47})`.
+    N_P_L47 = 647
+
+    #: Production of a proton, leaving the residual nucleus in the 48th excited state,
+    #: :math:`(z,p_{48})`.
+    N_P_L48 = 648
+
+    #: Production of a proton in the continuum, not included in the discrete levels,
+    #: :math:`(z,p_c)`.
+    N_P_CONTINUUM = 649
+
+    # (n,d) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_D (MT 104).
+    #: Production of a deuteron, leaving the residual nucleus in the ground state,
+    #: :math:`(z,d_0)`.
+    N_D_L00 = 650
+
+    #: Production of a deuteron, leaving the residual nucleus in the 1st excited state,
+    #: :math:`(z,d_{1})`.
+    N_D_L01 = 651
+
+    #: Production of a deuteron, leaving the residual nucleus in the 2nd excited state,
+    #: :math:`(z,d_{2})`.
+    N_D_L02 = 652
+
+    #: Production of a deuteron, leaving the residual nucleus in the 3rd excited state,
+    #: :math:`(z,d_{3})`.
+    N_D_L03 = 653
+
+    #: Production of a deuteron, leaving the residual nucleus in the 4th excited state,
+    #: :math:`(z,d_{4})`.
+    N_D_L04 = 654
+
+    #: Production of a deuteron, leaving the residual nucleus in the 5th excited state,
+    #: :math:`(z,d_{5})`.
+    N_D_L05 = 655
+
+    #: Production of a deuteron, leaving the residual nucleus in the 6th excited state,
+    #: :math:`(z,d_{6})`.
+    N_D_L06 = 656
+
+    #: Production of a deuteron, leaving the residual nucleus in the 7th excited state,
+    #: :math:`(z,d_{7})`.
+    N_D_L07 = 657
+
+    #: Production of a deuteron, leaving the residual nucleus in the 8th excited state,
+    #: :math:`(z,d_{8})`.
+    N_D_L08 = 658
+
+    #: Production of a deuteron, leaving the residual nucleus in the 9th excited state,
+    #: :math:`(z,d_{9})`.
+    N_D_L09 = 659
+
+    #: Production of a deuteron, leaving the residual nucleus in the 10th excited state,
+    #: :math:`(z,d_{10})`.
+    N_D_L10 = 660
+
+    #: Production of a deuteron, leaving the residual nucleus in the 11th excited state,
+    #: :math:`(z,d_{11})`.
+    N_D_L11 = 661
+
+    #: Production of a deuteron, leaving the residual nucleus in the 12th excited state,
+    #: :math:`(z,d_{12})`.
+    N_D_L12 = 662
+
+    #: Production of a deuteron, leaving the residual nucleus in the 13th excited state,
+    #: :math:`(z,d_{13})`.
+    N_D_L13 = 663
+
+    #: Production of a deuteron, leaving the residual nucleus in the 14th excited state,
+    #: :math:`(z,d_{14})`.
+    N_D_L14 = 664
+
+    #: Production of a deuteron, leaving the residual nucleus in the 15th excited state,
+    #: :math:`(z,d_{15})`.
+    N_D_L15 = 665
+
+    #: Production of a deuteron, leaving the residual nucleus in the 16th excited state,
+    #: :math:`(z,d_{16})`.
+    N_D_L16 = 666
+
+    #: Production of a deuteron, leaving the residual nucleus in the 17th excited state,
+    #: :math:`(z,d_{17})`.
+    N_D_L17 = 667
+
+    #: Production of a deuteron, leaving the residual nucleus in the 18th excited state,
+    #: :math:`(z,d_{18})`.
+    N_D_L18 = 668
+
+    #: Production of a deuteron, leaving the residual nucleus in the 19th excited state,
+    #: :math:`(z,d_{19})`.
+    N_D_L19 = 669
+
+    #: Production of a deuteron, leaving the residual nucleus in the 20th excited state,
+    #: :math:`(z,d_{20})`.
+    N_D_L20 = 670
+
+    #: Production of a deuteron, leaving the residual nucleus in the 21st excited state,
+    #: :math:`(z,d_{21})`.
+    N_D_L21 = 671
+
+    #: Production of a deuteron, leaving the residual nucleus in the 22nd excited state,
+    #: :math:`(z,d_{22})`.
+    N_D_L22 = 672
+
+    #: Production of a deuteron, leaving the residual nucleus in the 23rd excited state,
+    #: :math:`(z,d_{23})`.
+    N_D_L23 = 673
+
+    #: Production of a deuteron, leaving the residual nucleus in the 24th excited state,
+    #: :math:`(z,d_{24})`.
+    N_D_L24 = 674
+
+    #: Production of a deuteron, leaving the residual nucleus in the 25th excited state,
+    #: :math:`(z,d_{25})`.
+    N_D_L25 = 675
+
+    #: Production of a deuteron, leaving the residual nucleus in the 26th excited state,
+    #: :math:`(z,d_{26})`.
+    N_D_L26 = 676
+
+    #: Production of a deuteron, leaving the residual nucleus in the 27th excited state,
+    #: :math:`(z,d_{27})`.
+    N_D_L27 = 677
+
+    #: Production of a deuteron, leaving the residual nucleus in the 28th excited state,
+    #: :math:`(z,d_{28})`.
+    N_D_L28 = 678
+
+    #: Production of a deuteron, leaving the residual nucleus in the 29th excited state,
+    #: :math:`(z,d_{29})`.
+    N_D_L29 = 679
+
+    #: Production of a deuteron, leaving the residual nucleus in the 30th excited state,
+    #: :math:`(z,d_{30})`.
+    N_D_L30 = 680
+
+    #: Production of a deuteron, leaving the residual nucleus in the 31st excited state,
+    #: :math:`(z,d_{31})`.
+    N_D_L31 = 681
+
+    #: Production of a deuteron, leaving the residual nucleus in the 32nd excited state,
+    #: :math:`(z,d_{32})`.
+    N_D_L32 = 682
+
+    #: Production of a deuteron, leaving the residual nucleus in the 33rd excited state,
+    #: :math:`(z,d_{33})`.
+    N_D_L33 = 683
+
+    #: Production of a deuteron, leaving the residual nucleus in the 34th excited state,
+    #: :math:`(z,d_{34})`.
+    N_D_L34 = 684
+
+    #: Production of a deuteron, leaving the residual nucleus in the 35th excited state,
+    #: :math:`(z,d_{35})`.
+    N_D_L35 = 685
+
+    #: Production of a deuteron, leaving the residual nucleus in the 36th excited state,
+    #: :math:`(z,d_{36})`.
+    N_D_L36 = 686
+
+    #: Production of a deuteron, leaving the residual nucleus in the 37th excited state,
+    #: :math:`(z,d_{37})`.
+    N_D_L37 = 687
+
+    #: Production of a deuteron, leaving the residual nucleus in the 38th excited state,
+    #: :math:`(z,d_{38})`.
+    N_D_L38 = 688
+
+    #: Production of a deuteron, leaving the residual nucleus in the 39th excited state,
+    #: :math:`(z,d_{39})`.
+    N_D_L39 = 689
+
+    #: Production of a deuteron, leaving the residual nucleus in the 40th excited state,
+    #: :math:`(z,d_{40})`.
+    N_D_L40 = 690
+
+    #: Production of a deuteron, leaving the residual nucleus in the 41st excited state,
+    #: :math:`(z,d_{41})`.
+    N_D_L41 = 691
+
+    #: Production of a deuteron, leaving the residual nucleus in the 42nd excited state,
+    #: :math:`(z,d_{42})`.
+    N_D_L42 = 692
+
+    #: Production of a deuteron, leaving the residual nucleus in the 43rd excited state,
+    #: :math:`(z,d_{43})`.
+    N_D_L43 = 693
+
+    #: Production of a deuteron, leaving the residual nucleus in the 44th excited state,
+    #: :math:`(z,d_{44})`.
+    N_D_L44 = 694
+
+    #: Production of a deuteron, leaving the residual nucleus in the 45th excited state,
+    #: :math:`(z,d_{45})`.
+    N_D_L45 = 695
+
+    #: Production of a deuteron, leaving the residual nucleus in the 46th excited state,
+    #: :math:`(z,d_{46})`.
+    N_D_L46 = 696
+
+    #: Production of a deuteron, leaving the residual nucleus in the 47th excited state,
+    #: :math:`(z,d_{47})`.
+    N_D_L47 = 697
+
+    #: Production of a deuteron, leaving the residual nucleus in the 48th excited state,
+    #: :math:`(z,d_{48})`.
+    N_D_L48 = 698
+
+    #: Production of a deuteron in the continuum, not included in the discrete levels,
+    #: :math:`(z,d_c)`.
+    N_D_CONTINUUM = 699
+
+    # (n,t) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_T (MT 105).
+    #: Production of a triton, leaving the residual nucleus in the ground state,
+    #: :math:`(z,t_0)`.
+    N_T_L00 = 700
+
+    #: Production of a triton, leaving the residual nucleus in the 1st excited state,
+    #: :math:`(z,t_{1})`.
+    N_T_L01 = 701
+
+    #: Production of a triton, leaving the residual nucleus in the 2nd excited state,
+    #: :math:`(z,t_{2})`.
+    N_T_L02 = 702
+
+    #: Production of a triton, leaving the residual nucleus in the 3rd excited state,
+    #: :math:`(z,t_{3})`.
+    N_T_L03 = 703
+
+    #: Production of a triton, leaving the residual nucleus in the 4th excited state,
+    #: :math:`(z,t_{4})`.
+    N_T_L04 = 704
+
+    #: Production of a triton, leaving the residual nucleus in the 5th excited state,
+    #: :math:`(z,t_{5})`.
+    N_T_L05 = 705
+
+    #: Production of a triton, leaving the residual nucleus in the 6th excited state,
+    #: :math:`(z,t_{6})`.
+    N_T_L06 = 706
+
+    #: Production of a triton, leaving the residual nucleus in the 7th excited state,
+    #: :math:`(z,t_{7})`.
+    N_T_L07 = 707
+
+    #: Production of a triton, leaving the residual nucleus in the 8th excited state,
+    #: :math:`(z,t_{8})`.
+    N_T_L08 = 708
+
+    #: Production of a triton, leaving the residual nucleus in the 9th excited state,
+    #: :math:`(z,t_{9})`.
+    N_T_L09 = 709
+
+    #: Production of a triton, leaving the residual nucleus in the 10th excited state,
+    #: :math:`(z,t_{10})`.
+    N_T_L10 = 710
+
+    #: Production of a triton, leaving the residual nucleus in the 11th excited state,
+    #: :math:`(z,t_{11})`.
+    N_T_L11 = 711
+
+    #: Production of a triton, leaving the residual nucleus in the 12th excited state,
+    #: :math:`(z,t_{12})`.
+    N_T_L12 = 712
+
+    #: Production of a triton, leaving the residual nucleus in the 13th excited state,
+    #: :math:`(z,t_{13})`.
+    N_T_L13 = 713
+
+    #: Production of a triton, leaving the residual nucleus in the 14th excited state,
+    #: :math:`(z,t_{14})`.
+    N_T_L14 = 714
+
+    #: Production of a triton, leaving the residual nucleus in the 15th excited state,
+    #: :math:`(z,t_{15})`.
+    N_T_L15 = 715
+
+    #: Production of a triton, leaving the residual nucleus in the 16th excited state,
+    #: :math:`(z,t_{16})`.
+    N_T_L16 = 716
+
+    #: Production of a triton, leaving the residual nucleus in the 17th excited state,
+    #: :math:`(z,t_{17})`.
+    N_T_L17 = 717
+
+    #: Production of a triton, leaving the residual nucleus in the 18th excited state,
+    #: :math:`(z,t_{18})`.
+    N_T_L18 = 718
+
+    #: Production of a triton, leaving the residual nucleus in the 19th excited state,
+    #: :math:`(z,t_{19})`.
+    N_T_L19 = 719
+
+    #: Production of a triton, leaving the residual nucleus in the 20th excited state,
+    #: :math:`(z,t_{20})`.
+    N_T_L20 = 720
+
+    #: Production of a triton, leaving the residual nucleus in the 21st excited state,
+    #: :math:`(z,t_{21})`.
+    N_T_L21 = 721
+
+    #: Production of a triton, leaving the residual nucleus in the 22nd excited state,
+    #: :math:`(z,t_{22})`.
+    N_T_L22 = 722
+
+    #: Production of a triton, leaving the residual nucleus in the 23rd excited state,
+    #: :math:`(z,t_{23})`.
+    N_T_L23 = 723
+
+    #: Production of a triton, leaving the residual nucleus in the 24th excited state,
+    #: :math:`(z,t_{24})`.
+    N_T_L24 = 724
+
+    #: Production of a triton, leaving the residual nucleus in the 25th excited state,
+    #: :math:`(z,t_{25})`.
+    N_T_L25 = 725
+
+    #: Production of a triton, leaving the residual nucleus in the 26th excited state,
+    #: :math:`(z,t_{26})`.
+    N_T_L26 = 726
+
+    #: Production of a triton, leaving the residual nucleus in the 27th excited state,
+    #: :math:`(z,t_{27})`.
+    N_T_L27 = 727
+
+    #: Production of a triton, leaving the residual nucleus in the 28th excited state,
+    #: :math:`(z,t_{28})`.
+    N_T_L28 = 728
+
+    #: Production of a triton, leaving the residual nucleus in the 29th excited state,
+    #: :math:`(z,t_{29})`.
+    N_T_L29 = 729
+
+    #: Production of a triton, leaving the residual nucleus in the 30th excited state,
+    #: :math:`(z,t_{30})`.
+    N_T_L30 = 730
+
+    #: Production of a triton, leaving the residual nucleus in the 31st excited state,
+    #: :math:`(z,t_{31})`.
+    N_T_L31 = 731
+
+    #: Production of a triton, leaving the residual nucleus in the 32nd excited state,
+    #: :math:`(z,t_{32})`.
+    N_T_L32 = 732
+
+    #: Production of a triton, leaving the residual nucleus in the 33rd excited state,
+    #: :math:`(z,t_{33})`.
+    N_T_L33 = 733
+
+    #: Production of a triton, leaving the residual nucleus in the 34th excited state,
+    #: :math:`(z,t_{34})`.
+    N_T_L34 = 734
+
+    #: Production of a triton, leaving the residual nucleus in the 35th excited state,
+    #: :math:`(z,t_{35})`.
+    N_T_L35 = 735
+
+    #: Production of a triton, leaving the residual nucleus in the 36th excited state,
+    #: :math:`(z,t_{36})`.
+    N_T_L36 = 736
+
+    #: Production of a triton, leaving the residual nucleus in the 37th excited state,
+    #: :math:`(z,t_{37})`.
+    N_T_L37 = 737
+
+    #: Production of a triton, leaving the residual nucleus in the 38th excited state,
+    #: :math:`(z,t_{38})`.
+    N_T_L38 = 738
+
+    #: Production of a triton, leaving the residual nucleus in the 39th excited state,
+    #: :math:`(z,t_{39})`.
+    N_T_L39 = 739
+
+    #: Production of a triton, leaving the residual nucleus in the 40th excited state,
+    #: :math:`(z,t_{40})`.
+    N_T_L40 = 740
+
+    #: Production of a triton, leaving the residual nucleus in the 41st excited state,
+    #: :math:`(z,t_{41})`.
+    N_T_L41 = 741
+
+    #: Production of a triton, leaving the residual nucleus in the 42nd excited state,
+    #: :math:`(z,t_{42})`.
+    N_T_L42 = 742
+
+    #: Production of a triton, leaving the residual nucleus in the 43rd excited state,
+    #: :math:`(z,t_{43})`.
+    N_T_L43 = 743
+
+    #: Production of a triton, leaving the residual nucleus in the 44th excited state,
+    #: :math:`(z,t_{44})`.
+    N_T_L44 = 744
+
+    #: Production of a triton, leaving the residual nucleus in the 45th excited state,
+    #: :math:`(z,t_{45})`.
+    N_T_L45 = 745
+
+    #: Production of a triton, leaving the residual nucleus in the 46th excited state,
+    #: :math:`(z,t_{46})`.
+    N_T_L46 = 746
+
+    #: Production of a triton, leaving the residual nucleus in the 47th excited state,
+    #: :math:`(z,t_{47})`.
+    N_T_L47 = 747
+
+    #: Production of a triton, leaving the residual nucleus in the 48th excited state,
+    #: :math:`(z,t_{48})`.
+    N_T_L48 = 748
+
+    #: Production of a triton in the continuum, not included in the discrete levels,
+    #: :math:`(z,t_c)`.
+    N_T_CONTINUUM = 749
+
+    # (n,He3) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_HE3 (MT 106).
+    #: Production of a helion, leaving the residual nucleus in the ground state,
+    #: :math:`(n,({}^3\mathrm{He})_0)`.
+    N_HE3_L00 = 750
+
+    #: Production of a helion, leaving the residual nucleus in the 1st excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{1})`.
+    N_HE3_L01 = 751
+
+    #: Production of a helion, leaving the residual nucleus in the 2nd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{2})`.
+    N_HE3_L02 = 752
+
+    #: Production of a helion, leaving the residual nucleus in the 3rd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{3})`.
+    N_HE3_L03 = 753
+
+    #: Production of a helion, leaving the residual nucleus in the 4th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{4})`.
+    N_HE3_L04 = 754
+
+    #: Production of a helion, leaving the residual nucleus in the 5th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{5})`.
+    N_HE3_L05 = 755
+
+    #: Production of a helion, leaving the residual nucleus in the 6th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{6})`.
+    N_HE3_L06 = 756
+
+    #: Production of a helion, leaving the residual nucleus in the 7th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{7})`.
+    N_HE3_L07 = 757
+
+    #: Production of a helion, leaving the residual nucleus in the 8th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{8})`.
+    N_HE3_L08 = 758
+
+    #: Production of a helion, leaving the residual nucleus in the 9th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{9})`.
+    N_HE3_L09 = 759
+
+    #: Production of a helion, leaving the residual nucleus in the 10th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{10})`.
+    N_HE3_L10 = 760
+
+    #: Production of a helion, leaving the residual nucleus in the 11th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{11})`.
+    N_HE3_L11 = 761
+
+    #: Production of a helion, leaving the residual nucleus in the 12th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{12})`.
+    N_HE3_L12 = 762
+
+    #: Production of a helion, leaving the residual nucleus in the 13th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{13})`.
+    N_HE3_L13 = 763
+
+    #: Production of a helion, leaving the residual nucleus in the 14th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{14})`.
+    N_HE3_L14 = 764
+
+    #: Production of a helion, leaving the residual nucleus in the 15th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{15})`.
+    N_HE3_L15 = 765
+
+    #: Production of a helion, leaving the residual nucleus in the 16th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{16})`.
+    N_HE3_L16 = 766
+
+    #: Production of a helion, leaving the residual nucleus in the 17th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{17})`.
+    N_HE3_L17 = 767
+
+    #: Production of a helion, leaving the residual nucleus in the 18th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{18})`.
+    N_HE3_L18 = 768
+
+    #: Production of a helion, leaving the residual nucleus in the 19th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{19})`.
+    N_HE3_L19 = 769
+
+    #: Production of a helion, leaving the residual nucleus in the 20th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{20})`.
+    N_HE3_L20 = 770
+
+    #: Production of a helion, leaving the residual nucleus in the 21st excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{21})`.
+    N_HE3_L21 = 771
+
+    #: Production of a helion, leaving the residual nucleus in the 22nd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{22})`.
+    N_HE3_L22 = 772
+
+    #: Production of a helion, leaving the residual nucleus in the 23rd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{23})`.
+    N_HE3_L23 = 773
+
+    #: Production of a helion, leaving the residual nucleus in the 24th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{24})`.
+    N_HE3_L24 = 774
+
+    #: Production of a helion, leaving the residual nucleus in the 25th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{25})`.
+    N_HE3_L25 = 775
+
+    #: Production of a helion, leaving the residual nucleus in the 26th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{26})`.
+    N_HE3_L26 = 776
+
+    #: Production of a helion, leaving the residual nucleus in the 27th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{27})`.
+    N_HE3_L27 = 777
+
+    #: Production of a helion, leaving the residual nucleus in the 28th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{28})`.
+    N_HE3_L28 = 778
+
+    #: Production of a helion, leaving the residual nucleus in the 29th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{29})`.
+    N_HE3_L29 = 779
+
+    #: Production of a helion, leaving the residual nucleus in the 30th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{30})`.
+    N_HE3_L30 = 780
+
+    #: Production of a helion, leaving the residual nucleus in the 31st excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{31})`.
+    N_HE3_L31 = 781
+
+    #: Production of a helion, leaving the residual nucleus in the 32nd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{32})`.
+    N_HE3_L32 = 782
+
+    #: Production of a helion, leaving the residual nucleus in the 33rd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{33})`.
+    N_HE3_L33 = 783
+
+    #: Production of a helion, leaving the residual nucleus in the 34th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{34})`.
+    N_HE3_L34 = 784
+
+    #: Production of a helion, leaving the residual nucleus in the 35th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{35})`.
+    N_HE3_L35 = 785
+
+    #: Production of a helion, leaving the residual nucleus in the 36th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{36})`.
+    N_HE3_L36 = 786
+
+    #: Production of a helion, leaving the residual nucleus in the 37th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{37})`.
+    N_HE3_L37 = 787
+
+    #: Production of a helion, leaving the residual nucleus in the 38th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{38})`.
+    N_HE3_L38 = 788
+
+    #: Production of a helion, leaving the residual nucleus in the 39th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{39})`.
+    N_HE3_L39 = 789
+
+    #: Production of a helion, leaving the residual nucleus in the 40th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{40})`.
+    N_HE3_L40 = 790
+
+    #: Production of a helion, leaving the residual nucleus in the 41st excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{41})`.
+    N_HE3_L41 = 791
+
+    #: Production of a helion, leaving the residual nucleus in the 42nd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{42})`.
+    N_HE3_L42 = 792
+
+    #: Production of a helion, leaving the residual nucleus in the 43rd excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{43})`.
+    N_HE3_L43 = 793
+
+    #: Production of a helion, leaving the residual nucleus in the 44th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{44})`.
+    N_HE3_L44 = 794
+
+    #: Production of a helion, leaving the residual nucleus in the 45th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{45})`.
+    N_HE3_L45 = 795
+
+    #: Production of a helion, leaving the residual nucleus in the 46th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{46})`.
+    N_HE3_L46 = 796
+
+    #: Production of a helion, leaving the residual nucleus in the 47th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{47})`.
+    N_HE3_L47 = 797
+
+    #: Production of a helion, leaving the residual nucleus in the 48th excited state,
+    #: :math:`(n,({}^3\mathrm{He})_{48})`.
+    N_HE3_L48 = 798
+
+    #: Production of a helion in the continuum, not included in the discrete levels,
+    #: :math:`(n,({}^3\mathrm{He})_c)`.
+    N_HE3_CONTINUUM = 799
+
+    # (n,alpha) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_ALPHA (MT 107).
+    #: Production of an alpha particle, leaving the residual nucleus in the ground
+    #: state, :math:`(z,\alpha_0)`.
+    N_ALPHA_L00 = 800
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 1st excited
+    #: state, :math:`(z,\alpha_{1})`.
+    N_ALPHA_L01 = 801
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 2nd excited
+    #: state, :math:`(z,\alpha_{2})`.
+    N_ALPHA_L02 = 802
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 3rd excited
+    #: state, :math:`(z,\alpha_{3})`.
+    N_ALPHA_L03 = 803
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 4th excited
+    #: state, :math:`(z,\alpha_{4})`.
+    N_ALPHA_L04 = 804
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 5th excited
+    #: state, :math:`(z,\alpha_{5})`.
+    N_ALPHA_L05 = 805
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 6th excited
+    #: state, :math:`(z,\alpha_{6})`.
+    N_ALPHA_L06 = 806
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 7th excited
+    #: state, :math:`(z,\alpha_{7})`.
+    N_ALPHA_L07 = 807
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 8th excited
+    #: state, :math:`(z,\alpha_{8})`.
+    N_ALPHA_L08 = 808
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 9th excited
+    #: state, :math:`(z,\alpha_{9})`.
+    N_ALPHA_L09 = 809
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 10th excited
+    #: state, :math:`(z,\alpha_{10})`.
+    N_ALPHA_L10 = 810
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 11th excited
+    #: state, :math:`(z,\alpha_{11})`.
+    N_ALPHA_L11 = 811
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 12th excited
+    #: state, :math:`(z,\alpha_{12})`.
+    N_ALPHA_L12 = 812
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 13th excited
+    #: state, :math:`(z,\alpha_{13})`.
+    N_ALPHA_L13 = 813
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 14th excited
+    #: state, :math:`(z,\alpha_{14})`.
+    N_ALPHA_L14 = 814
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 15th excited
+    #: state, :math:`(z,\alpha_{15})`.
+    N_ALPHA_L15 = 815
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 16th excited
+    #: state, :math:`(z,\alpha_{16})`.
+    N_ALPHA_L16 = 816
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 17th excited
+    #: state, :math:`(z,\alpha_{17})`.
+    N_ALPHA_L17 = 817
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 18th excited
+    #: state, :math:`(z,\alpha_{18})`.
+    N_ALPHA_L18 = 818
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 19th excited
+    #: state, :math:`(z,\alpha_{19})`.
+    N_ALPHA_L19 = 819
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 20th excited
+    #: state, :math:`(z,\alpha_{20})`.
+    N_ALPHA_L20 = 820
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 21st excited
+    #: state, :math:`(z,\alpha_{21})`.
+    N_ALPHA_L21 = 821
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 22nd excited
+    #: state, :math:`(z,\alpha_{22})`.
+    N_ALPHA_L22 = 822
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 23rd excited
+    #: state, :math:`(z,\alpha_{23})`.
+    N_ALPHA_L23 = 823
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 24th excited
+    #: state, :math:`(z,\alpha_{24})`.
+    N_ALPHA_L24 = 824
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 25th excited
+    #: state, :math:`(z,\alpha_{25})`.
+    N_ALPHA_L25 = 825
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 26th excited
+    #: state, :math:`(z,\alpha_{26})`.
+    N_ALPHA_L26 = 826
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 27th excited
+    #: state, :math:`(z,\alpha_{27})`.
+    N_ALPHA_L27 = 827
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 28th excited
+    #: state, :math:`(z,\alpha_{28})`.
+    N_ALPHA_L28 = 828
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 29th excited
+    #: state, :math:`(z,\alpha_{29})`.
+    N_ALPHA_L29 = 829
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 30th excited
+    #: state, :math:`(z,\alpha_{30})`.
+    N_ALPHA_L30 = 830
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 31st excited
+    #: state, :math:`(z,\alpha_{31})`.
+    N_ALPHA_L31 = 831
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 32nd excited
+    #: state, :math:`(z,\alpha_{32})`.
+    N_ALPHA_L32 = 832
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 33rd excited
+    #: state, :math:`(z,\alpha_{33})`.
+    N_ALPHA_L33 = 833
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 34th excited
+    #: state, :math:`(z,\alpha_{34})`.
+    N_ALPHA_L34 = 834
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 35th excited
+    #: state, :math:`(z,\alpha_{35})`.
+    N_ALPHA_L35 = 835
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 36th excited
+    #: state, :math:`(z,\alpha_{36})`.
+    N_ALPHA_L36 = 836
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 37th excited
+    #: state, :math:`(z,\alpha_{37})`.
+    N_ALPHA_L37 = 837
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 38th excited
+    #: state, :math:`(z,\alpha_{38})`.
+    N_ALPHA_L38 = 838
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 39th excited
+    #: state, :math:`(z,\alpha_{39})`.
+    N_ALPHA_L39 = 839
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 40th excited
+    #: state, :math:`(z,\alpha_{40})`.
+    N_ALPHA_L40 = 840
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 41st excited
+    #: state, :math:`(z,\alpha_{41})`.
+    N_ALPHA_L41 = 841
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 42nd excited
+    #: state, :math:`(z,\alpha_{42})`.
+    N_ALPHA_L42 = 842
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 43rd excited
+    #: state, :math:`(z,\alpha_{43})`.
+    N_ALPHA_L43 = 843
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 44th excited
+    #: state, :math:`(z,\alpha_{44})`.
+    N_ALPHA_L44 = 844
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 45th excited
+    #: state, :math:`(z,\alpha_{45})`.
+    N_ALPHA_L45 = 845
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 46th excited
+    #: state, :math:`(z,\alpha_{46})`.
+    N_ALPHA_L46 = 846
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 47th excited
+    #: state, :math:`(z,\alpha_{47})`.
+    N_ALPHA_L47 = 847
+
+    #: Production of an alpha particle, leaving the residual nucleus in the 48th excited
+    #: state, :math:`(z,\alpha_{48})`.
+    N_ALPHA_L48 = 848
+
+    #: Production of an alpha particle in the continuum, not included in the discrete
+    #: levels, :math:`(z,\alpha_c)`.
+    N_ALPHA_CONTINUUM = 849
+
+    # (n,2n) to individual discrete levels (L00 = ground state) and the
+    # continuum remainder; sum to Reaction.N_2N (MT 16).
+    #: Production of two neutrons, leaving the residual nucleus in the ground state,
+    #: :math:`(z,2n_0)`.
+    N_2N_L00 = 875
+
+    #: Production of two neutrons, leaving the residual nucleus in the 1st excited
+    #: state, :math:`(z,2n_{1})`.
+    N_2N_L01 = 876
+
+    #: Production of two neutrons, leaving the residual nucleus in the 2nd excited
+    #: state, :math:`(z,2n_{2})`.
+    N_2N_L02 = 877
+
+    #: Production of two neutrons, leaving the residual nucleus in the 3rd excited
+    #: state, :math:`(z,2n_{3})`.
+    N_2N_L03 = 878
+
+    #: Production of two neutrons, leaving the residual nucleus in the 4th excited
+    #: state, :math:`(z,2n_{4})`.
+    N_2N_L04 = 879
+
+    #: Production of two neutrons, leaving the residual nucleus in the 5th excited
+    #: state, :math:`(z,2n_{5})`.
+    N_2N_L05 = 880
+
+    #: Production of two neutrons, leaving the residual nucleus in the 6th excited
+    #: state, :math:`(z,2n_{6})`.
+    N_2N_L06 = 881
+
+    #: Production of two neutrons, leaving the residual nucleus in the 7th excited
+    #: state, :math:`(z,2n_{7})`.
+    N_2N_L07 = 882
+
+    #: Production of two neutrons, leaving the residual nucleus in the 8th excited
+    #: state, :math:`(z,2n_{8})`.
+    N_2N_L08 = 883
+
+    #: Production of two neutrons, leaving the residual nucleus in the 9th excited
+    #: state, :math:`(z,2n_{9})`.
+    N_2N_L09 = 884
+
+    #: Production of two neutrons, leaving the residual nucleus in the 10th excited
+    #: state, :math:`(z,2n_{10})`.
+    N_2N_L10 = 885
+
+    #: Production of two neutrons, leaving the residual nucleus in the 11th excited
+    #: state, :math:`(z,2n_{11})`.
+    N_2N_L11 = 886
+
+    #: Production of two neutrons, leaving the residual nucleus in the 12th excited
+    #: state, :math:`(z,2n_{12})`.
+    N_2N_L12 = 887
+
+    #: Production of two neutrons, leaving the residual nucleus in the 13th excited
+    #: state, :math:`(z,2n_{13})`.
+    N_2N_L13 = 888
+
+    #: Production of two neutrons, leaving the residual nucleus in the 14th excited
+    #: state, :math:`(z,2n_{14})`.
+    N_2N_L14 = 889
+
+    #: Production of two neutrons, leaving the residual nucleus in the 15th excited
+    #: state, :math:`(z,2n_{15})`.
+    N_2N_L15 = 890
+
+    #: Production of two neutrons in the continuum, not included in the discrete levels,
+    #: :math:`(z,2n_c)`.
+    N_2N_CONTINUUM = 891
+
+
+for _name, _value in list(vars(Reaction).items()):
+    if _name.isupper() and isinstance(_value, int):
+        setattr(Reaction, _name, Reaction(_value))
+del _name, _value
 
 
 class AttenuatorLayer:
