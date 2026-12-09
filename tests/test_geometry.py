@@ -1214,6 +1214,26 @@ class TestComplementParens:
         assert out == "#(-3 : 4)"
         assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == out
 
+    @pytest.mark.parametrize(
+        "left, expected",
+        [
+            (UnitHalfSpace(7, True, True), "#7"),
+            (
+                UnitHalfSpace(3, False, False) | UnitHalfSpace(4, True, False),
+                "#(-3 : 4)",
+            ),
+        ],
+    )
+    def test_parsed_intersection_changed_to_complement(_, left, expected):
+        cell = montepy.Cell("5 0 -1 2 imp:n=1")
+        geometry = cell.geometry
+        assert "end_pad" in geometry.node.nodes
+        geometry.operator = Operator.COMPLEMENT
+        del geometry.right
+        geometry.left = left
+        assert geometry.mcnp_str() == expected
+        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == expected
+
     def test_surface_complement_replaced_by_complement(_, surf, cell):
         geometry = ~(-surf) & +surf
         assert geometry.mcnp_str() == "1 1"
