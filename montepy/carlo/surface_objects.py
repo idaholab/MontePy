@@ -68,7 +68,9 @@ def _select(omc_surf):
     # General Cylinder and Cone have no MCNP equivalent except GQ
     if isinstance(omc_surf, (openmc.Cylinder, openmc.Cone)):
         return montepy.GeneralQuadric, list(omc_surf._get_base_coeffs())
-    raise TypeError(f"{describe(omc_surf)}: OpenMC surface type {omc_type.__name__} has no MCNP equivalent.")
+    raise TypeError(
+        f"{describe(omc_surf)}: OpenMC surface type {omc_type.__name__} has no MCNP equivalent."
+    )
 
 
 def surface_from_openmc(omc_surf: openmc.Surface) -> montepy.Surface:
@@ -98,7 +100,9 @@ def surface_from_openmc(omc_surf: openmc.Surface) -> montepy.Surface:
         If the surface has an albedo other than 1.
     """
     if omc_surf.albedo != 1.0:
-        raise ValueError(f"{describe(omc_surf)} has an albedo of {omc_surf.albedo}. Only an albedo of 1 is supported.")
+        raise ValueError(
+            f"{describe(omc_surf)} has an albedo of {omc_surf.albedo}. Only an albedo of 1 is supported."
+        )
     surf_class, constants = _select(omc_surf)
     surf = surf_class(number=omc_surf.id)
     surf.surface_constants = [float(c) for c in constants]

@@ -3,14 +3,15 @@
 Geometry Conversion
 
 """
+
 import openmc
 import montepy
 from montepy.carlo.surface_objects import surface_from_openmc, describe
 
 
 def convert_geometry(
-        deck: montepy.MCNP_Problem,
-        geom: openmc.Geometry,
+    deck: montepy.MCNP_Problem,
+    geom: openmc.Geometry,
 ):
     # Convert surfaces first.
     surf_memo = {}
@@ -43,9 +44,11 @@ def _pair_periodic_surfaces(periodics: dict[type, dict[int, montepy.Surface]]):
     """
     for surf_type, surfs in periodics.items():
         if len(surfs) != 2:
-            descript = "Periodic surfaces must be in pairs of exactly 2. Guilty surfaces: "
-            descript += ' '.join([f"{describe(surf)}" for surf in surfs])
+            descript = (
+                "Periodic surfaces must be in pairs of exactly 2. Guilty surfaces: "
+                " ".join([f"{describe(surf)}" for surf in surfs])
+            )
             raise ValueError(descript)
         surf1, surf2 = surfs.values()
-        surf1.periodic_surface, surf2.periodic_surface = surf2.periodic_surface, surf1.periodic_surface
-
+        surf1.periodic_surface = surf2.periodic_surface
+        surf2.periodic_surface = surf1.periodic_surface
