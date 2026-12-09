@@ -24,6 +24,10 @@ MontePy Changelog
 
 * Add just-in-time parsing which can significantly improve performance for working with large models under some circumstances (:issue:`529`).
 
+**Bugs Fixed**
+
+* Fixed the complement of a surface half-space, such as ``~(+surf)``, being written as ``#-1`` or ``#1`` instead of ``#(-1)`` or ``#(1)`` (:issue:`1067`).
+
 
 1.5 Releases
 ============

@@ -432,9 +432,7 @@ class HalfSpace:
             # Update trees
             if self.operator in {Operator.INTERSECTION, Operator.UNION}:
                 ret = {"left": self.left.node, "operator": operator}
-            elif self.operator == Operator.COMPLEMENT and isinstance(
-                self.left, UnitHalfSpace
-            ):
+            elif self.operator == Operator.COMPLEMENT and self._is_cell_complement():
                 ret = {"operator": operator, "left": self.left.node}
             else:
                 ret = {
@@ -459,7 +457,8 @@ class HalfSpace:
         This detects unions below an intersection. It then "adds" a parentheses
         by adding a GROUP to the tree.
 
-        This ignores parentheses needed for complements as its handled in _update_node.
+        This ignores parentheses needed for complements as they are handled in
+        :func:`_ensure_has_nodes` and :func:`_update_node`.
         """
         if self.operator == Operator.INTERSECTION:
             if type(self) == type(self.left) and self.left.operator == Operator.UNION:
@@ -500,6 +499,7 @@ class HalfSpace:
                     self.left.node,
                     None,
                 )
+            self.__update_complement_parens()
         elif self.operator == Operator.GROUP:
             if "start_pad" not in self.node.nodes:
                 self._node = GeometryTree(
@@ -513,6 +513,64 @@ class HalfSpace:
                     self.left.node,
                     None,
                 )
+
+    def _is_cell_complement(self) -> bool:
+        """Whether this is a complement of a single cell, which MCNP writes as ``#n``.
+
+        Returns
+        -------
+        bool
+            True if the left side is a :class:`UnitHalfSpace` for a cell.
+        """
+        return isinstance(self.left, UnitHalfSpace) and self.left.is_cell
+
+    def __update_complement_parens(self):
+        """Adds or removes the parentheses of a complement node to match its left side.
+
+        MCNP has two forms of the complement operator (:manual631:`2.2.1`):
+        ``#n`` complements the description of cell ``n``,
+        and ``#(...)`` complements the portion of the cell description in the parentheses.
+        So a complement of a cell must be written as ``#n``,
+        and ``#(n)`` would instead complement the positive side of surface ``n``.
+        Every other complement needs parentheses, unless its left side is a ``GROUP``,
+        which writes its own.
+        """
+        has_parens = "start_pad" in self.node.nodes
+        if self._is_cell_complement():
+            if has_parens:
+                self.__remove_complement_parens()
+        elif not has_parens and (
+            isinstance(self.left, UnitHalfSpace) or self.left.operator != Operator.GROUP
+        ):
+            self.__add_complement_parens()
+
+    def __add_complement_parens(self):
+        """Wraps the left side of this complement node in parentheses."""
+        end_pad = PaddingNode(")")
+        new_nodes = {}
+        for key, node in self.node.nodes.items():
+            if key == "end_pad":
+                end_pad += node
+                continue
+            if key == "left":
+                new_nodes["start_pad"] = PaddingNode("(")
+            new_nodes[key] = node
+        new_nodes["end_pad"] = end_pad
+        self.node._nodes = new_nodes
+
+    def __remove_complement_parens(self):
+        """Removes the parentheses around the left side of this complement node."""
+        nodes = self.node.nodes
+        del nodes["start_pad"]
+        end_pad = nodes.get("end_pad")
+        if end_pad is None:
+            return
+        for i, node in enumerate(end_pad.nodes):
+            if isinstance(node, str) and ")" in node:
+                end_pad._nodes[i] = node.replace(")", "", 1)
+                break
+        if not end_pad.format():
+            del nodes["end_pad"]
 
     def __switch_operator(self, new_symbol):
         """Updates the information about the operator in the syntax tree."""
