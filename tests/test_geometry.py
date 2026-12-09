@@ -1040,6 +1040,14 @@ def test_geometry_set_right_bad_type():
         half_space.right = "hi"
 
 
+def test_surface_complement():
+    cell = montepy.Cell("5 0 #7 -1 imp:n=1")
+    surf = montepy.SphereAtOrigin("5 SO 1.0")
+    cell.geometry = ~(+surf)
+    out = cell.geometry.mcnp_str()
+    assert out == "#(5)"
+
+
 @pytest.mark.parametrize(
     "cell_input, expected",
     [
