@@ -99,6 +99,7 @@ class HalfSpace:
         self._right = right
         self._node = node
         self._cell = None
+        self._surface_node = None
 
     @property
     def left(self) -> HalfSpace:
@@ -432,8 +433,9 @@ class HalfSpace:
             # Update trees
             if self.operator in {Operator.INTERSECTION, Operator.UNION}:
                 ret = {"left": self.left.node, "operator": operator}
-            elif self.operator == Operator.COMPLEMENT and isinstance(
-                self.left, UnitHalfSpace
+            elif self.operator == Operator.COMPLEMENT and (
+                self._is_cell_complement()
+                or self._get_complemented_surface() is not None
             ):
                 ret = {"operator": operator, "left": self.left.node}
             else:
@@ -459,7 +461,8 @@ class HalfSpace:
         This detects unions below an intersection. It then "adds" a parentheses
         by adding a GROUP to the tree.
 
-        This ignores parentheses needed for complements as its handled in _update_node.
+        This ignores parentheses needed for complements as they are handled in
+        :func:`_ensure_has_nodes` and :func:`_update_node`.
         """
         if self.operator == Operator.INTERSECTION:
             if type(self) == type(self.left) and self.left.operator == Operator.UNION:
@@ -487,19 +490,27 @@ class HalfSpace:
             if ":" not in output:
                 self.__switch_operator(":")
         elif self.operator == Operator.COMPLEMENT:
+            surface = self._get_complemented_surface()
+            if surface is not None:
+                self.__write_as_surface(*surface)
+                return
             if "#" not in output:
                 self.__switch_operator("#")
-                # change tree order
-                self._node = GeometryTree(
-                    "default geometry",
-                    {
-                        "operator": self.node.nodes["operator"],
-                        "left": self.node.nodes["left"],
-                    },
-                    self.operator.value,
-                    self.left.node,
-                    None,
-                )
+                # change tree order in place, as the parent node holds this node
+                node = self.node
+                new_nodes = {
+                    "operator": node.nodes["operator"],
+                    "left": node.nodes["left"],
+                }
+                if "end_pad" in node.nodes:
+                    new_nodes["end_pad"] = node.nodes["end_pad"]
+                node._nodes = new_nodes
+                node._operator = self.operator
+                node._left_side = self.left.node
+                node._right_side = None
+                node._left_short_type = None
+                node._right_short_type = None
+            self.__update_complement_parens()
         elif self.operator == Operator.GROUP:
             if "start_pad" not in self.node.nodes:
                 self._node = GeometryTree(
@@ -513,6 +524,117 @@ class HalfSpace:
                     self.left.node,
                     None,
                 )
+
+    def _is_cell_complement(self) -> bool:
+        """Whether this is a complement of a single cell, which MCNP writes as ``#n``.
+
+        Returns
+        -------
+        bool
+            True if the left side is a :class:`UnitHalfSpace` for a cell.
+        """
+        return isinstance(self.left, UnitHalfSpace) and self.left.is_cell
+
+    def _get_complemented_surface(self) -> tuple[UnitHalfSpace, bool] | None:
+        """Finds the surface half-space if this is a chain of complements of a single surface.
+
+        This only follows ``COMPLEMENT`` nodes, so a ``GROUP``, such as one parsed from ``#(-1)``, stops the search.
+
+        Returns
+        -------
+        tuple[UnitHalfSpace, bool] | None
+            the surface leaf and the side of it that this complement chain is equal to,
+            or None if this is not a complement of a single surface.
+        """
+        node = self
+        is_flipped = False
+        while not isinstance(node, UnitHalfSpace):
+            if node.operator != Operator.COMPLEMENT:
+                return None
+            is_flipped = not is_flipped
+            node = node.left
+        if node.is_cell:
+            return None
+        return node, node.side != is_flipped
+
+    def __write_as_surface(self, leaf: UnitHalfSpace, side: bool):
+        """Writes this complement as the other side of the surface it complements.
+
+        MCNP does not allow ``#(n)`` for a surface ``n``, which is equivalent to ``-n`` (:manual631:`2.2.1`).
+        So the complement of a surface half-space is written as the opposite half-space, without a ``#``.
+        This only changes the syntax tree, and not the HalfSpace tree.
+
+        Parameters
+        ----------
+        leaf : UnitHalfSpace
+            the surface leaf that is complemented.
+        side : bool
+            the side of the surface that this complement is equal to.
+        """
+        if self._surface_node is None:
+            self._surface_node = ValueNode(None, int, never_pad=True)
+            self._surface_node.is_negatable_identifier = True
+        if isinstance(leaf.divider, ty.Integral):
+            self._surface_node.value = leaf.divider
+        else:
+            self._surface_node.value = leaf.divider.number
+        self._surface_node.is_negative = not side
+        if "start_pad" in self.node.nodes:
+            self.__remove_complement_parens()
+        nodes = self.node.nodes
+        operator_node = nodes["operator"]
+        operator_node._nodes = [
+            n.replace("#", "") if isinstance(n, str) else n for n in operator_node.nodes
+        ]
+        new_nodes = {"operator": operator_node, "left": self._surface_node}
+        if "end_pad" in nodes:
+            new_nodes["end_pad"] = nodes["end_pad"]
+        self.node._nodes = new_nodes
+
+    def __update_complement_parens(self):
+        """Adds or removes the parentheses of a complement node to match its left side.
+
+        MCNP has two forms of the complement operator (:manual631:`2.2.1`):
+        ``#n`` complements the description of cell ``n``,
+        and ``#(...)`` complements the portion of the cell description in the parentheses.
+        So a complement of a cell must be written as ``#n``,
+        and ``#(n)`` would instead complement the positive side of surface ``n``.
+        Every other complement needs parentheses, unless its left side is a ``GROUP``,
+        which writes its own.
+        A complement of a single surface is handled by :func:`__write_as_surface`.
+        """
+        has_parens = "start_pad" in self.node.nodes
+        if self._is_cell_complement():
+            if has_parens:
+                self.__remove_complement_parens()
+        elif not has_parens and self.left.operator != Operator.GROUP:
+            self.__add_complement_parens()
+
+    def __add_complement_parens(self):
+        """Wraps the left side of this complement node in parentheses."""
+        end_pad = PaddingNode(")")
+        new_nodes = {}
+        for key, node in self.node.nodes.items():
+            if key == "end_pad":
+                end_pad += node
+                continue
+            if key == "left":
+                new_nodes["start_pad"] = PaddingNode("(")
+            new_nodes[key] = node
+        new_nodes["end_pad"] = end_pad
+        self.node._nodes = new_nodes
+
+    def __remove_complement_parens(self):
+        """Removes the parentheses around the left side of this complement node."""
+        nodes = self.node.nodes
+        del nodes["start_pad"]
+        end_pad = nodes["end_pad"]
+        for i, node in enumerate(end_pad.nodes):
+            if isinstance(node, str) and ")" in node:
+                end_pad._nodes[i] = node.replace(")", "", 1)
+                break
+        if not end_pad.format():
+            del nodes["end_pad"]
 
     def __switch_operator(self, new_symbol):
         """Updates the information about the operator in the syntax tree."""
@@ -570,7 +692,38 @@ class HalfSpace:
     def __or__(self, other: HalfSpace):
         return HalfSpace(self, Operator.UNION, other)
 
-    def __invert__(self):
+    def __invert__(self) -> HalfSpace:
+        """Complements this HalfSpace.
+
+        The complement of a surface half-space is written to MCNP as the opposite half-space,
+        because MCNP does not allow ``#(n)`` (:manual631:`2.2.1`).
+        The returned tree is still a complement.
+
+        .. versionchanged:: 1.6.0
+
+            The complement of a surface half-space is written as the opposite half-space,
+            and not as ``#n``, which is the complement of a cell, or as ``#-n``, which is invalid.
+
+        Examples
+        ^^^^^^^^
+
+        .. doctest::
+
+            >>> import montepy
+            >>> surf = montepy.ZPlane(number=1)
+            >>> (~(-surf)).mcnp_str()
+            '1'
+            >>> cell = montepy.Cell(number=7)
+            >>> (~cell & -surf).mcnp_str()
+            '#7 -1'
+            >>> (~(-surf | +surf)).mcnp_str()
+            '#(-1 : 1)'
+
+        Returns
+        -------
+        HalfSpace
+            the complement of this HalfSpace.
+        """
         return HalfSpace(self, Operator.COMPLEMENT)
 
     def __len__(self):

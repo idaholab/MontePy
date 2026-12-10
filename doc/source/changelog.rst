@@ -24,6 +24,10 @@ MontePy Changelog
 
 * Add just-in-time parsing which can significantly improve performance for working with large models under some circumstances (:issue:`529`).
 
+**Bugs Fixed**
+
+* Fixed the complement of a surface half-space, such as ``~(+surf)``, being written as ``#1``, the complement of cell 1, or ``#-1``, which is invalid. It is now written as the opposite half-space, ``-1``, as MCNP does not allow ``#(1)`` (:issue:`1067`).
+
 
 1.5 Releases
 ============
