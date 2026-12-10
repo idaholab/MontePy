@@ -601,13 +601,10 @@ class HalfSpace:
     def __update_complement_parens(self):
         """Adds or removes the parentheses of a complement node to match its left side.
 
-        MCNP has two forms of the complement operator (:manual631:`2.2.1`):
-        ``#n`` complements the description of cell ``n``,
-        and ``#(...)`` complements the portion of the cell description in the parentheses.
-        So a complement of a cell must be written as ``#n``,
-        and ``#(n)`` would instead complement the positive side of surface ``n``.
-        Every other complement needs parentheses, unless its left side is a ``GROUP``,
-        which writes its own.
+        MCNP has two forms of the complement operator (:manual631:`2.2.1`).
+        Without parentheses,  ``#n`` complements the description of cell ``n``.
+        With parentheses, ``#(...)`` complements the region in the parentheses.
+        The complement of a single surface ``(#n)`` is forbidden.
         A complement of a single surface is handled by :func:`__write_as_surface`.
         """
         has_parens = "start_pad" in self.node.nodes
