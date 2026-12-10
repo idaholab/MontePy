@@ -490,9 +490,9 @@ class HalfSpace:
             if ":" not in output:
                 self.__switch_operator(":")
         elif self.operator == Operator.COMPLEMENT:
-            surface = self._get_complemented_surface()
-            if surface is not None:
-                self.__write_as_surface(*surface)
+            leaf, side = self._get_complemented_surface()
+            if leaf is not None:
+                self.__write_as_surface(leaf, side)
                 return
             if "#" not in output:
                 self.__switch_operator("#")
@@ -535,27 +535,34 @@ class HalfSpace:
         """
         return isinstance(self.left, UnitHalfSpace) and self.left.is_cell
 
-    def _get_complemented_surface(self) -> tuple[UnitHalfSpace, bool] | None:
+    def _get_complemented_surface(self) -> tuple[UnitHalfSpace, bool] | tuple[None, None]:
         """Finds the surface half-space if this is a chain of complements of a single surface.
 
-        This only follows ``COMPLEMENT`` nodes, so a ``GROUP``, such as one parsed from ``#(-1)``, stops the search.
+        This only follows ``COMPLEMENT`` nodes, so a ``GROUP``,
+        such as one parsed from ``#(-1)``, stops the search.
 
         Returns
         -------
-        tuple[UnitHalfSpace, bool] | None
-            the surface leaf and the side of it that this complement chain is equal to,
+        node: UnitHalfSpace | None
+            The surface leaf,
+            or None if this is not a complement of a single surface.
+
+        is_positive: bool | None
+            The side of the leaf that this complement chain is equal to,
+            True if it is the positive side or False if it is the negative side,
             or None if this is not a complement of a single surface.
         """
         node = self
         is_flipped = False
         while not isinstance(node, UnitHalfSpace):
             if node.operator != Operator.COMPLEMENT:
-                return None
+                return None, None
             is_flipped = not is_flipped
             node = node.left
         if node.is_cell:
-            return None
-        return node, node.side != is_flipped
+            return None, None
+        is_positive = node.side != is_flipped
+        return node, is_positive
 
     def __write_as_surface(self, leaf: UnitHalfSpace, side: bool):
         """Writes this complement as the other side of the surface it complements.
