@@ -120,7 +120,7 @@ exclude_also = [
 ]
 
 [tool.maturin]
-module-anem="montepy._input_parser"
+module-name="montepy.input_parser.monteparser"
 
 [tool.pytest.ini_options]
 minversion = "6.0"
