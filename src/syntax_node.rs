@@ -38,7 +38,7 @@ pub mod syntax_node {
     #[pymethods]
     impl ValueNodeRust {
         #[new]
-        pub fn new(token: String, node_type: &PyType) -> PyResult<Self> {
+        pub fn new(token: String, node_type: &Bound<'_, PyType>) -> PyResult<Self> {
             Ok(Self {
                 _value: ValueType::Str(token.to_string()),
                 _token: token.to_string(),
