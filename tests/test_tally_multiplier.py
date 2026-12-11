@@ -1302,3 +1302,20 @@ class TestMaterialLinking:
         fm = TallyMultiplier("fm4 (1.0 2 103:107)")
         problem.tallies.append(fm)
         assert fm.bins[0].terms[0].material is problem.materials[2]
+
+
+class TestAppendFromScratch:
+    """Regression tests: an FM card built from scratch wasn't attached to its tally."""
+
+    @pytest.mark.parametrize("fm_first", [False, True])
+    def test_append_attaches_to_tally(self, fm_first):
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        flux = montepy.CellFluxTally(number=14)
+        flux.add_cell(problem.cells[1])
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(problem.materials[2] & Reaction.CAPTURE)
+        for obj in (fm, flux) if fm_first else (flux, fm):
+            problem.tallies.append(obj)
+        assert fm.parent_tally is flux
+        assert flux.multiplier is fm
+        assert flux.scores == fm.bins[0].scores

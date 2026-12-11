@@ -660,26 +660,33 @@ rather than in the bare cells. That adds an attenuator after the term:
    'fm104:n (1.0 -1 2 0.5 3 -0.3)'
 
 These operators build and compare :class:`~montepy.MultiplierSet`/
-:class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` values, but a
-:class:`~montepy.TallyMultiplier` needs one more step to actually add them to a card:
-wrap each term (and optional attenuator) in a
-:class:`~montepy.data_inputs.tally_multiplier.MultiplierBin`, then use
-:func:`~montepy.TallyMultiplier.add_bin` (and :func:`~montepy.TallyMultiplier.remove_bin`
-to take one back out). ``bins`` itself stays a read-only view, the same way ``groups``
-does for a :class:`~montepy.Tally`.
-To finish the story, here is the gas production multiplier for tally 4 built from scratch:
+:class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` values.
+To put them on a card, use :func:`~montepy.TallyMultiplier.add_bin` (and
+:func:`~montepy.TallyMultiplier.remove_bin` to take one back out), or set
+:attr:`~montepy.TallyMultiplier.bins` to a whole new list.
+Each ``MultiplierSet`` you add becomes its own bin.
+To put several sets, or a set and an attenuator, in one bin, wrap them in a
+:class:`~montepy.data_inputs.tally_multiplier.MultiplierBin` first.
+To finish the story, here is the gas production multiplier built from scratch for
+tally 104, the tally we built earlier:
 
 .. testcode::
 
-   from montepy.data_inputs.tally_multiplier import MultiplierBin
-
-   fm3 = montepy.TallyMultiplier(number=4)
-   fm3.add_bin(MultiplierBin([built]))
+   fm3 = montepy.TallyMultiplier(number=104)
+   fm3.add_bin(built)
+   problem.tallies.append(fm3)
 
 .. doctest::
 
+   >>> problem.tallies[104].multiplier is fm3
+   True
    >>> fm3.bins[0].terms[0] == built
    True
+
+As with a multiplier read from a file, the tally and its multiplier can be appended
+in either order.
+You can also attach a multiplier to a tally directly, with
+``tally.multiplier = fm3``.
 
 Universe and Lattice Paths
 -----------------------------

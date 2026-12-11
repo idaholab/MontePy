@@ -74,12 +74,16 @@ class Tallies(NumberedDataObjectCollection):
                 self._multipliers.append(obj)
             if self._problem is not None:
                 obj.link_to_problem(self._problem)
+            # A card built from scratch has no number read from an input.
+            number = obj._old_number.value
+            if number is None or number < 0:
+                number = obj.number
             try:
-                tally = self[obj._old_number.value]
+                tally = self[number]
                 obj._link_to_parent(tally)
                 tally._multiplier = obj
             except KeyError:
-                self._fm_queue[obj._old_number.value] = obj
+                self._fm_queue[number] = obj
             if (
                 insert_in_data
                 and self._problem is not None
