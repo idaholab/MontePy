@@ -203,7 +203,7 @@ class Nucleus(SingletonGroup):
     ----------
     element : Element
         the element this Nucleus is based on.
-    A : int
+    A : ty.NonNegativeInt
         The A-number (atomic mass) of the nuclide. If this is elemental
         this should be 0.
     meta_state : int
@@ -436,9 +436,9 @@ class Nuclide:
         The ZAID in MCNP format, the library can be included.
     element : Element
         the element this Nucleus is based on.
-    Z : int
+    Z : ty.PositiveInt
         The Z-number (atomic number) of the nuclide.
-    A : int
+    A : ty.NonNegativeInt
         The A-number (atomic mass) of the nuclide. If this is elemental
         this should be 0.
     meta_state : int
@@ -552,7 +552,7 @@ class Nuclide:
 
         Parameters
         ----------
-        ZAID : int
+        ZAID : ty.PositiveInt
             the ZAID without the library
 
         Returns
@@ -739,7 +739,7 @@ class Nuclide:
 
         Parameters
         ----------
-        identifier : str | int | element | Nucleus | Nuclide
+        identifier : str | ty.PositiveInt | Element | Nucleus | Nuclide
             the name to parse.
 
         Returns
@@ -814,5 +814,5 @@ class Nuclide:
         return str(self).__format__(format_str)
 
 
-NucleusLike = str | int | Element | Nucleus
+NucleusLike = str | ty.PositiveInt | Element | Nucleus
 NuclideLike = NucleusLike | Nuclide

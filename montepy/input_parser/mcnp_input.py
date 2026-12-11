@@ -128,7 +128,7 @@ class Input(ParsingNode):
         An enum showing which of three MCNP blocks this was inside of.
     input_file : MCNP_InputFile
         the wrapper for the input file this is read from.
-    lineno : int
+    lineno : ty.PositiveInt
         the line number this input started at. 1-indexed.
     """
 
@@ -203,7 +203,7 @@ class Input(ParsingNode):
 
         Parameters
         ----------
-        lexer_class : type, optional
+        lexer_class : type[MCNP_Lexer], optional
             If provided, overrides the default lexer selection.
 
         Returns
@@ -288,7 +288,7 @@ class ReadInput(Input):
         An enum showing which of three MCNP blocks this was inside of.
     input_file : MCNP_InputFile
         the wrapper for the input file this is read from.
-    lineno : int
+    lineno : ty.PositiveInt
         the line number this input started at. 1-indexed.
     """
 

@@ -105,7 +105,7 @@ class Cell(Numbered_MCNP_Object):
     ----------
     input : Input | str
         The Input syntax object this will wrap and parse.
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -159,7 +159,7 @@ class Cell(Numbered_MCNP_Object):
 
     @staticmethod
     def _parent_collections():
-        return (("cells", "complements", True),)
+        return (("cells", "complements", True), ("tallies", "groups", True))
 
     _parser = CellParser
     _JitParser = JitCellParser
@@ -749,6 +749,21 @@ class Cell(Numbered_MCNP_Object):
         return self._surfaces
 
     @property
+    def tallies(self):
+        """Generator of tallies in the parent problem that score this cell.
+
+        Yields
+        ------
+        Tally
+
+        .. versionadded:: 1.6.0b2
+        """
+        if self._problem:
+            for t in self._possible_referrers(self._problem.tallies):
+                if self in t:
+                    yield t
+
+    @property
     @needs_full_ast
     def parameters(self) -> dict[str, str]:
         """A dictionary of the additional parameters for the object.
@@ -797,10 +812,9 @@ class Cell(Numbered_MCNP_Object):
         collections.abc.Generator[Cell, None, None]
         """
         if self._problem:
-            for cell in self._problem.cells:
-                if cell != self:
-                    if self in cell.complements:
-                        yield cell
+            for cell in self._possible_referrers(self._problem.cells):
+                if cell != self and self in cell.complements:
+                    yield cell
 
     @args_checked
     @needs_full_cst
@@ -813,7 +827,7 @@ class Cell(Numbered_MCNP_Object):
 
         Parameters
         ----------
-        deleting_dict : dict[int, tuple[Surface, Surface]]
+        deleting_dict : dict[ty.PositiveInt, tuple[Surface, Surface]]
             a dict of the surfaces to delete, mapping the old surface to
             the new surface to replace it. The keys are the number of
             the old surface. The values are a tuple of the old surface,
@@ -899,9 +913,6 @@ class Cell(Numbered_MCNP_Object):
         """
         super().link_to_problem(problem)
         if not hasattr(self, "_not_parsed"):
-            if not deepcopy:
-                self._complements.link_to_problem(problem)
-                self._surfaces.link_to_problem(problem)
             for attr, _ in Cell._INPUTS_TO_PROPERTY.values():
                 input = getattr(self, attr, None)
                 if input:
@@ -1022,9 +1033,9 @@ class Cell(Numbered_MCNP_Object):
         clone_region : bool
             Whether to clone the underlying objects (Surfaces, Cells) of
             this cell's region.
-        starting_number : int
+        starting_number : ty.PositiveInt
             The starting number to request for a new cell number.
-        step : int
+        step : ty.PositiveInt
             the step size to use to find a new valid number.
 
         Returns

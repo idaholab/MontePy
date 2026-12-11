@@ -124,9 +124,9 @@ def less_than(maximum: Real, equality=False):
 
     Parameters
     ----------
-    maximum: Real
+    maximum : ty.Real
         The maximum value to be tested against.
-    equality: bool
+    equality : bool
         if true test for :math:`x\leq m` rather than :math:`x\lt m`
     """
 
@@ -159,9 +159,9 @@ def greater_than(minimum: Real, equality: bool = False):
 
     Parameters
     ----------
-    minimum: Real
+    minimum : ty.Real
         The minimum value to be tested against.
-    equality: bool
+    equality : bool
         if true test for :math:`x\geq m` rather than :math:`x\gt m`
     """
 

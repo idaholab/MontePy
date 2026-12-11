@@ -8,7 +8,10 @@ import weakref
 
 import montepy
 from montepy.utilities import *
-from montepy.numbered_mcnp_object import Numbered_MCNP_Object
+from montepy.numbered_mcnp_object import (
+    Numbered_MCNP_Object,
+    _NUMBER_MAKING_SHORTCUT,
+)
 from montepy.exceptions import *
 from montepy.utilities import *
 import montepy.types as ty
@@ -136,7 +139,7 @@ class NumberedObjectCollection(ABC):
 
     Parameters
     ----------
-    obj_class : type
+    obj_class : type[Numbered_MCNP_Object]
         the class of numbered objects being collected
     objects : list
         the list of cells to start with if needed
@@ -252,7 +255,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        number : int
+        number : ty.NonNegativeInt
             The number to check.
 
         Raises
@@ -276,7 +279,7 @@ class NumberedObjectCollection(ABC):
         for obj in self:
             # possible candidate without full parsing
             # treat no input as a negative find since it will already be parsed
-            if obj.search(search_str):
+            if obj.search(search_str) or obj.search(_NUMBER_MAKING_SHORTCUT):
                 # trigger full parse
                 if isinstance(parent_prop, tuple):
                     parent_obj = obj
@@ -333,9 +336,9 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        old_num : int
+        old_num : ty.NonNegativeInt
             the previous number the object had.
-        new_num : int
+        new_num : ty.NonNegativeInt
             the number that is being set to.
         obj : self._obj_class
             the object being updated.
@@ -365,7 +368,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        pos : int
+        pos : ty.Integral
             The index of the element to pop from the internal list.
 
         Returns
@@ -454,15 +457,15 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        starting_number : int
+        starting_number : ty.PositiveInt
             The starting number to request for a new object numbers.
-        step : int
+        step : ty.PositiveInt
             the step size to use to find a new valid number.
 
         Returns
         -------
-        type(self)
-            a cloned copy of this object.
+        NumberedObjectCollection
+            a cloned copy of this object, of the same class.
         """
         if starting_number is None:
             starting_number = self.starting_number
@@ -670,7 +673,7 @@ class NumberedObjectCollection(ABC):
         ----------
         obj : Numbered_MCNP_Object
             The MCNP object being added to the collection.
-        step : int
+        step : ty.PositiveInt
             the incrementing step to use to find a new number.
 
         Returns
@@ -712,7 +715,7 @@ class NumberedObjectCollection(ABC):
         ----------
         other_list : list
             the list of objects to add.
-        step : int
+        step : ty.PositiveInt
             the incrementing step to use to find new numbers (default: 1).
 
         """
@@ -749,9 +752,9 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        start_num : int
+        start_num : ty.PositiveInt
             Suggested starting number to check. Not guaranteed to be the returned value.
-        step : int
+        step : ty.PositiveInt
             the increment to jump by to find new numbers.
 
         Returns
@@ -789,7 +792,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        step : int
+        step : ty.PositiveInt
             how much to increase the last number by
         """
         return max(self.numbers) + step
@@ -1163,12 +1166,12 @@ class NumberedObjectCollection(ABC):
         except (TypeError, KeyError) as e:
             pass
 
-    def get(self, i: int, default=None) -> (Numbered_MCNP_Object, None):
+    def get(self, i: ty.Integral, default=None) -> (Numbered_MCNP_Object, None):
         """Get ``i`` if possible, or else return ``default``.
 
         Parameters
         ----------
-        i : int
+        i : ty.Integral
             number of the object to get, not it's location in the
             internal list
         default : object

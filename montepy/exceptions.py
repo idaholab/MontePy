@@ -131,12 +131,12 @@ class BrokenObjectLinkError(MalformedInputError):
         ----------
         parent_type : str
             Name of the parent object linking (e.g., Cell)
-        parent_number : int
+        parent_number : ty.NonNegativeInt
             the number of the parent object
         child_type : str
             Name of the type of object missing in the link (e.g.,
             surface)
-        child_number : int
+        child_number : ty.NonNegativeInt
             the number for the missing object
         """
         super().__init__(
@@ -209,6 +209,46 @@ class IllegalState(ValueError):
     def __init__(self, message):
         self.message = message
         super().__init__(self.message)
+
+
+class OnlyInPathError(ValueError):
+    """Raised when removing a cell or surface from a tally that it only
+    appears in as a containment (outer) level of a ``<`` path.
+
+    For example, cell 5 in ``F4 (2 < 5)``. It isn't scored there, so it
+    isn't ``in`` the tally, and editing a path's containment levels isn't
+    supported.
+
+    .. versionadded:: 1.6.0b2
+    """
+
+    pass
+
+
+class PathContainmentWarning(UserWarning):
+    """Warning for when a cell or surface removed from a tally is still a
+    containment (outer) level of one of its ``<`` paths.
+
+    For example, removing cell 3 from ``F4 3 (1 < 3)`` leaves
+    ``F4 (1 < 3)``.
+
+    .. versionadded:: 1.6.0b2
+    """
+
+    pass
+
+
+class ReactionExpansionWarning(UserWarning):
+    """Warning for when a reaction expression is expanded into a sum of products.
+
+    An MCNP reaction list can't contain parentheses, so an expression such
+    as ``Reaction(16) * (Reaction(103) + Reaction(104))`` is stored and
+    written as ``16 103 : 16 104``.
+
+    .. versionadded:: 1.6.0b2
+    """
+
+    pass
 
 
 class LineExpansionWarning(Warning):
