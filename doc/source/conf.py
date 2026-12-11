@@ -202,7 +202,9 @@ display_version = True
 autodoc_default_options = {
     "autosummary": True,
     "show-inheritance": True,
-    "inherited-members": True,
+    # "object" means the same as True, but as a string it lets a template's
+    # own :inherited-members: value win; Sphinx overwrites it with True.
+    "inherited-members": "object",
 }
 
 linkcheck_ignore = [

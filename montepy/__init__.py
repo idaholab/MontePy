@@ -54,6 +54,7 @@ from montepy.data_inputs.tally import (
 from montepy.data_inputs.tally_multiplier import (
     TallyMultiplier,
     Reaction,
+    SpecialReaction,
     MultiplierSet,
     AttenuatorLayer,
     AttenuatorSet,

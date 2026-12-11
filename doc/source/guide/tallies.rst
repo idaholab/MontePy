@@ -584,6 +584,8 @@ subtract.
    :class:`~montepy.Reaction` has named constants for the common ones, e.g.
    ``Reaction.N_P`` for MT 103; use those instead of ``Reaction(103)`` whenever a name
    is available.
+   The rarely used ones, such as reactions to a single excited level, are on
+   :class:`~montepy.SpecialReaction`, e.g. ``SpecialReaction.INELASTIC_SCATTER_L01``.
    Raw numbers are still there for the reactions that don't have one.
 
 .. doctest::

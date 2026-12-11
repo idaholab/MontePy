@@ -265,6 +265,13 @@ Tally Multipliers
    montepy.data_inputs.tally_multiplier.MultiplierScore
    montepy.data_inputs.tally_multiplier.MultiplierBin
 
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+   :template: specialreaction.rst
+
+   montepy.SpecialReaction
+
 
 Cell Modifiers
 ^^^^^^^^^^^^^^

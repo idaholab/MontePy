@@ -13,6 +13,7 @@ from montepy.data_inputs.tally_multiplier import (
     MultiplierScore,
     MultiplierSet,
     Reaction,
+    SpecialReaction,
     ReactionExpression,
     SpecialMultiplierSet,
     TallyMultiplier,
@@ -343,10 +344,25 @@ class TestOperatorOverloading:
         assert expr.right == Reaction.INELASTIC_SCATTER
         assert expr.operator == ReactionOperator.SUBTRACT
 
+    def test_special_reactions_are_separate(self):
+        assert not hasattr(Reaction, "INELASTIC_SCATTER_L01")
+        special = SpecialReaction.INELASTIC_SCATTER_L01
+        assert type(special) is Reaction
+        assert special == Reaction(51)
+        assert repr(special) == "Reaction(51)"
+        # The common names are reachable from SpecialReaction too.
+        assert SpecialReaction.CAPTURE is Reaction.CAPTURE
+
+    def test_named_reaction_constants_are_reactions(self):
+        for name, value in vars(Reaction).items():
+            if name.isupper():
+                assert type(value) is Reaction, name
+
     def test_named_reaction_constants_are_unique(self):
         constants = {
             name: obj
-            for name, obj in vars(Reaction).items()
+            for cls in (Reaction, SpecialReaction)
+            for name, obj in vars(cls).items()
             if isinstance(obj, Reaction)
         }
         # sanity: this should have picked up more than just a handful,
@@ -909,7 +925,7 @@ class TestStr:
         "obj, expected",
         [
             (Reaction(16), "MT16"),
-            (Reaction(-6), "R-6"),
+            (Reaction(-6), "MT-6"),
             (Reaction(16) * Reaction(103), "MT16 × MT103"),
             (Reaction(16) + Reaction(103), "MT16 + MT103"),
             (Reaction(16) - Reaction(103), "MT16 - MT103"),
