@@ -58,7 +58,7 @@ class CellModifierInput(DataInputAbstract):
         the key from the key-value pair in a cell
     value : SyntaxNode
         the value syntax tree from the key-value pair in a cell
-    problem: MCNP_Problem
+    problem : montepy.MCNP_Problem
         the base problem to be linked to.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.

@@ -464,6 +464,32 @@ def _builtin_type_refs(app, doctree):
             del node["refspecific"]
 
 
+_TYPE_ALIAS_TARGETS = {
+    target
+    for target in autodoc_type_aliases.values()
+    if target.startswith("montepy.types.")
+}
+
+
+def _type_alias_refs(app, doctree):
+    """Link ``montepy.types`` names to their entries.
+
+    Docstrings write types the way the annotations do, such as
+    ``ty.PositiveInt`` or ``ty.Integral``; these are looked up in
+    ``autodoc_type_aliases``. And autodoc writes an alias such as
+    ``ty.PositiveInt`` as a class reference, but the aliases are documented as
+    data, and a class reference never finds a data entry.
+    """
+    for node in doctree.findall(addnodes.pending_xref):
+        if node.get("refdomain") != "py" or node.get("reftype") != "class":
+            continue
+        target = autodoc_type_aliases.get(node.get("reftarget"), node.get("reftarget"))
+        node["reftarget"] = target
+        if target in _TYPE_ALIAS_TARGETS:
+            node["reftype"] = "data"
+
+
 def setup(app):
     app.connect("source-read", _add_meta_descriptions)
     app.connect("doctree-read", _builtin_type_refs)
+    app.connect("doctree-read", _type_alias_refs)

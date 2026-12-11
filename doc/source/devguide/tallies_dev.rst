@@ -34,7 +34,7 @@ Adding a Cell or Surface Tally Type
 #. Add a :class:`~montepy.Score` member, if it scores a quantity no existing score
    describes. This is what :attr:`~montepy.Tally.scores` reports when there is no multiplier.
 
-#. Subclass :class:`~montepy.CellTally` * or* :class:`~montepy.Surfa ceTally`, and set its class
+#. Subclass :class:`~montepy.CellTally` *or* :class:`~montepy.SurfaceTally`, and set its class
    attributes:
 
    .. code-block:: python

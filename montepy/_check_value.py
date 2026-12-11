@@ -590,9 +590,9 @@ def check_value(
         The name of the function this was called from
     name : str
         Description of value being checked
-    value : collections.Iterable
+    value : collections.abc.Iterable
         Object to check
-    accepted_values : collections.Container
+    accepted_values : collections.abc.Container
         Container of acceptable values
 
     """

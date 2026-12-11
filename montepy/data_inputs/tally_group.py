@@ -54,7 +54,7 @@ class LatticeIndex:
 
     Parameters
     ----------
-    elements : list[list[Integral | range]]
+    elements : list[list[ty.Integral | range]]
         One list per comma-separated element. Each entry is either a single
         lattice index, or a range of them (``i1:i2``) with a step of 1.
 
@@ -305,7 +305,7 @@ class FlatGroup(TallyGroup):
 
     Parameters
     ----------
-    items : list[Integral | montepy.Cell | montepy.Surface | FlatGroup]
+    items : list[ty.Integral | montepy.Cell | montepy.Surface | FlatGroup]
         Cell/surface numbers, the live objects themselves (e.g. from
         :meth:`~montepy.CellTally.add_cell`), or nested unions. Mirrors
         :attr:`~montepy.UnitHalfSpace.divider`'s "store whatever's given"
@@ -315,7 +315,7 @@ class FlatGroup(TallyGroup):
     is_grouped : bool
         ``True`` = parenthesized union (one averaged bin);
         ``False`` = separate bins.
-    universe_spec : Integral | Universe, optional
+    universe_spec : ty.Integral | montepy.Universe, optional
         The universe, or its number, if ``U=N`` syntax was used.
     """
 
@@ -951,7 +951,7 @@ class PathGroup(TallyGroup):
         ----------
         cells_or_surfaces : Cell | Surface
             Objects at this level.
-        lattice : list[Integral | range], optional
+        lattice : list[ty.Integral | range], optional
             The indices of one lattice element (e.g. ``[0, 0, 0]``), or ranges
             of them (e.g. ``[range(0, 2), 0, 0]`` for ``[0:1 0 0]``), for the
             first object at this level.

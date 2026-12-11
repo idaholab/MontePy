@@ -900,9 +900,9 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
 
         Parameters
         ----------
-        starting_number : Integral, optional
+        starting_number : ty.Integral, optional
             The starting number to request for the new object's number.
-        step : Integral, optional
+        step : ty.Integral, optional
             The step size to use to find a new valid number.
         clone_multiplier : bool
             Whether to also clone this tally's linked ``FM`` multiplier (see
@@ -962,9 +962,9 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             A subclass gives its default type, so ``EnergyDepositionTally`` is
             ``F6`` (MeV/g); use ``TallyType.ENERGY_DEPOSITION_JERKS`` for ``*F6``
             (jerks/g).
-        starting_number : Integral, optional
+        starting_number : ty.Integral, optional
             The starting number to request for the new object's number.
-        step : Integral, optional
+        step : ty.Integral, optional
             The step size to use to find a new valid number.
         clone_multiplier : bool
             Whether to also clone this tally's linked ``FM`` multiplier (see
