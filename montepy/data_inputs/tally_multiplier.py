@@ -2,6 +2,7 @@
 from __future__ import annotations
 import copy
 import warnings
+from abc import ABC, abstractmethod
 from typing import Union
 
 import montepy
@@ -104,8 +105,96 @@ def _signed_products(
     return left_terms + right_terms
 
 
-class ReactionExpression:
-    """A binary expression tree for one FM reaction list.
+class ReactionExpression(ABC):
+    """Anything that can go in an FM reaction list.
+
+    This is either a single :class:`Reaction`, or a :class:`ReactionOperation`
+    that combines reactions. Combine them with Python's operators:
+
+    * ``a * b`` multiplies their cross sections, written ``a b`` in MCNP,
+    * ``a + b`` adds them, written ``a:b``, and
+    * ``a - b`` subtracts them, written ``a#b``.
+
+    As in MCNP, multiplying comes before adding and subtracting. Join a
+    reaction expression and a :class:`~montepy.Material` with ``&`` to make a
+    :class:`~montepy.MultiplierSet`.
+
+    .. versionadded:: 1.6.0b2
+    """
+
+    @property
+    def node(self) -> syntax_node.ListNode:
+        """The syntax node for this reaction expression.
+
+        .. versionadded:: 1.6.0b2
+        """
+        self._ensure_has_node()
+        return self._node
+
+    @abstractmethod
+    def _ensure_has_node(self):
+        pass
+
+    def __mul__(self, other) -> ReactionExpression:
+        return ReactionOperation(self, ReactionOperator.MULTIPLY, _coerce(other))
+
+    def __add__(self, other) -> ReactionExpression:
+        return ReactionOperation(self, ReactionOperator.ADD, _coerce(other))
+
+    def __sub__(self, other) -> ReactionExpression:
+        return ReactionOperation(self, ReactionOperator.SUBTRACT, _coerce(other))
+
+    def __rmul__(self, other) -> ReactionExpression:
+        # Not a plain alias to __mul__: that would put ``self`` on the left,
+        # reversing the operand order implied by e.g. ``16 * Reaction(103)``.
+        return ReactionOperation(_coerce(other), ReactionOperator.MULTIPLY, self)
+
+    def __radd__(self, other) -> ReactionExpression:
+        return ReactionOperation(_coerce(other), ReactionOperator.ADD, self)
+
+    def __rsub__(self, other) -> ReactionExpression:
+        return ReactionOperation(_coerce(other), ReactionOperator.SUBTRACT, self)
+
+    @args_checked
+    def __and__(self, material: montepy.Material) -> MultiplierSet:
+        """``reaction_expr & material`` -> a one-term :class:`MultiplierSet`.
+
+        Both a single reaction and a combination support it:
+        ``Reaction.CAPTURE & mat1`` and
+        ``(Reaction.CAPTURE - Reaction.INELASTIC_SCATTER) & mat1`` both work,
+        building a single-reaction :class:`MultiplierSet` with
+        ``constant=1.0``. The order doesn't matter: ``mat1 & Reaction.CAPTURE``
+        is the same. Scale it with ``*`` afterwards (see
+        ``MultiplierSet.__rmul__``) or drop it straight into a
+        :class:`~montepy.data_inputs.tally_multiplier.MultiplierBin`'s
+        ``terms`` list.
+
+        The set is linked to ``material``, so it follows a renumbering.
+
+        Parameters
+        ----------
+        material : Material
+            The material whose cross sections are used.
+
+        Raises
+        ------
+        TypeError
+            If ``material`` isn't a :class:`~montepy.Material`, such as a
+            material number.
+        """
+        return MultiplierSet(1.0, material, [self])
+
+    @args_checked
+    def __rand__(self, material: montepy.Material) -> MultiplierSet:
+        """``material & reaction_expr``: the same as ``reaction_expr & material``."""
+        return MultiplierSet(1.0, material, [self])
+
+
+class ReactionOperation(ReactionExpression):
+    """Two reaction expressions joined by an operator.
+
+    You'll normally get one from an operator, such as
+    ``Reaction.N_2N + Reaction.CAPTURE``, rather than making one directly.
 
     Modeled on :class:`montepy.surfaces.half_space.HalfSpace`
     (``left``/``operator``/``right``, ``&``/``|``/``~`` there → ``*``/``+``/``-``
@@ -125,6 +214,15 @@ class ReactionExpression:
     reaction list.
 
     .. versionadded:: 1.6.0b2
+
+    Parameters
+    ----------
+    left : ReactionExpression
+        The left side.
+    operator : ReactionOperator
+        The operator joining the two sides.
+    right : ReactionExpression
+        The right side.
 
     Warns
     -----
@@ -159,13 +257,13 @@ class ReactionExpression:
         def product(factors):
             ret = factors[0]
             for factor in factors[1:]:
-                ret = ReactionExpression(ret, ReactionOperator.MULTIPLY, factor)
+                ret = ReactionOperation(ret, ReactionOperator.MULTIPLY, factor)
             return ret
 
         root = product(terms[0][1])
         for negative, factors in terms[1:]:
             op = ReactionOperator.SUBTRACT if negative else ReactionOperator.ADD
-            root = ReactionExpression(root, op, product(factors))
+            root = ReactionOperation(root, op, product(factors))
         self._left = root._left
         self._operator = root._operator
         self._right = root._right
@@ -176,15 +274,6 @@ class ReactionExpression:
                 ReactionExpansionWarning,
                 stacklevel=3,
             )
-
-    @property
-    def node(self) -> syntax_node.ListNode:
-        """The syntax node for this reaction expression.
-
-        .. versionadded:: 1.6.0b2
-        """
-        self._ensure_has_node()
-        return self._node
 
     def _ensure_has_node(self):
         if self._node is not None:
@@ -214,62 +303,8 @@ class ReactionExpression:
         """The right side of this expression."""
         pass
 
-    def __mul__(self, other) -> ReactionExpression:
-        return ReactionExpression(self, ReactionOperator.MULTIPLY, _coerce(other))
-
-    def __add__(self, other) -> ReactionExpression:
-        return ReactionExpression(self, ReactionOperator.ADD, _coerce(other))
-
-    def __sub__(self, other) -> ReactionExpression:
-        return ReactionExpression(self, ReactionOperator.SUBTRACT, _coerce(other))
-
-    def __rmul__(self, other) -> ReactionExpression:
-        # Not a plain alias to __mul__: that would put ``self`` on the left,
-        # reversing the operand order implied by e.g. ``16 * Reaction(103)``.
-        return ReactionExpression(_coerce(other), ReactionOperator.MULTIPLY, self)
-
-    def __radd__(self, other) -> ReactionExpression:
-        return ReactionExpression(_coerce(other), ReactionOperator.ADD, self)
-
-    def __rsub__(self, other) -> ReactionExpression:
-        return ReactionExpression(_coerce(other), ReactionOperator.SUBTRACT, self)
-
-    @args_checked
-    def __and__(self, material: montepy.Material) -> MultiplierSet:
-        """``reaction_expr & material`` -> a one-term :class:`MultiplierSet`.
-
-        Defined here so both leaves and composite trees support it via
-        inheritance: ``Reaction.CAPTURE & mat1`` and
-        ``(Reaction.CAPTURE - Reaction.INELASTIC_SCATTER) & mat1`` both work,
-        building a single-reaction :class:`MultiplierSet` with
-        ``constant=1.0``. The order doesn't matter: ``mat1 & Reaction.CAPTURE``
-        is the same. Scale it with ``*`` afterwards (see
-        ``MultiplierSet.__rmul__``) or drop it straight into a
-        :class:`~montepy.data_inputs.tally_multiplier.MultiplierBin`'s
-        ``terms`` list.
-
-        The set is linked to ``material``, so it follows a renumbering.
-
-        Parameters
-        ----------
-        material : Material
-            The material whose cross sections are used.
-
-        Raises
-        ------
-        TypeError
-            If ``material`` isn't a :class:`~montepy.Material`, such as a
-            material number.
-        """
-        return MultiplierSet(1.0, material, [self])
-
-    @args_checked
-    def __rand__(self, material: montepy.Material) -> MultiplierSet:
-        """``material & reaction_expr``: the same as ``reaction_expr & material``."""
-        return MultiplierSet(1.0, material, [self])
-
     def __eq__(self, other):
-        if not isinstance(other, ReactionExpression):
+        if not isinstance(other, ReactionOperation):
             return NotImplemented
         return (
             self._left == other._left
@@ -281,9 +316,7 @@ class ReactionExpression:
         return _format_expression(self._left, self._operator, self._right)
 
     def __repr__(self):
-        return (
-            f"ReactionExpression({self._left!r}, {self._operator!s}, {self._right!r})"
-        )
+        return f"ReactionOperation({self._left!r}, {self._operator!s}, {self._right!r})"
 
 
 class Reaction(ReactionExpression):
@@ -362,14 +395,7 @@ class Reaction(ReactionExpression):
     """
 
     def __init__(self, number: int):
-        # A leaf: doesn't call ReactionExpression.__init__, like UnitHalfSpace,
-        # which holds its own state, not a composite node pointing at itself.
-        # The operators are inherited unchanged; only __eq__, __str__, and
-        # __repr__ are overridden.
         self._number = number
-        self._left = None
-        self._operator = None
-        self._right = None
         self._node = None
 
     @property

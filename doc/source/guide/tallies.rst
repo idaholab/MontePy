@@ -567,7 +567,7 @@ reaction, and any attenuator) for every column of the tally's output.
 .. doctest::
 
    >>> tally.scores
-   [MultiplierScore(1.0, 2, ReactionExpression(Reaction(103), ReactionOperator.ADD, Reaction(107)), None, None)]
+   [MultiplierScore(1.0, 2, ReactionOperation(Reaction(103), ReactionOperator.ADD, Reaction(107)), None, None)]
 
 Building Reaction Expressions
 ------------------------------

@@ -15,6 +15,7 @@ from montepy.data_inputs.tally_multiplier import (
     Reaction,
     SpecialReaction,
     ReactionExpression,
+    ReactionOperation,
     SpecialMultiplierSet,
     TallyMultiplier,
 )
@@ -267,7 +268,7 @@ class TestReactionExpansion:
 
     def test_direct_construction_expands(self):
         with pytest.warns(montepy.exceptions.ReactionExpansionWarning):
-            expr = ReactionExpression(
+            expr = ReactionOperation(
                 self.R16, ReactionOperator.MULTIPLY, self.R103 + self.R104
             )
         assert expr == self.R16 * self.R103 + self.R16 * self.R104
@@ -343,6 +344,21 @@ class TestOperatorOverloading:
         assert expr.left == Reaction.TOTAL - Reaction.CAPTURE
         assert expr.right == Reaction.INELASTIC_SCATTER
         assert expr.operator == ReactionOperator.SUBTRACT
+
+    def test_reaction_is_a_leaf(self):
+        leaf = Reaction.CAPTURE
+        assert isinstance(leaf, ReactionExpression)
+        assert not hasattr(leaf, "left")
+        assert not hasattr(leaf, "operator")
+        assert not hasattr(leaf, "right")
+        combined = Reaction.N_2N + Reaction.CAPTURE
+        assert type(combined) is ReactionOperation
+        assert isinstance(combined, ReactionExpression)
+        assert leaf != combined and combined != leaf
+
+    def test_reaction_expression_is_abstract(self):
+        with pytest.raises(TypeError):
+            ReactionExpression()
 
     def test_special_reactions_are_separate(self):
         assert not hasattr(Reaction, "INELASTIC_SCATTER_L01")
@@ -845,7 +861,7 @@ class TestReprAndEquality:
         assert expr != "not an expression"
         assert (
             repr(expr)
-            == "ReactionExpression(Reaction(16), ReactionOperator.MULTIPLY, Reaction(103))"
+            == "ReactionOperation(Reaction(16), ReactionOperator.MULTIPLY, Reaction(103))"
         )
 
     def test_reaction_number_and_eq_wrong_type_and_repr(self):

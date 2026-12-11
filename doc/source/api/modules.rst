@@ -256,6 +256,7 @@ Tally Multipliers
    montepy.TallyMultiplier
    montepy.Reaction
    montepy.data_inputs.tally_multiplier.ReactionExpression
+   montepy.data_inputs.tally_multiplier.ReactionOperation
    montepy.data_inputs.tally_multiplier_type.ReactionOperator
    montepy.MultiplierSet
    montepy.SpecialMultiplierSet
