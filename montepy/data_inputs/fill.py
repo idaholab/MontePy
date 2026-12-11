@@ -632,7 +632,7 @@ class Fill(CellModifierInput):
 
         Parameters
         ----------
-        axis : int
+        axis : ty.Integral
             the number of the axis to iterate over
 
         Returns
@@ -646,7 +646,7 @@ class Fill(CellModifierInput):
 
         Parameters
         ----------
-        axis : int
+        axis : ty.Integral
             the axis to probe into.
 
         Returns

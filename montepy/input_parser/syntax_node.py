@@ -663,7 +663,7 @@ class PaddingNode(SyntaxNodeBase):
 
         Parameters
         ----------
-        i : int
+        i : ty.Integral
             the index of the element to check.
 
         Returns
@@ -2374,7 +2374,7 @@ class ShortcutNode(ListNode):
 
         Parameters
         ----------
-        value : float
+        value : ty.Real
             the expanded value.
 
         Returns
@@ -2434,7 +2434,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
         last_edge_shortcut : bool
             Whether the previous node in the list was part of a
@@ -2491,7 +2491,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
 
         Returns
@@ -2525,7 +2525,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
         last_edge_shortcut : bool
             Whether or the previous node in the list was part of a
@@ -2593,7 +2593,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode, ShortcutNode
             the previous node to test.
-        start : float
+        start : ty.Real
             the starting value for this node (specifically for
             interpolation)
 

@@ -264,9 +264,9 @@ class Numbered_MCNP_Object(MCNP_Object):
 
         Parameters
         ----------
-        starting_number : int
+        starting_number : ty.PositiveInt
             The starting number to request for a new object number.
-        step : int
+        step : ty.PositiveInt
             the step size to use to find a new valid number.
 
         Returns

@@ -389,12 +389,12 @@ class Reaction(ReactionExpression):
 
     Parameters
     ----------
-    number : int
+    number : ty.Integral
         The ENDF reaction type (MT) number, which identifies the section of a
         material's data for one reaction.
     """
 
-    def __init__(self, number: int):
+    def __init__(self, number: ty.Integral):
         self._number = number
         self._node = None
 
@@ -2776,9 +2776,9 @@ class AttenuatorLayer:
 
     Parameters
     ----------
-    material : int
+    material : ty.Integral
         Material number identified on an ``Mm`` card.
-    areal_density : float
+    areal_density : ty.Real
         Density times thickness of the attenuating layer. Always stored
         positive (like :attr:`montepy.Material.is_atom_fraction`'s
         convention) — the atom-vs-mass distinction is carried separately in
@@ -2921,12 +2921,12 @@ class MultiplierSet:
 
     Parameters
     ----------
-    constant : float
+    constant : ty.Real
         The scalar constant ``c``. If negative (type-4 tallies only), MCNP
         replaces ``|c|`` with ``|c|`` times the tallying cell's atom density.
-    material : int, optional
-        Material number from an ``Mm`` card. ``None``/``0`` means "the
-        material of the current cell."
+    material : ty.Integral | montepy.Material, optional
+        The material, or its number from an ``Mm`` card. ``None``/``0``
+        means "the material of the current cell."
     reactions : list[montepy.data_inputs.tally_multiplier.ReactionExpression]
         One entry per output bin this set creates (MCNP creates one bin per
         reaction list, per FM spec footnote 4).
@@ -3059,7 +3059,7 @@ class SpecialMultiplierSet:
 
     Parameters
     ----------
-    constant : float
+    constant : ty.Real
         The scalar constant ``c``.
     kind : SpecialMultiplier
         Which special multiplier option (``k``) this is.

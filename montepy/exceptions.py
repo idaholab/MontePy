@@ -131,12 +131,12 @@ class BrokenObjectLinkError(MalformedInputError):
         ----------
         parent_type : str
             Name of the parent object linking (e.g., Cell)
-        parent_number : int
+        parent_number : ty.NonNegativeInt
             the number of the parent object
         child_type : str
             Name of the type of object missing in the link (e.g.,
             surface)
-        child_number : int
+        child_number : ty.NonNegativeInt
             the number for the missing object
         """
         super().__init__(

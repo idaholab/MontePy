@@ -628,7 +628,7 @@ class MCNP_Problem:
 
         Parameters
         ----------
-        tolerance : float
+        tolerance : ty.PositiveReal
             The amount of relative error to consider two surfaces
             identical
         """

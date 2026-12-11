@@ -530,7 +530,7 @@ class ForbiddenDataInput(DataInputAbstract):
 
         Parameters
         ----------
-        mcnp_version : tuple[int]
+        mcnp_version : ty.VersionType
             The tuple for the MCNP version that must be exported to.
 
         Returns

@@ -392,7 +392,7 @@ class Importance(CellModifierInput):
 
         Parameters
         ----------
-        importance : float
+        importance : ty.NonNegativeReal
             the importance to set all particles to.
 
         Returns

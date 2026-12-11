@@ -105,7 +105,7 @@ class Cell(Numbered_MCNP_Object):
     ----------
     input : Input | str
         The Input syntax object this will wrap and parse.
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -827,7 +827,7 @@ class Cell(Numbered_MCNP_Object):
 
         Parameters
         ----------
-        deleting_dict : dict[int, tuple[Surface, Surface]]
+        deleting_dict : dict[ty.PositiveInt, tuple[Surface, Surface]]
             a dict of the surfaces to delete, mapping the old surface to
             the new surface to replace it. The keys are the number of
             the old surface. The values are a tuple of the old surface,
@@ -1033,9 +1033,9 @@ class Cell(Numbered_MCNP_Object):
         clone_region : bool
             Whether to clone the underlying objects (Surfaces, Cells) of
             this cell's region.
-        starting_number : int
+        starting_number : ty.PositiveInt
             The starting number to request for a new cell number.
-        step : int
+        step : ty.PositiveInt
             the step size to use to find a new valid number.
 
         Returns

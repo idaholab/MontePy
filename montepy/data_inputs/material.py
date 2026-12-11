@@ -299,7 +299,7 @@ class Material(Numbered_MCNP_Object, data_input.DataInputAbstract):
     ----------
     input : Input | str
         The Input syntax object this will wrap and parse.
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -663,7 +663,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
         Parameters
         ----------
-        nuclide_frac_pair : tuple[Nuclide, float]
+        nuclide_frac_pair : tuple[Nuclide, ty.NonNegativeReal]
             a tuple of the nuclide and the fraction to add.
         """
         self._elements.add(nuclide_frac_pair[0].element)
@@ -729,10 +729,10 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
         Parameters
         ----------
-        nuclide : Nuclide, str, int
+        nuclide : Nuclide, str, ty.PositiveInt
             The nuclide to add, which can be a string Identifier, or
             ZAID.
-        fraction : float
+        fraction : ty.NonNegativeReal
             the fraction of this component being added.
         """
         nuclide = self._promote_nuclide(nuclide, True)
@@ -790,7 +790,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         ----------
         *nuclides : NuclideLike
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.PositiveReal
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -855,7 +855,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         ----------
         *nuclides : NuclideLike
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.PositiveReal
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -1225,11 +1225,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             The name to pass to Nuclide to search by a specific Nuclide.
             If an element name is passed this will only match elemental
             nuclides.
-        element : Element, str, int, slice
+        element : Element, str, ty.Integral, slice
             the element to filter by, slices must be slices of integers.
             This will match all nuclides that are based on this element.
             e.g., "U" will match U-235 and U-238.
-        A : int, slice
+        A : ty.PositiveInt, slice
             the filter for the nuclide A number.
         meta_state : int, slice
             the metastable isomer filter.
@@ -1328,11 +1328,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             The name to pass to Nuclide to search by a specific Nuclide.
             If an element name is passed this will only match elemental
             nuclides.
-        element : Element, str, int, slice
+        element : Element, str, ty.PositiveInt, slice
             the element to filter by, slices must be slices of integers.
             This will match all nuclides that are based on this element.
             e.g., "U" will match U-235 and U-238.
-        A : int, slice
+        A : ty.PositiveInt, slice
             the filter for the nuclide A number.
         meta_state : int, slice
             the metastable isomer filter.

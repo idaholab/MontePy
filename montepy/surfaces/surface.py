@@ -679,7 +679,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         ----------
         surfaces : list
             a list of the surfaces to compare against this one.
-        tolerance : float
+        tolerance : ty.PositiveReal
             the amount of relative error to allow
 
         Returns

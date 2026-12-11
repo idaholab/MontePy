@@ -38,7 +38,7 @@ class Universe(Numbered_MCNP_Object):
 
     Parameters
     ----------
-    number : int
+    number : ty.NonNegativeInt
         The number for the universe, must be ≥ 0
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.

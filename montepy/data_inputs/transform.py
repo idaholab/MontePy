@@ -39,7 +39,7 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
     ----------
     input : Input | str
         The Input object representing the input
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -280,7 +280,7 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
         ----------
         other : Transform
             The transform to compare self again.
-        tolerance : float
+        tolerance : ty.PositiveReal
             the allowable difference in any attribute to still be
             considered equivalent.
 

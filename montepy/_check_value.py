@@ -521,9 +521,9 @@ def check_length(func_name, name, value, length_min, length_max=None):
         Description of value being checked
     value : collections.abc.Sized
         Object to check length of
-    length_min : int
+    length_min : ty.NonNegativeInt
         Minimum length of object
-    length_max : int or None, optional
+    length_max : ty.NonNegativeInt | None, optional
         Maximum length of object. If None, it is assumed object must be of
         length length_min.
 
@@ -728,7 +728,7 @@ class CheckedList(list):
 
         Parameters
         ----------
-        index : int
+        index : ty.Integral
             Index in list
         item : object
             Item to insert

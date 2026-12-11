@@ -75,7 +75,7 @@ class SLY_Supressor:
             The message to display.
         token : sly.lex.Token
             the token that caused the error if any.
-        lineno : int
+        lineno : ty.PositiveInt
             the current lineno of the error (from SLY not the file), if
             any.
         """
