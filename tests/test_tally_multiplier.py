@@ -1,5 +1,6 @@
 # Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 import io
+import pickle
 import warnings
 
 import pytest
@@ -468,6 +469,9 @@ class TestCompanionCardLinking:
     def test_appended_fm_survives_full_problem_export(self):
         problem = montepy.MCNP_Problem(None)
         problem.title = "test problem"
+        iron = montepy.Material(number=26)
+        iron.add_nuclide("Fe-56.80c", 1.0)
+        problem.materials.append(iron)
         tally = parse_data(Input(["f4:n 1 2 3"], BlockType.DATA))
         problem.tallies.append(tally)
         fm = TallyMultiplier(
@@ -480,7 +484,7 @@ class TestCompanionCardLinking:
             new_problem = montepy.read_input(fh)
         new_fm = new_problem.tallies[4].multiplier
         assert new_fm is not None
-        assert new_fm.bins[0].terms[0].material == 26
+        assert new_fm.bins[0].terms[0].material is new_problem.materials[26]
 
 
 class TestScoresIntegration:
@@ -766,6 +770,9 @@ class TestDuplicateFmCards:
     ):
         problem = problem_with_cells
         problem.title = "test problem"
+        iron = montepy.Material(number=26)
+        iron.add_nuclide("Fe-56.80c", 1.0)
+        problem.materials.append(iron)
         tally = parse_data(Input(["f4:n 1 2 3"], BlockType.DATA))
         problem.tallies.append(tally)
         fm = TallyMultiplier(
@@ -814,7 +821,8 @@ class TestClone:
         clone = fm.clone()
         assert clone is not fm
         assert clone.parent_tally is None
-        assert clone.bins[0].terms[0].material == 26
+        assert clone.bins[0].terms[0].material is None
+        assert clone.bins[0].terms[0].old_mat_number == 26
 
     def test_clone_to_tally_with_existing_multiplier_warns(self, problem_with_cells):
         problem = problem_with_cells
@@ -872,7 +880,8 @@ class TestReprAndEquality:
 
     def test_attenuator_layer_material_and_eq_wrong_type_and_repr(self):
         layer = AttenuatorLayer(26, 0.5)
-        assert layer.material == 26
+        assert layer.material is None
+        assert layer.old_mat_number == 26
         assert layer.is_atom_density is True
         assert layer != "not a layer"
         assert repr(layer) == "AttenuatorLayer(26, 0.5, is_atom_density=True)"
@@ -1015,7 +1024,8 @@ class TestMultiplierSetMcnpStr:
         "ms, expected",
         [
             (MultiplierSet(1.0, 5, [Reaction(16)]), "1.0 5 16"),
-            (MultiplierSet(1.0, None, [Reaction(16) * Reaction(102)]), "1.0 16 102"),
+            # Without the 0, MCNP would read 16 as the material.
+            (MultiplierSet(1.0, None, [Reaction(16) * Reaction(102)]), "1.0 0 16 102"),
             (
                 MultiplierSet(1.0, 5, [Reaction(16) + Reaction(102)]),
                 "1.0 5 16 : 102",
@@ -1175,7 +1185,7 @@ class TestBinRoundTrip:
         text = fm.mcnp_str()
         assert "99" in text
         assert "26" not in text
-        assert built.material == 99
+        assert built.material is mat
 
 
 @pytest.mark.parametrize("number", [4, 104, 12344])
@@ -1184,3 +1194,111 @@ def test_from_scratch_number_formatting(number):
         warnings.simplefilter("error")
         fm = TallyMultiplier(number=number)
         assert fm.format_for_mcnp_input((6, 3, 0))[0].startswith(f"FM{number}")
+
+
+class TestMaterialLinking:
+    """FM sets look their materials up from the problem, like Cell.material."""
+
+    @pytest.mark.parametrize("jit_parse", [True, False])
+    def test_parsed_set_links_material(self, jit_parse):
+        problem = montepy.read_input(
+            "tests/inputs/test_tally.imcnp", jit_parse=jit_parse
+        )
+        bin_set = problem.tallies[134].multiplier.bins[0]
+        term = bin_set.terms[0]
+        assert term.old_mat_number == 26
+        assert term.material is problem.materials[26]
+        layer = bin_set.attenuator.layers[0]
+        assert layer.old_mat_number == 28
+        assert layer.material is problem.materials[28]
+
+    def test_unlinked_set_has_only_old_number(self):
+        fm = TallyMultiplier("fm4 (1.0 26 16)")
+        term = fm.bins[0].terms[0]
+        assert term.old_mat_number == 26
+        assert term.material is None
+        assert fm.bins[0].scores[0].material == 26
+
+    @pytest.mark.parametrize("jit_parse", [True, False])
+    @pytest.mark.parametrize("touch", [True, False])
+    def test_follows_material_renumber(self, jit_parse, touch):
+        # Regression test: the FM card kept the old material numbers.
+        problem = montepy.read_input(
+            "tests/inputs/test_tally.imcnp", jit_parse=jit_parse
+        )
+        fm = problem.tallies[134].multiplier
+        if touch:
+            fm.bins
+        problem.materials[26].number = 260
+        problem.materials[28].number = 280
+        text = fm.mcnp_str().splitlines()[-1]
+        assert text == "fm134:n ((1.0 260 16) (2.0 27 102) (3.0 -1 280 0.1))"
+        new_fm = TallyMultiplier(text)
+        assert new_fm.bins[0].terms[0].old_mat_number == 260
+        assert new_fm.bins[0].attenuator.layers[0].old_mat_number == 280
+
+    def test_missing_material_raises(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        fm = problem.tallies[54].multiplier
+        del problem.materials[26]
+        with pytest.raises(montepy.exceptions.BrokenObjectLinkError):
+            fm.bins[0].terms[0].material
+
+    def test_set_material(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        fm = problem.tallies[54].multiplier
+        term = fm.bins[0].terms[0]
+        term.material = problem.materials[27]
+        assert term.old_mat_number == 27
+        assert fm.mcnp_str().splitlines()[-1] == "fm54:n (1.0 27 (16) (103))"
+        with pytest.raises(TypeError):
+            term.material = 27
+
+    def test_set_material_none_writes_zero(self):
+        # Without the 0, MCNP would read the first reaction as the material.
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        fm = problem.tallies[54].multiplier
+        term = fm.bins[0].terms[0]
+        term.material = None
+        assert term.material is None
+        new_fm = TallyMultiplier(fm.mcnp_str().splitlines()[-1])
+        new_term = new_fm.bins[0].terms[0]
+        assert new_term.old_mat_number == 0
+        assert new_term.reactions == [Reaction(16), Reaction(103)]
+
+    def test_problem_clone_links_own_materials(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        problem.tallies[134].multiplier.bins
+        clone = problem.clone()
+        term = clone.tallies[134].multiplier.bins[0].terms[0]
+        assert term.material is clone.materials[26]
+        clone.materials[26].number = 2600
+        assert "2600" in clone.tallies[134].multiplier.mcnp_str()
+        assert "2600" not in problem.tallies[134].multiplier.mcnp_str()
+
+    def test_fm_clone_links_problem_materials(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        fm = problem.tallies[54].multiplier
+        clone = fm.clone()
+        assert clone.bins[0].terms[0].material is problem.materials[26]
+
+    def test_pickle_relinks(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        problem.tallies[134].multiplier.bins
+        new = pickle.loads(pickle.dumps(problem))
+        term = new.tallies[134].multiplier.bins[0].terms[0]
+        assert term.material is new.materials[26]
+
+    def test_parsed_equals_built(self):
+        problem = montepy.read_input("tests/inputs/test_tally.imcnp")
+        term = problem.tallies[54].multiplier.bins[0].terms[0]
+        built = problem.materials[26] & Reaction(16)
+        assert MultiplierSet(1.0, 26, [Reaction(16), Reaction(103)]) == term
+        assert built == MultiplierSet(1.0, 26, [Reaction(16)])
+
+    def test_appended_fm_links_material(self):
+        # Regression test: an FM card appended to problem.tallies wasn't linked.
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        fm = TallyMultiplier("fm4 (1.0 2 103:107)")
+        problem.tallies.append(fm)
+        assert fm.bins[0].terms[0].material is problem.materials[2]

@@ -2,11 +2,13 @@
 from __future__ import annotations
 import copy
 import warnings
+import weakref
 from abc import ABC, abstractmethod
 from typing import Union
 
 import montepy
 from montepy.data_inputs.data_input import DataInputAbstract
+from montepy.data_inputs.material import Material
 from montepy.data_inputs.tally_multiplier_type import (
     ReactionOperator,
     SpecialMultiplier,
@@ -2769,15 +2771,106 @@ class SpecialReaction(Reaction):
     """
 
 
-class AttenuatorLayer:
+class _MaterialPointer:
+    """The material link shared by the FM sets that name a material.
+
+    Like :attr:`montepy.Cell.material`, the material number read from the
+    input is kept as :attr:`old_mat_number`, and :attr:`material` looks up
+    the :class:`~montepy.Material` from the problem the first time it's
+    needed. The MCNP text is written with the material's current number, so
+    it follows a renumbering.
+
+    The problem is set by the :class:`TallyMultiplier` that holds the set.
+    """
+
+    __slots__ = ("_material", "_old_mat_number", "_material_node", "_problem_ref")
+
+    def _init_material(self, material: ty.Integral | Material | None):
+        if isinstance(material, Material):
+            self._material = material
+            self._old_mat_number = material.number
+        else:
+            self._material = None
+            self._old_mat_number = None if material is None else int(material)
+        self._material_node = None
+        self._problem_ref = None
+
+    @property
+    def old_mat_number(self) -> int | None:
+        """The material number read from the input.
+
+        .. versionadded:: 1.6.0b2
+        """
+        return self._old_mat_number
+
+    @property
+    def _problem(self) -> montepy.MCNP_Problem | None:
+        if self._problem_ref is not None:
+            return self._problem_ref()
+        return None
+
+    def _link_to_problem(self, problem: montepy.MCNP_Problem | None):
+        self._problem_ref = None if problem is None else weakref.ref(problem)
+
+    def _set_material(self, material):
+        """Validator for the ``material`` setter: keep the number in step."""
+        self._old_mat_number = None if material is None else material.number
+
+    def _material_number(self) -> int | None:
+        """The material's current number, or the one read if it isn't linked.
+
+        This doesn't look the material up, so it can't raise; for ``str``,
+        ``repr``, and ``==``.
+        """
+        if self._material is not None:
+            return self._material.number
+        # m = 0 (FMESH tallies only) means no material, the same as None.
+        return self._old_mat_number or None
+
+    def _material_number_for_output(self) -> int | None:
+        """The number to write: from the linked material, looking it up if needed.
+
+        Raises
+        ------
+        BrokenObjectLinkError
+            If the problem has no material with this number.
+        """
+        if self._problem is not None and self._old_mat_number:
+            material = self.material
+            if material is not None:
+                return material.number
+        return self._material_number()
+
+    def __getstate__(self):
+        # A weakref can't be pickled; the TallyMultiplier links it again.
+        state = {}
+        for cls in type(self).__mro__:
+            for name in getattr(cls, "__slots__", ()):
+                if name != "_problem_ref" and hasattr(self, name):
+                    state[name] = getattr(self, name)
+        return state
+
+    def __setstate__(self, state):
+        self._problem_ref = None
+        for name, value in state.items():
+            setattr(self, name, value)
+
+    def _update_material_node(self):
+        if self._material_node is not None:
+            number = self._material_number_for_output()
+            if self._material_node.value != number:
+                self._material_node.value = number
+
+
+class AttenuatorLayer(_MaterialPointer):
     """One layer of an FM attenuator set: ``m px``.
 
     .. versionadded:: 1.6.0b2
 
     Parameters
     ----------
-    material : ty.Integral
-        Material number identified on an ``Mm`` card.
+    material : ty.Integral | montepy.Material
+        The material, or its number from an ``Mm`` card.
     areal_density : ty.Real
         Density times thickness of the attenuating layer. Always stored
         positive (like :attr:`montepy.Material.is_atom_fraction`'s
@@ -2789,23 +2882,37 @@ class AttenuatorLayer:
         of the raw MCNP ``px`` value (positive = atom, negative = mass).
     """
 
-    __slots__ = ("_material", "_areal_density", "_is_atom_density")
+    __slots__ = ("_areal_density", "_is_atom_density")
 
     @args_checked
     def __init__(
         self,
-        material: ty.Integral,
+        material: ty.Integral | Material,
         areal_density: ty.Real,
         is_atom_density: bool = True,
     ):
-        self._material = material
+        self._init_material(material)
         self._areal_density = abs(areal_density)
         self._is_atom_density = is_atom_density
 
-    @property
-    def material(self) -> int:
-        """The material number for this layer, from an ``Mm`` card."""
-        return self._material
+    @prop_pointer_from_problem(
+        "_material",
+        "old_mat_number",
+        "materials",
+        Material,
+        validator=_MaterialPointer._set_material,
+    )
+    def material(self) -> Material:
+        """The material of this layer.
+
+        This is ``None`` if the layer was read from an input and isn't in a
+        problem yet; see :attr:`old_mat_number`.
+
+        Returns
+        -------
+        Material
+        """
+        pass
 
     @property
     def areal_density(self) -> float:
@@ -2821,17 +2928,17 @@ class AttenuatorLayer:
         if not isinstance(other, AttenuatorLayer):
             return NotImplemented
         return (
-            self._material == other._material
+            self._material_number() == other._material_number()
             and self._areal_density == other._areal_density
             and self._is_atom_density == other._is_atom_density
         )
 
     def __str__(self):
         kind = "atom" if self._is_atom_density else "mass"
-        return f"σ(m{self._material}) × {self._areal_density} ({kind})"
+        return f"σ(m{self._material_number()}) × {self._areal_density} ({kind})"
 
     def __repr__(self):
-        return f"AttenuatorLayer({self._material}, {self._areal_density}, is_atom_density={self._is_atom_density})"
+        return f"AttenuatorLayer({self._material_number()}, {self._areal_density}, is_atom_density={self._is_atom_density})"
 
 
 class AttenuatorSet:
@@ -2876,7 +2983,16 @@ class AttenuatorSet:
         .. versionadded:: 1.6.0b2
         """
         self._ensure_has_node()
+        self._update_material_nodes()
         return self._node
+
+    def _update_material_nodes(self):
+        for layer in self._layers:
+            layer._update_material_node()
+
+    def _link_to_problem(self, problem):
+        for layer in self._layers:
+            layer._link_to_problem(problem)
 
     def _ensure_has_node(self):
         if self._node is not None:
@@ -2885,7 +3001,10 @@ class AttenuatorSet:
         node.append(_make_value_node(float, self._constant))
         node.append(_make_value_node(int, -1))
         for layer in self._layers:
-            node.append(_make_value_node(int, layer.material))
+            layer._material_node = _make_value_node(
+                int, layer._material_number_for_output()
+            )
+            node.append(layer._material_node)
             density = (
                 layer.areal_density if layer.is_atom_density else -layer.areal_density
             )
@@ -2914,7 +3033,7 @@ class AttenuatorSet:
         return f"AttenuatorSet({self._constant}, {self._layers!r})"
 
 
-class MultiplierSet:
+class MultiplierSet(_MaterialPointer):
     """An FM multiplier set: ``c m (reaction list 1) (reaction list 2) ...``.
 
     .. versionadded:: 1.6.0b2
@@ -2925,44 +3044,54 @@ class MultiplierSet:
         The scalar constant ``c``. If negative (type-4 tallies only), MCNP
         replaces ``|c|`` with ``|c|`` times the tallying cell's atom density.
     material : ty.Integral | montepy.Material, optional
-        The material, or its number from an ``Mm`` card. ``None``/``0``
-        means "the material of the current cell."
+        The material, or its number from an ``Mm`` card. ``None`` is
+        written as ``m = 0``, which MCNP only allows for FMESH tallies,
+        where it means the material the particle is in (see
+        :manual631:`5.9.7`).
     reactions : list[montepy.data_inputs.tally_multiplier.ReactionExpression]
         One entry per output bin this set creates (MCNP creates one bin per
         reaction list, per FM spec footnote 4).
     """
 
-    __slots__ = ("_constant", "_material", "_reactions", "_node", "_material_node")
+    __slots__ = ("_constant", "_reactions", "_node")
 
     @args_checked
     def __init__(
         self,
         constant: ty.Real,
-        material: Union[ty.Integral, "montepy.Material", None],
+        material: ty.Integral | Material | None,
         reactions: list[ReactionExpression],
     ):
+        self._init_material(material)
         self._constant = constant
-        self._material = material
         self._reactions = list(reactions)
         self._node = None
-        self._material_node = None
 
     @property
     def constant(self) -> float:
         """The scalar constant ``c`` for this multiplier set."""
         return self._constant
 
-    @property
-    def material(self) -> int | None:
-        """The material number, or ``None`` for "current cell's material".
+    @prop_pointer_from_problem(
+        "_material",
+        "old_mat_number",
+        "materials",
+        (Material, type(None)),
+        validator=_MaterialPointer._set_material,
+    )
+    def material(self) -> Material | None:
+        """The material whose cross sections are used.
 
-        Resolved live from the linked :class:`~montepy.Material` if this set
-        was built from one (e.g. ``mat & Reaction.CAPTURE``), so a later
-        renumber of that material is reflected here too.
+        ``None`` means ``m = 0``, which MCNP only allows for FMESH tallies,
+        where it means the material the particle is in. It is also ``None``
+        if the set was read from an input and isn't in a problem yet; see
+        :attr:`old_mat_number`.
+
+        Returns
+        -------
+        Material | None
         """
-        if isinstance(self._material, montepy.Material):
-            return self._material.number
-        return self._material
+        pass
 
     @property
     def reactions(self) -> list[ReactionExpression]:
@@ -2976,20 +3105,34 @@ class MultiplierSet:
         .. versionadded:: 1.6.0b2
         """
         self._ensure_has_node()
-        if (
-            self._material_node is not None
-            and self._material_node.value != self.material
-        ):
-            self._material_node.value = self.material
+        self._update_material_nodes()
         return self._node
+
+    def _update_material_nodes(self):
+        self._update_material_node()
+
+    def _material_number_for_output(self) -> int | None:
+        number = super()._material_number_for_output()
+        # With no material, the first reaction would be read as one.
+        if number is None and self._reactions:
+            return 0
+        return number
+
+    def _score_material(self) -> Material | int | None:
+        if self._problem is not None:
+            return self.material
+        if self._material is not None:
+            return self._material
+        return self._old_mat_number or None
 
     def _ensure_has_node(self):
         if self._node is not None:
             return
         node = syntax_node.ListNode("multiplier set")
         node.append(_make_value_node(float, self._constant))
-        if self.material is not None:
-            self._material_node = _make_value_node(int, self.material)
+        number = self._material_number_for_output()
+        if number is not None:
+            self._material_node = _make_value_node(int, number)
             node.append(self._material_node)
         if len(self._reactions) == 1:
             node.append(self._reactions[0].node)
@@ -3012,14 +3155,19 @@ class MultiplierSet:
         ``ReactionExpression.__rmul__``'s int-first convenience
         (``16 * Reaction(103)``).
         """
-        return MultiplierSet(constant, self._material, self._reactions)
+        material = self._material
+        if material is None:
+            material = self._old_mat_number
+        ret = MultiplierSet(constant, material, self._reactions)
+        ret._problem_ref = self._problem_ref
+        return ret
 
     def __eq__(self, other):
         if not isinstance(other, MultiplierSet):
             return NotImplemented
         return (
             self._constant == other._constant
-            and self.material == other.material
+            and self._material_number() == other._material_number()
             and self._reactions == other._reactions
         )
 
@@ -3040,8 +3188,9 @@ class MultiplierSet:
 
     def __str__(self):
         parts = [str(self._constant)]
-        if self.material is not None:
-            parts.append(f"m{self.material}")
+        number = self._material_number()
+        if number is not None:
+            parts.append(f"m{number}")
         if len(self._reactions) == 1:
             parts.append(str(self._reactions[0]))
         elif self._reactions:
@@ -3049,7 +3198,7 @@ class MultiplierSet:
         return " × ".join(parts)
 
     def __repr__(self):
-        return f"MultiplierSet({self._constant}, {self.material}, {self._reactions!r})"
+        return f"MultiplierSet({self._constant}, {self._material_number()}, {self._reactions!r})"
 
 
 class SpecialMultiplierSet:
@@ -3100,6 +3249,12 @@ class SpecialMultiplierSet:
         node.append(_make_value_node(int, _SPECIAL_KIND_MAP_INVERSE[self._kind]))
         self._node = node
 
+    def _update_material_nodes(self):
+        pass
+
+    def _link_to_problem(self, problem):
+        pass
+
     def __eq__(self, other):
         if not isinstance(other, SpecialMultiplierSet):
             return NotImplemented
@@ -3127,7 +3282,7 @@ class MultiplierScore:
     def __init__(
         self,
         constant: ty.Real,
-        material: ty.Integral | None,
+        material: Material | ty.Integral | None,
         reaction: ReactionExpression | None,
         kind: SpecialMultiplier | None,
         attenuator: AttenuatorSet | None,
@@ -3144,8 +3299,17 @@ class MultiplierScore:
         return self._constant
 
     @property
-    def material(self) -> int | None:
-        """The material number, or ``None``."""
+    def material(self) -> Material | int | None:
+        """The material, or ``None`` if there is none (``m = 0``).
+
+        Like :attr:`montepy.UnitHalfSpace.divider`, this is the material
+        number until the ``FM`` card is in a problem.
+        """
+        return self._material
+
+    def _material_number(self) -> int | None:
+        if isinstance(self._material, Material):
+            return self._material.number
         return self._material
 
     @property
@@ -3168,7 +3332,7 @@ class MultiplierScore:
             return NotImplemented
         return (
             self._constant == other._constant
-            and self._material == other._material
+            and self._material_number() == other._material_number()
             and self._reaction == other._reaction
             and self._kind == other._kind
             and self._attenuator == other._attenuator
@@ -3186,7 +3350,7 @@ class MultiplierScore:
             return str(self._attenuator)
         parts = [str(self._constant)]
         if self._material is not None:
-            parts.append(f"m{self._material}")
+            parts.append(f"m{self._material_number()}")
         if self._reaction is not None:
             parts.append(str(self._reaction))
         if self._kind is not None:
@@ -3197,7 +3361,7 @@ class MultiplierScore:
 
     def __repr__(self):
         return (
-            f"MultiplierScore({self._constant}, {self._material}, "
+            f"MultiplierScore({self._constant}, {self._material_number()}, "
             f"{self._reaction!r}, {self._kind!s}, {self._attenuator!r})"
         )
 
@@ -3251,9 +3415,14 @@ class MultiplierBin:
         if self._attenuator is not None:
             items.append(self._attenuator)
         for item in items:
-            if item._node is not None:
-                item.node
+            item._update_material_nodes()
         return self._node
+
+    def _link_to_problem(self, problem):
+        for term in self._terms:
+            term._link_to_problem(problem)
+        if self._attenuator is not None:
+            self._attenuator._link_to_problem(problem)
 
     def _own_item_count(self):
         return len(self._terms) + (1 if self._attenuator is not None else 0)
@@ -3292,17 +3461,18 @@ class MultiplierBin:
         result = []
         for term in self._terms:
             if isinstance(term, MultiplierSet):
+                material = term._score_material()
                 if not term.reactions:
                     result.append(
                         MultiplierScore(
-                            term.constant, term.material, None, None, self._attenuator
+                            term.constant, material, None, None, self._attenuator
                         )
                     )
                 for reaction in term.reactions:
                     result.append(
                         MultiplierScore(
                             term.constant,
-                            term.material,
+                            material,
                             reaction,
                             None,
                             self._attenuator,
@@ -3403,7 +3573,9 @@ def _parse_term(items: list) -> MultiplierSet | SpecialMultiplierSet | Attenuato
         for i in range(0, len(layer_tokens), 2):
             mat = int(_numeric_value(layer_tokens[i]))
             px = _numeric_value(layer_tokens[i + 1])
-            layers.append(AttenuatorLayer(mat, abs(px), px >= 0))
+            layer = AttenuatorLayer(mat, abs(px), px >= 0)
+            layer._material_node = layer_tokens[i]
+            layers.append(layer)
         return AttenuatorSet(constant, layers)
 
     # A multiplier set: material, then reaction list(s).
@@ -3416,7 +3588,9 @@ def _parse_term(items: list) -> MultiplierSet | SpecialMultiplierSet | Attenuato
         reactions = [_parse_reaction_expr(reaction_items)]
     else:
         reactions = []
-    return MultiplierSet(constant, material, reactions)
+    ret = MultiplierSet(constant, material, reactions)
+    ret._material_node = first
+    return ret
 
 
 def _parse_reaction_expr(items: list) -> ReactionExpression:
@@ -3599,6 +3773,8 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         self._parsed_flag = self._flag
         self._bins = _parse_multiplier_bins(tally_list["tally"])
         self._parsed_bins = list(self._bins)
+        for bin_set in self._bins:
+            bin_set._link_to_problem(self._problem)
 
     @make_prop_val_node("_old_number")
     def old_number(self):
@@ -3622,6 +3798,8 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @needs_full_cst
     def bins(self, bin_sets: ty.Iterable[MultiplierBin | MultiplierSet]):
         self._bins = [_as_bin_set(bin_set) for bin_set in bin_sets]
+        for bin_set in self._bins:
+            bin_set._link_to_problem(self._problem)
 
     @args_checked
     @needs_full_cst
@@ -3636,7 +3814,9 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         bin_set : MultiplierBin | MultiplierSet
             The bin set to add.
         """
-        self._bins.append(_as_bin_set(bin_set))
+        bin_set = _as_bin_set(bin_set)
+        bin_set._link_to_problem(self._problem)
+        self._bins.append(bin_set)
 
     @args_checked
     @needs_full_cst
@@ -3692,7 +3872,20 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         self._parent_tally = tally
 
     def link_to_problem(self, problem, *, deepcopy=False):
-        super().link_to_problem(problem)
+        """Links this ``FM`` card to the problem, so its materials can be looked up.
+
+        Parameters
+        ----------
+        problem : MCNP_Problem
+            The problem to link this input to.
+        deepcopy : bool
+            If this is occurring during a problem level deepcopy.
+        """
+        super().link_to_problem(problem, deepcopy=deepcopy)
+        if hasattr(self, "_not_parsed"):
+            return
+        for bin_set in self._bins:
+            bin_set._link_to_problem(problem)
 
     @args_checked
     @needs_full_cst
@@ -3721,11 +3914,33 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         """
         ret = copy.deepcopy(self)
         ret._parent_tally = None
+        # The copy has copies of the materials; look the originals up instead.
+        for set_ in ret._material_pointers():
+            set_._old_mat_number = set_._material_number()
+            set_._material = None
+        problem = tally._problem if tally is not None else self._problem
+        for bin_set in ret._bins:
+            bin_set._link_to_problem(problem)
         if tally is not None:
             ret.number = tally.number
             ret._old_number.value = tally.number
             tally.multiplier = ret
         return ret
+
+    def _link_material(self, material: Material):
+        """Look up ``material`` for the sets that name it, before it's renumbered."""
+        for pointer in self._material_pointers():
+            if pointer._material is None and pointer.old_mat_number == material.number:
+                pointer._material = material
+
+    def _material_pointers(self):
+        """Every multiplier set and attenuator layer, which name a material."""
+        for bin_set in self._bins:
+            for term in bin_set.terms:
+                if isinstance(term, MultiplierSet):
+                    yield term
+            if bin_set.attenuator is not None:
+                yield from bin_set.attenuator.layers
 
     def _update_values(self):
         if self._bins != self._parsed_bins:

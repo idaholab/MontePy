@@ -57,6 +57,10 @@ C water
 m3        1001.80c           2
            8016.80c           1
 MT3 lwtr.23t
+C materials used by the FM cards
+m26       26056.80c           1
+m27       27059.80c           1
+m28       28058.80c           1
 TR5 0.0 0.0 1.0
 C execution
 ksrc 0 0 0

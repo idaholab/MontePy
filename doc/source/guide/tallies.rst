@@ -546,6 +546,9 @@ Each bin holds one or more
 :class:`~montepy.SpecialMultiplierSet` terms, and
 optionally an :class:`~montepy.AttenuatorSet`.
 Our gas production multiplier has one bin with one term: the iron term.
+Like :attr:`montepy.Cell.material`, a term's ``material`` is the
+:class:`~montepy.Material` from the problem, so the multiplier follows it if it's
+renumbered; the number that was read is ``old_mat_number``.
 
 .. testcode::
 
@@ -555,7 +558,9 @@ Our gas production multiplier has one bin with one term: the iron term.
 
    >>> term.constant
    1.0
-   >>> term.material
+   >>> term.material is problem.materials[2]
+   True
+   >>> term.material.number
    2
 
 Once a tally has a multiplier, its :attr:`~montepy.Tally.scores`

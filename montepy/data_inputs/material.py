@@ -313,6 +313,14 @@ class Material(Numbered_MCNP_Object, data_input.DataInputAbstract):
     def _parent_collections():
         return (("cells", "material", False),)
 
+    def _find_impacted_parents(self):
+        super()._find_impacted_parents()
+        if not self._problem:
+            return
+        # FM cards aren't in a numbered collection, so they're done here.
+        for multiplier in self._possible_referrers(self._problem.tallies.multipliers):
+            multiplier._link_material(self)
+
     @args_checked
     def __init__(
         self,

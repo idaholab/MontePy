@@ -72,6 +72,8 @@ class Tallies(NumberedDataObjectCollection):
         elif isinstance(obj, montepy.data_inputs.tally_multiplier.TallyMultiplier):
             if obj not in self._multipliers:
                 self._multipliers.append(obj)
+            if self._problem is not None:
+                obj.link_to_problem(self._problem)
             try:
                 tally = self[obj._old_number.value]
                 obj._link_to_parent(tally)

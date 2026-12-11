@@ -365,6 +365,9 @@ nitpick_ignore = [
     # Particle is re-exported at montepy.Particle but Sphinx indexes it under
     # montepy.particle.Particle (the defining module).
     ("py:class", "montepy.Particle"),
+    # The private base class of the FM sets that name a material, shown by
+    # :show-inheritance:.
+    ("py:class", "montepy.data_inputs.tally_multiplier._MaterialPointer"),
     # Shorthand aliases used in docstrings that are not registered Sphinx targets.
     ("py:class", "np.ndarray"),
     # Internal type aliases in nuclide.py not exported to the public API.

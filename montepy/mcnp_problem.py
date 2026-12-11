@@ -433,6 +433,7 @@ class MCNP_Problem:
 
         .. versionadded:: 1.6.0b2
         """
+        self.__relink_objs()
         return self._tallies
 
     @property
