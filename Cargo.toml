@@ -9,8 +9,8 @@ chumsky = { version = ">=0.11" }
 cstree = ">=0.13"
 rowan = ">=0.15"
 
-#[lib]
-#name = "_lib"
+[lib]
+name = "monteparser"
 
-#crate-type = ["cdylib"]
+crate-type = ["cdylib"]
 

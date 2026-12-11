@@ -98,7 +98,7 @@ build-backend = "maturin"
 [tool.black]
 target-version = ['py313']
 
-[[tool.setuptools-rust.ext-modules]]
+[tool.setuptools-rust.ext-modules]
 target = "montepy.input_parser.pest._lib"
 
 [tool.setuptools_scm]
@@ -128,10 +128,4 @@ junit_logging = "all"
 junit_family="xunit2"
 filterwarnings="error"
 testpaths = ["tests"]
-
-[tool.setuptools_scm]
-version_file = "montepy/_version.py"
-
-[tool.setuptools.packages.find]
-include = ["montepy*"]
 
