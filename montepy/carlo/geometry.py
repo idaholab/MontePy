@@ -62,7 +62,7 @@ def _pair_periodic_surfaces(
         if len(surfs) != 2:
             descript = (
                 "Periodic surfaces must be in pairs of exactly 2. Guilty surfaces: "
-                + " ".join([f"{describe(surf)}" for surf in surfs])
+                + " ".join([describe(periodics[surf_id]) for surf_id in surfs])
             )
             raise ValueError(descript)
         surf1, surf2 = surfs.values()
