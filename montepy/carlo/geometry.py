@@ -20,12 +20,8 @@ def convert_geometry(
         monte_surf = surface_from_openmc(omc_surf)
         surf_memo[surf_id] = monte_surf
         if omc_surf.boundary_type == "periodic":
-            surf_type = type(omc_surf)
-            if surf_type not in periodics:
-                periodics[surf_type] = {}
-            periodics[surf_type][surf_id] = monte_surf
-    # TODO: Handle things like RectangularPrism.
-    _pair_periodic_surfaces(periodics)
+            periodics[surf_id] = omc_surf
+    _pair_periodic_surfaces(periodics, surf_memo)
     deck.surfaces = montepy.Surfaces(surf_memo.values())
     # Convert materials, cells, ...
     for cell_id, omc_cell in geom.get_all_cells().items():
@@ -33,15 +29,34 @@ def convert_geometry(
         raise NotImplementedError("Convert cell")
 
 
-def _pair_periodic_surfaces(periodics: dict[type, dict[int, montepy.Surface]]):
-    """Pair periodic surfaces assuming that there are only 2 of each type
+def _pair_periodic_surfaces(
+    periodics: dict[int, openmc.Surface],
+    surf_memo: dict[int, montepy.Surface],
+):
+    """Pair periodic surfaces
+
+    Surfaces with an explicit OpenMC partner, such as those of a ``RectangularPrism``, are paired with it.
+    The rest are paired assuming that there are only 2 of each type.
 
     Parameters:
     -----------
-    periodics: dict[type, dict[int, montepy.Surface]]
-        Dictionary of {SurfaceClass: {surface_id: periodic surface}}
+    periodics: dict[int, openmc.Surface]
+        Dictionary of {surface_id: periodic OpenMC surface}
+    surf_memo: dict[int, montepy.Surface]
+        Dictionary of {surface_id: converted surface} for all surfaces
     """
-    for surf_type, surfs in periodics.items():
+    by_type = {}
+    for surf_id, omc_surf in periodics.items():
+        # OpenMC sets periodic_surface in both directions.
+        if omc_surf.periodic_surface is not None:
+            self_periodic = surf_memo[omc_surf.periodic_surface.id]
+            surf_memo[surf_id].periodic_surface = self_periodic
+            continue
+        surf_type = type(omc_surf)
+        if surf_type not in by_type:
+            by_type[surf_type] = {}
+        by_type[surf_type][surf_id] = surf_memo[surf_id]
+    for surf_type, surfs in by_type.items():
         if len(surfs) != 2:
             descript = (
                 "Periodic surfaces must be in pairs of exactly 2. Guilty surfaces: "
