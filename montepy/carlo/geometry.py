@@ -16,7 +16,6 @@ def convert_geometry(
     # Convert surfaces first.
     surf_memo = {}
     periodics = {}
-    geom.get_all_surfaces()
     for surf_id, omc_surf in geom.get_all_surfaces().items():
         monte_surf = surface_from_openmc(omc_surf)
         surf_memo[surf_id] = monte_surf
@@ -46,9 +45,9 @@ def _pair_periodic_surfaces(periodics: dict[type, dict[int, montepy.Surface]]):
         if len(surfs) != 2:
             descript = (
                 "Periodic surfaces must be in pairs of exactly 2. Guilty surfaces: "
-                " ".join([f"{describe(surf)}" for surf in surfs])
+                + " ".join([f"{describe(surf)}" for surf in surfs])
             )
             raise ValueError(descript)
         surf1, surf2 = surfs.values()
-        surf1.periodic_surface = surf2.periodic_surface
-        surf2.periodic_surface = surf1.periodic_surface
+        surf1.periodic_surface = surf2
+        surf2.periodic_surface = surf1
