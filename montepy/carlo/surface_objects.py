@@ -10,6 +10,7 @@ AI Disclosure:
 
 import openmc
 import montepy
+from math import isclose
 
 _BOUNDARY_FLAGS = {"reflective": "is_reflecting", "white": "is_white_boundary"}
 
@@ -99,7 +100,9 @@ def surface_from_openmc(omc_surf: openmc.Surface) -> montepy.Surface:
     ValueError
         If the surface has an albedo other than 1.
     """
-    if omc_surf.albedo != 1.0:
+    if omc_surf.boundary_type in {"reflective", "periodic", "white"} and not isclose(
+        omc_surf.albedo, 1.0
+    ):
         raise ValueError(
             f"{describe(omc_surf)} has an albedo of {omc_surf.albedo}. Only an albedo of 1 is supported."
         )

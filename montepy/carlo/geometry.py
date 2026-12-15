@@ -47,7 +47,9 @@ def _pair_periodic_surfaces(
     """
     by_type = {}
     for surf_id, omc_surf in periodics.items():
-        # OpenMC sets periodic_surface in both directions.
+        if not isinstance(omc_surf, openmc.Plane):
+            descript = f"{describe(omc_surf)} is periodic, but MCNP periodic surfaces must be planes."
+            raise ValueError(descript)
         if omc_surf.periodic_surface is not None:
             self_periodic = surf_memo[omc_surf.periodic_surface.id]
             surf_memo[surf_id].periodic_surface = self_periodic
