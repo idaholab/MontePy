@@ -677,6 +677,66 @@ def test_periodic_surface_type_not_cached():
     assert x_min.periodic_surface is x_max
 
 
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("1 PX 0.0", "2 P 1.0 0.0 0.0 1.0"),
+        ("1 P 1.0 0.0 0.0 0.0", "2 PX 1.0"),
+        ("1 PZ 0.0", "2 P 0.0 0.0 1.0 1.0"),
+        ("1 P 1.0 1.0 0.0 0.0", "2 P 1.0 1.0 0.0 1.0"),
+    ],
+)
+def test_periodic_surface_any_plane_pair(first, second):
+    surf, partner = surface_builder(first), surface_builder(second)
+    surf.periodic_surface = partner
+    assert surf.periodic_surface is partner
+    assert (
+        f"1 -2 {first.split(maxsplit=1)[1]}" in surf.format_for_mcnp_input((6, 3, 0))[0]
+    )
+
+
+@pytest.mark.parametrize(
+    "surf_str, partner_str",
+    [
+        ("1 PX 0.0", "2 SO 1.0"),
+        ("1 SO 1.0", "2 PX 0.0"),
+        ("1 SO 1.0", "2 SO 2.0"),
+        ("1 CZ 1.0", "2 CZ 2.0"),
+    ],
+)
+def test_periodic_surface_non_plane_rejected(surf_str, partner_str):
+    surf, partner = surface_builder(surf_str), surface_builder(partner_str)
+    with pytest.raises(TypeError, match="planes"):
+        surf.periodic_surface = partner
+    assert surf.periodic_surface is None
+
+
+def test_periodic_surface_rejects_transform():
+    tr = montepy.data_inputs.data_parser.parse_data("TR1 0 0 10.0")
+    surf, partner = surface_builder("1 PX 0.0"), surface_builder("2 PX 1.0")
+    surf.transform = tr
+    with pytest.raises(IllegalState):
+        surf.periodic_surface = partner
+    assert surf.periodic_surface is None
+    del surf.transform
+    partner.transform = tr
+    with pytest.raises(IllegalState):
+        surf.periodic_surface = partner
+    assert surf.periodic_surface is None
+
+
+def test_transform_rejected_on_periodic_surface():
+    tr = montepy.data_inputs.data_parser.parse_data("TR1 0 0 10.0")
+    surf, partner = surface_builder("1 PX 0.0"), surface_builder("2 PX 1.0")
+    surf.periodic_surface = partner
+    with pytest.raises(IllegalState):
+        surf.transform = tr
+    assert surf.transform is None
+    del surf.periodic_surface
+    surf.transform = tr
+    assert surf.transform is tr
+
+
 def verify_export(surf):
     output = surf.format_for_mcnp_input((6, 3, 0))
     print("Surface output", output)
