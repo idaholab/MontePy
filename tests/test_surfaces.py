@@ -667,6 +667,16 @@ def test_unset_periodic():
     verify_export(surf)
 
 
+def test_periodic_surface_type_not_cached():
+    # The allowed type was cached from the first surface ever set, so PY then PX failed.
+    y_min, y_max = surface_builder("1 PY 0.0"), surface_builder("2 PY 1.0")
+    y_min.periodic_surface = y_max
+    x_min, x_max = surface_builder("3 PX 0.0"), surface_builder("4 PX 1.0")
+    x_min.periodic_surface = x_max
+    assert y_min.periodic_surface is y_max
+    assert x_min.periodic_surface is x_max
+
+
 def verify_export(surf):
     output = surf.format_for_mcnp_input((6, 3, 0))
     print("Surface output", output)
