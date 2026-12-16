@@ -9,5 +9,6 @@ if _find_spec("openmc") is None:
 
 import montepy.carlo.material_objects
 import montepy.carlo.surface_objects
+import montepy.carlo.cell_objects
 import montepy.carlo.geometry
 import montepy.carlo.converter
