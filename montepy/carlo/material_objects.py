@@ -5,10 +5,45 @@ Material instances and their related objects
 """
 
 import openmc
+import numbers
 import montepy.data_inputs.nuclide
 import montepy.data_inputs.material
 import montepy.data_inputs.thermal_scattering
 from .s_alpha_beta_tables import mcnp_sab_name
+
+
+def _determine_density(omc_mat: openmc.Material, frac_total: float) -> tuple[float, bool]:
+    """
+    Parameters:
+    -----------
+    omc_mat : openmc.Material
+        The existing OpenMC material with a set density
+    frac_total : float
+        The sum of all nuclide fractions, in case the units are 'sum'
+
+    Returns:
+    --------
+    density: float
+        The density of the material.
+
+    is_atom_dens: bool
+        Whether the material is in atom density.
+        If False, it is in mass density in g/cc.
+    """
+    is_atom_dens = True
+    if omc_mat.density_units == 'sum':
+        return frac_total, is_atom_dens
+    if not isinstance(omc_mat.density, numbers.Real):
+        raise TypeError(f"Material density must be a real number.")
+    if omc_mat.density_units in ('atom/b-cm', 'atom/cm3'):
+        return omc_mat.density, is_atom_dens
+    is_atom_dens = False
+    if omc_mat.density_units in ('g/cm3', 'g/cc'):
+        return omc_mat.density, is_atom_dens
+    if omc_mat.density_units == 'kg/m3':
+        gcc_to_kgm3 = 1000
+        return omc_mat.density / gcc_to_kgm3, is_atom_dens
+    raise ValueError(f"Unsupported density in MCNP: {omc_mat.density_units}")
 
 
 class OpenmcCompatMaterial(montepy.data_inputs.material.Material):
@@ -42,12 +77,15 @@ class OpenmcCompatMaterial(montepy.data_inputs.material.Material):
         # Get all the material components
         if not omc_mat.nuclides:
             raise ValueError(f"{namestr} has no nuclides.")
+        frac_total = 0.0
         for name, frac, frac_type in omc_mat.nuclides:
+            frac_total += frac
             suffix = xs_overrides.get(name, xs_library)
             nuc = montepy.data_inputs.nuclide.Nuclide(name, library=suffix)
             self.add_nuclide(nuc, frac)
         if frac_type == "wo":
             self.is_atom_fraction = False
+        self.density_value, self.is_atom_dens = self._determine_density(omc_mat, frac_total)
         # Thermal scattering laws
         if omc_mat._sab and tsl_library is None:
             raise ValueError(
