@@ -206,6 +206,9 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         return dummy_tuple_setter
 
 
+_PLANE_TYPES = {SurfaceType.P, SurfaceType.PX, SurfaceType.PY, SurfaceType.PZ}
+
+
 def _validate_periodic_surface(surface, partner):
     for surf in (surface, partner):
         if not isinstance(surf, (AxisPlane, GeneralPlane)):
@@ -383,6 +386,17 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         ):
             raise ValueError(
                 f"{type(self).__name__} must be a surface of type: {[e.value for e in self._allowed_surface_types()]}"
+            )
+        self._enforce_periodic_is_plane(surf_type_val)
+
+    def _enforce_periodic_is_plane(self, surf_type):
+        if surf_type is None or self._old_periodic_surface.value is None:
+            return
+        if surf_type not in _PLANE_TYPES:
+            raise MalformedInputError(
+                self._input,
+                f"Surface {self._number.value} is periodic, but is a {surf_type.value}. "
+                "Periodic surfaces must be planes.",
             )
 
     def _load_constants(self):
