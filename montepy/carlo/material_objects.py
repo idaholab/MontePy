@@ -37,8 +37,10 @@ def _determine_density(
         return frac_total, is_atom_dens
     if not isinstance(omc_mat.density, numbers.Real):
         raise TypeError(f"Material density must be a real number.")
-    if omc_mat.density_units in ("atom/b-cm", "atom/cm3"):
+    if omc_mat.density_units == "atom/b-cm":
         return omc_mat.density, is_atom_dens
+    if omc_mat.density_units in ("atom/cm3", "atom/cc"):
+        return omc_mat.density * 1e24, is_atom_dens
     is_atom_dens = False
     if omc_mat.density_units in ("g/cm3", "g/cc"):
         return omc_mat.density, is_atom_dens
