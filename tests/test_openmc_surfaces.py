@@ -3,7 +3,7 @@ import pytest
 import openmc
 import openmc.model
 import montepy
-from montepy.carlo.geometry import _pair_periodic_surfaces
+from montepy.carlo.geometry import pair_periodic_surfaces
 from montepy.carlo.surface_objects import surface_from_openmc
 
 
@@ -193,7 +193,7 @@ def _pair(omc_surfs):
         for omc_surf in omc_surfs
         if omc_surf.boundary_type == "periodic"
     }
-    _pair_periodic_surfaces(periodics, surf_memo)
+    pair_periodic_surfaces(periodics, surf_memo)
     return surf_memo
 
 

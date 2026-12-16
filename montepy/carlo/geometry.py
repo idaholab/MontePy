@@ -1,37 +1,16 @@
 # Copyright 2026, Battelle Energy Alliance, LLC All Rights Reserved.
 """
-Geometry Conversion
-
+Geometry conversion utilities
 """
 
 import functools
 import operator
 import openmc
 import montepy
-from montepy.carlo.surface_objects import surface_from_openmc, describe
+from montepy.carlo.surface_objects import describe
 
 
-def convert_geometry(
-    deck: montepy.MCNP_Problem,
-    geom: openmc.Geometry,
-):
-    # Convert surfaces first.
-    surf_memo = {}
-    periodics = {}
-    for surf_id, omc_surf in geom.get_all_surfaces().items():
-        monte_surf = surface_from_openmc(omc_surf)
-        surf_memo[surf_id] = monte_surf
-        if omc_surf.boundary_type == "periodic":
-            periodics[surf_id] = omc_surf
-    _pair_periodic_surfaces(periodics, surf_memo)
-    deck.surfaces = montepy.Surfaces(surf_memo.values())
-    # Convert materials, cells, ...
-    for cell_id, omc_cell in geom.get_all_cells().items():
-        omc_cell.region  # stuff
-        raise NotImplementedError("Convert cell")
-
-
-def _pair_periodic_surfaces(
+def pair_periodic_surfaces(
     periodics: dict[int, openmc.Surface],
     surf_memo: dict[int, montepy.Surface],
 ):
