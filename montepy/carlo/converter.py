@@ -13,10 +13,10 @@ from montepy.carlo.cell_objects import OpenmcCompatCell
 
 
 def convert_materials(
-        omc_materials: openmc.Materials,
-        xs_library,
-        xs_overrides,
-        tsl_library,
+    omc_materials: openmc.Materials,
+    xs_library,
+    xs_overrides,
+    tsl_library,
 ):
     monte_materials = {}
     for omc_mat in omc_materials:
@@ -30,9 +30,9 @@ def convert_materials(
 
 
 def convert_geometry(
-        deck: montepy.MCNP_Problem,
-        geom: openmc.Geometry,
-        mats: dict[int, montepy.Material],
+    deck: montepy.MCNP_Problem,
+    geom: openmc.Geometry,
+    mats: dict[int, montepy.Material],
 ):
     """Convert the problem geometry
 

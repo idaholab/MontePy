@@ -8,7 +8,6 @@ import openmc
 import montepy.data_inputs.thermal_scattering
 from .material_objects import OpenmcCompatMaterial
 
-
 FillType = None | openmc.Material | openmc.Lattice | openmc.Universe
 
 
@@ -20,17 +19,17 @@ class OpenmcCompatCell(montepy.cell.Cell):
     omc_cell : openmc.Cell
         The existing OpenMC cell to convert
     """
+
     def __init__(
-            self,
-            omc_cell: openmc.Cell,
+        self,
+        omc_cell: openmc.Cell,
     ):
         super().__init__(number=omc_cell.id)
 
-
     def set_fill(
-            self,
-            omc_fill: FillType,
-            materials: dict[int, OpenmcCompatMaterial],
+        self,
+        omc_fill: FillType,
+        materials: dict[int, OpenmcCompatMaterial],
     ):
         """Set the fill type for this cell
 
