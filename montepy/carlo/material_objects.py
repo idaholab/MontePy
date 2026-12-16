@@ -52,7 +52,7 @@ class OpenmcCompatMaterial(montepy.data_inputs.material.Material):
     Parameters
     ----------
     omc_mat : openmc.Material
-        The existing
+        The existing OpenMC material to convert
     xs_library : str
         Cross section library suffix for all nuclides unless overridden
     xs_overrides : dict of {str : str} or None
@@ -81,11 +81,11 @@ class OpenmcCompatMaterial(montepy.data_inputs.material.Material):
         for name, frac, frac_type in omc_mat.nuclides:
             frac_total += frac
             suffix = xs_overrides.get(name, xs_library)
-            nuc = montepy.data_inputs.nuclide.Nuclide(name, library=suffix)
+            nuc = montepy.data_inputs.nuclide.Nuclide(name.replace('_', ''), library=suffix)
             self.add_nuclide(nuc, frac)
         if frac_type == "wo":
             self.is_atom_fraction = False
-        self.density_value, self.is_atom_dens = self._determine_density(omc_mat, frac_total)
+        self._density_value, self._is_atom_dens = _determine_density(omc_mat, frac_total)
         # Thermal scattering laws
         if omc_mat._sab and tsl_library is None:
             raise ValueError(
@@ -106,3 +106,11 @@ class OpenmcCompatMaterial(montepy.data_inputs.material.Material):
                     f"{tsl_library!r}: {err.args[0]}"
                 ) from err
             self.add_thermal_scattering(law)
+
+    @property
+    def density_value(self):
+        return self._density_value
+
+    @property
+    def is_atom_dens(self):
+        return self._is_atom_dens
