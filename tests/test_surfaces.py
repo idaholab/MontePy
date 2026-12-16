@@ -690,9 +690,7 @@ def test_periodic_surface_any_plane_pair(first, second):
     surf, partner = surface_builder(first), surface_builder(second)
     surf.periodic_surface = partner
     assert surf.periodic_surface is partner
-    assert (
-        f"1 -2 {first.split(maxsplit=1)[1]}" in surf.format_for_mcnp_input((6, 3, 0))[0]
-    )
+    assert f"1 -2 {first.split(maxsplit=1)[1]}" in surf.mcnp_str()
 
 
 @pytest.mark.parametrize(
@@ -709,6 +707,11 @@ def test_periodic_surface_non_plane_rejected(surf_str, partner_str):
     with pytest.raises(TypeError, match="planes"):
         surf.periodic_surface = partner
     assert surf.periodic_surface is None
+
+
+def test_periodic_non_plane_instantiation():
+    with pytest.raises(TypeError):
+        montepy.SphereAtOrigin("1 -2 SO")
 
 
 def test_periodic_surface_rejects_transform():
