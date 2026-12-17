@@ -45,6 +45,9 @@ class _Param:
     ``counts`` is for surfaces that can be given in multiple forms. It lists
     the numbers of surface constants for which this parameter exists.
     ``None`` means it always exists.
+    ``available`` is for forms that aren't determined by the number of surface
+    constants. It is given the list of surface constant nodes, and returns
+    whether this parameter exists.
     """
 
     name: str
@@ -54,6 +57,13 @@ class _Param:
     aliases: dict[str, str] = field(default_factory=dict)
     counts: tuple[int, ...] = None
     cast: type = float
+    available: Callable = None
+
+    def exists_in(self, constants: list) -> bool:
+        """Whether this parameter exists for the given surface constants."""
+        if self.counts is not None and len(constants) not in self.counts:
+            return False
+        return self.available is None or self.available(constants)
 
     def with_aliases(self):
         """This parameter, followed by a parameter for each of its aliases."""
@@ -148,25 +158,25 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
             else:
                 build = metaclass.build_scalar_prop
             prop = build(param, namespace["__qualname__"])
-            if param.counts is not None:
-                prop = metaclass.restrict_to_counts(prop, param)
+            if param.counts is not None or param.available is not None:
+                prop = metaclass.restrict_to_form(prop, param)
             namespace[param.name] = prop
 
     @classmethod
-    def restrict_to_counts(metacls, prop, param):
+    def restrict_to_form(metacls, prop, param):
         """Guards a property so it is only used with the forms that have it."""
 
         @needs_full_ast
         @functools.wraps(prop.fget)
         def getter(self):
-            if len(self._surface_constants) not in param.counts:
+            if not param.exists_in(self._surface_constants):
                 return self._get_param_not_in_form(param.name)
             return prop.fget(self)
 
         @needs_full_ast
         @functools.wraps(prop.fset)
         def setter(self, value):
-            if len(self._surface_constants) not in param.counts:
+            if not param.exists_in(self._surface_constants):
                 raise IllegalState(self._param_not_in_form_message(param.name))
             prop.fset(self, value)
 
@@ -3240,23 +3250,33 @@ class TruncatedRightCone(Surface, metaclass=_SurfaceClassFactory, spec=_trc_spec
 # Ellipsoid  (ELL)
 # ---------------------------------------------------------------------------
 
+
+def _ell_is_foci_form(constants):
+    radius = constants[6].value
+    return radius is None or radius >= 0
+
+
 _ellipsoid_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ELL},
     params=[
         _Param(
             "focus_1",
             slice(0, 3),
-            "First focus coordinates :math:`(v_{1x}, v_{1y}, v_{1z})`, or the center if :attr:`semi_major_axis` is negative",
+            "First focus coordinates :math:`(v_{1x}, v_{1y}, v_{1z})`",
+            available=_ell_is_foci_form,
         ),
         _Param(
             "focus_2",
             slice(3, 6),
-            "Second focus coordinates :math:`(v_{2x}, v_{2y}, v_{2z})`, or the major axis vector if :attr:`semi_major_axis` is negative",
+            "Second focus coordinates :math:`(v_{2x}, v_{2y}, v_{2z})`",
+            available=_ell_is_foci_form,
         ),
         _Param(
             "semi_major_axis",
             6,
-            "If positive, the major radius length. If negative, its magnitude is the minor radius length.",
+            "The major radius length",
+            type=ty.PositiveReal,
+            available=_ell_is_foci_form,
         ),
     ],
 )
@@ -3269,9 +3289,12 @@ class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
 
     * If :math:`r > 0`: :attr:`focus_1` and :attr:`focus_2` are the coordinates of the two foci,
       and :attr:`semi_major_axis` is the major radius length.
-    * If :math:`r < 0`: :attr:`focus_1` is the coordinates of the center,
-      :attr:`focus_2` is the major axis vector (from the center to a vertex),
-      and :attr:`semi_major_axis` is the *minor* radius length, as a negative number.
+    * If :math:`r < 0`: the surface constants are the coordinates of the center,
+      the major axis vector (from the center to a vertex), and the *minor* radius length, as a negative number.
+      This form is not supported by the properties yet:
+      accessing :attr:`focus_1`, :attr:`focus_2`, or :attr:`semi_major_axis`
+      will raise :class:`~montepy.exceptions.IllegalState`.
+      The values can be accessed with :attr:`surface_constants`.
 
     MCNP Manual references
     ----------------------
@@ -3285,7 +3308,8 @@ class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
 
     .. versionchanged:: 1.6.0
 
-        Added ``jit_parse`` parameter
+        Added ``jit_parse`` parameter.
+        The properties can no longer be accessed for an ellipsoid with a negative radius.
 
     Parameters
     ----------
@@ -3297,7 +3321,16 @@ class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    pass
+    def _param_not_in_form_message(self, name: str) -> str:
+        return (
+            f"{name} is not available for surface {self.number}, because its radius is negative, "
+            "so it is defined by its center, major axis vector, and minor radius. "
+            "Use surface_constants to access these values."
+        )
+
+    def _get_param_not_in_form(self, name: str):
+        # the entries exist, but mean something else, so don't return None
+        raise IllegalState(self._param_not_in_form_message(name))
 
 
 # ---------------------------------------------------------------------------

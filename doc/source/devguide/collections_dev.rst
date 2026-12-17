@@ -83,6 +83,7 @@ Other names for the same data are given with ``aliases``, a dictionary of the al
 The number of surface constants a surface must have is determined from its parameters.
 If a surface can be given in multiple forms, list the valid numbers of surface constants with ``counts`` on the ``_SurfaceTypeSpec``,
 and use ``counts`` on any ``_Param`` that only exists in some of those forms.
+If the form is determined by something other than the number of surface constants, give the ``_Param`` an ``available`` function instead.
 
 Parameters are inherited from the parent class.
 A child class's spec only needs to list the parameters that it adds,

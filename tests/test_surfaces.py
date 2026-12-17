@@ -1712,3 +1712,50 @@ class TestArbitraryPolyhedronFacets:
         with pytest.raises(error):
             surf.facet_1 = value
         assert surf.facet_1 == 1458
+
+
+class TestEllipsoidForms:
+    """An ELL surface's entries change meaning when the last one is negative.
+
+    Examples are from the MCNP 6.2 manual, section 3.2.2.4.8.
+    """
+
+    foci_form = "1 ELL 0 0 -2.236068 0 0 2.236068 3"
+    center_form = "1 ELL 0 0 0 0 0 3 -2"
+
+    @pytest.mark.parametrize("attr", ["focus_1", "focus_2", "semi_major_axis"])
+    def test_center_form_not_readable(self, attr):
+        surf = montepy.Ellipsoid(self.center_form)
+        with pytest.raises(IllegalState, match="negative"):
+            getattr(surf, attr)
+
+    @pytest.mark.parametrize(
+        "attr, value",
+        [("focus_1", (7, 8, 9)), ("focus_2", (7, 8, 9)), ("semi_major_axis", 4.0)],
+    )
+    def test_center_form_not_settable(self, attr, value):
+        surf = montepy.Ellipsoid(self.center_form)
+        with pytest.raises(IllegalState, match="negative"):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == [0, 0, 0, 0, 0, 3, -2]
+
+    @pytest.mark.parametrize("value", [-2.0, 0])
+    def test_cannot_change_form(self, value):
+        surf = montepy.Ellipsoid(self.foci_form)
+        with pytest.raises(ValueError):
+            surf.semi_major_axis = value
+        assert surf.semi_major_axis == 3.0
+
+    def test_foci_form_unaffected(self):
+        surf = montepy.Ellipsoid(self.foci_form)
+        surf.focus_1 = (0, 0, -1)
+        surf.semi_major_axis = 4
+        reparsed = montepy.Ellipsoid(surf.mcnp_str())
+        assert reparsed.focus_1 == (0, 0, -1)
+        assert reparsed.semi_major_axis == 4
+
+    def test_new_surface(self):
+        surf = montepy.Ellipsoid(number=1)
+        assert surf.semi_major_axis is None
+        surf.semi_major_axis = 3
+        assert surf.semi_major_axis == 3
