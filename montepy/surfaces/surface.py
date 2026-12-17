@@ -74,14 +74,18 @@ class _SurfaceTypeSpec:
 
     Parameters are inherited from the parent class's specification, so a
     child class only needs to list the parameters it adds. A parameter with
-    the same name as an inherited one replaces it. ``num_param_values`` is
-    also inherited if not given.
+    the same name as an inherited one replaces it.
+
+    The number of surface constants is determined by the parameters.
+    ``counts`` only needs to be given for surfaces that can be given in
+    multiple forms, and lists every valid number of surface constants.
+    It is also inherited.
     """
 
     surface_types: set[SurfaceType]
-    num_param_values: int = None
     params: list[_Param] = field(default_factory=list)
     equation: Callable = None
+    counts: tuple[int, ...] = None
 
 
 class _SurfaceClassFactory(_ExceptionContextAdder):
@@ -102,8 +106,11 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
             params.update({p.name: p for p in param.with_aliases()})
         _SurfaceClassFactory.build_params_props(namespace, params.values())
         namespace["_PARAM_SPECS"] = params
-        if spec.num_param_values is not None:
-            namespace["_NUM_PARAMS"] = spec.num_param_values
+        namespace["_NUM_PARAMS"] = max(
+            p.index.stop if p.is_tuple else p.index + 1 for p in params.values()
+        )
+        if spec.counts is not None:
+            namespace["_VALID_COUNTS"] = spec.counts
         namespace["_ALLOWED_SURFACE_TYPES"] = spec.surface_types
         namespace["__equation"] = spec.equation
         # default surface_type scenario
@@ -287,7 +294,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     _PARAM_SPECS: dict = {}
     _NUM_PARAMS: int = 0
     _ALLOWED_SURFACE_TYPES: set = None
-    _VARIABLE_NUM_PARAMS: bool = False
+    _VALID_COUNTS: tuple = None
 
     _POINTER_ATTRS = {"transform", "periodic_surface"}
 
@@ -404,14 +411,6 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
     def _load_constants(self):
         if self._PARAM_SPECS:
-            if (
-                type(self) != Surface
-                and not self._VARIABLE_NUM_PARAMS
-                and len(self._surface_constants) != self._number_of_params()
-            ):
-                raise ValueError(
-                    f"{type(self).__name__} must be given {self._number_of_params()} surface constants, but {len(self._surface_constants)} were given"
-                )
             self._load_params()
 
     def _load_params(self):
@@ -423,7 +422,18 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
             setattr(self, f"_{param.name}", data)
 
     def _enforce_constants(self, _validation_call=False):
-        pass
+        if not self._PARAM_SPECS:
+            return
+        valid = self._VALID_COUNTS or (self._number_of_params(),)
+        given = len(self._surface_constants)
+        if given not in valid:
+            message = (
+                f"{type(self).__name__} must be given {' or '.join(map(str, valid))} "
+                f"surface constants, but {given} were given"
+            )
+            if _validation_call:
+                raise IllegalState(message)
+            raise ValueError(message)
 
     def _param_not_in_form_message(self, name: str) -> str:
         return (
@@ -772,7 +782,6 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
 _cylinder_on_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.CX, SurfaceType.CY, SurfaceType.CZ},
-    num_param_values=1,
     params=[
         _Param(
             "radius",
@@ -933,7 +942,6 @@ class ZCylinder(CylinderOnAxis, metaclass=_SurfaceClassFactory, spec=_z_cylinder
 
 _cylinder_par_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.C_X, SurfaceType.C_Y, SurfaceType.C_Z},
-    num_param_values=3,
     params=[
         _Param(
             "coordinates",
@@ -1167,7 +1175,6 @@ class ZCylinderParAxis(
 
 _axis_plane_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.PX, SurfaceType.PY, SurfaceType.PZ},
-    num_param_values=1,
     params=[
         _Param(
             "location",
@@ -1352,7 +1359,7 @@ class ZPlane(AxisPlane, metaclass=_SurfaceClassFactory, spec=_z_plane_spec):
 
 _general_plane_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.P},
-    num_param_values=4,
+    counts=(4, 9),
     params=[
         _Param(
             "A",
@@ -1424,8 +1431,6 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    _VARIABLE_NUM_PARAMS = True
-
     def _param_not_in_form_message(self, name: str) -> str:
         return (
             f"{name} is not available for surface {self.number}, because it is not "
@@ -1438,18 +1443,15 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
         raise IllegalState(self._param_not_in_form_message(name))
 
     def _enforce_constants(self, _validation_call=False):
-        if len(self.surface_constants) not in {4, 9}:
-            message = (
+        given = len(self._surface_constants)
+        if given > 9:
+            warnings.warn(
                 f"A GeneralPlane must have either 4 or 9 surface constants. "
-                f"{len(self.surface_constants)} constants are provided."
+                f"{given} constants are provided.",
+                SurfaceConstantsWarning,
             )
-            if len(self.surface_constants) < 9:
-                if not _validation_call:
-                    raise ValueError(message)
-                else:
-                    raise IllegalState(message)
-            else:
-                warnings.warn(message, SurfaceConstantsWarning)
+        else:
+            super()._enforce_constants(_validation_call)
 
 
 # ---------------------------------------------------------------------------
@@ -1458,7 +1460,6 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
 
 _sphere_at_origin_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.SO},
-    num_param_values=1,
     params=[
         _Param(
             "radius",
@@ -1507,7 +1508,6 @@ class SphereAtOrigin(
 
 _general_sphere_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.S},
-    num_param_values=4,
     params=[
         _Param(
             "x",
@@ -1580,7 +1580,6 @@ class GeneralSphere(Surface, metaclass=_SurfaceClassFactory, spec=_general_spher
 
 _sphere_on_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.SX, SurfaceType.SY, SurfaceType.SZ},
-    num_param_values=2,
     params=[
         _Param(
             "location",
@@ -1780,7 +1779,8 @@ class ZSphere(SphereOnAxis, metaclass=_SurfaceClassFactory, spec=_z_sphere_spec)
 
 _cone_on_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.KX, SurfaceType.KY, SurfaceType.KZ},
-    num_param_values=2,
+    # the last entry is optional, and selects one sheet of the cone
+    counts=(2, 3),
     params=[
         _Param(
             "apex",
@@ -1836,8 +1836,6 @@ class ConeOnAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_on_axis_spe
     COORDINATE = {SurfaceType.KX: "x", SurfaceType.KY: "y", SurfaceType.KZ: "z"}
     """Maps surface type to the axis name for the cone's apex."""
 
-    _VARIABLE_NUM_PARAMS = True
-
     @property
     def sign(self):
         """The optional sign flag selecting a single nappe of the cone.
@@ -1875,17 +1873,6 @@ class ConeOnAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_on_axis_spe
         if len(self._surface_constants) > 2:
             node = self._surface_constants.pop()
             self._tree["data"].remove(node)
-
-    def _enforce_constants(self, _validation_call=False):
-        n = len(self.surface_constants)
-        if n not in {2, 3}:
-            message = (
-                f"A {type(self).__name__} must have 2 or 3 surface constants "
-                f"(2 required + optional nappe flag), but {n} were given."
-            )
-            if not _validation_call:
-                raise ValueError(message)
-            raise IllegalState(message)
 
 
 # ---------------------------------------------------------------------------
@@ -2046,7 +2033,8 @@ class ZCone(ConeOnAxis, metaclass=_SurfaceClassFactory, spec=_z_cone_spec):
 
 _cone_par_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.K_X, SurfaceType.K_Y, SurfaceType.K_Z},
-    num_param_values=4,
+    # the last entry is optional, and selects one sheet of the cone
+    counts=(4, 5),
     params=[
         _Param(
             "x",
@@ -2115,8 +2103,6 @@ class ConeParAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_par_axis_s
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    _VARIABLE_NUM_PARAMS = True
-
     @property
     def sign(self):
         """The optional sign flag selecting a single nappe of the cone.
@@ -2154,17 +2140,6 @@ class ConeParAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_par_axis_s
         if len(self._surface_constants) > 4:
             node = self._surface_constants.pop()
             self._tree["data"].remove(node)
-
-    def _enforce_constants(self, _validation_call=False):
-        n = len(self.surface_constants)
-        if n not in {4, 5}:
-            message = (
-                f"A {type(self).__name__} must have 4 or 5 surface constants "
-                f"(4 required + optional nappe flag), but {n} were given."
-            )
-            if not _validation_call:
-                raise ValueError(message)
-            raise IllegalState(message)
 
 
 # ---------------------------------------------------------------------------
@@ -2304,7 +2279,6 @@ class ZConeParAxis(
 
 _axis_aligned_quadric_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.SQ},
-    num_param_values=10,
     params=[
         _Param(
             "A",
@@ -2410,7 +2384,6 @@ class AxisAlignedQuadric(
 
 _general_quadric_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.GQ},
-    num_param_values=10,
     params=[
         _Param(
             "A",
@@ -2513,7 +2486,6 @@ class GeneralQuadric(
 
 _torus_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.TX, SurfaceType.TY, SurfaceType.TZ},
-    num_param_values=6,
     params=[
         _Param(
             "x",
@@ -2762,7 +2734,6 @@ class ZTorus(Torus, metaclass=_SurfaceClassFactory, spec=_z_torus_spec):
 
 _box_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.BOX},
-    num_param_values=12,
     params=[
         _Param(
             "corner",
@@ -2817,7 +2788,6 @@ class Box(Surface, metaclass=_SurfaceClassFactory, spec=_box_spec):
 
 _rpp_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.RPP},
-    num_param_values=6,
     params=[
         _Param("x_min", 0, "Minimum :math:`x` extent"),
         _Param("x_max", 1, "Maximum :math:`x` extent"),
@@ -2875,7 +2845,6 @@ class RectangularParallelepiped(
 
 _sphere_macrobody_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.SPH},
-    num_param_values=4,
     params=[
         _Param(
             "x",
@@ -2937,7 +2906,6 @@ class SphereMacrobody(
 
 _rcc_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.RCC},
-    num_param_values=7,
     params=[
         _Param(
             "x",
@@ -3003,7 +2971,6 @@ class RightCircularCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rcc_s
 
 _rhp_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.RHP, SurfaceType.HEX},
-    num_param_values=15,
     params=[
         _Param(
             "x",
@@ -3078,7 +3045,6 @@ class RightHexagonalPrism(Surface, metaclass=_SurfaceClassFactory, spec=_rhp_spe
 
 _rec_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.REC},
-    num_param_values=12,
     params=[
         _Param(
             "x",
@@ -3148,7 +3114,6 @@ class RightEllipticalCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rec
 
 _trc_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.TRC},
-    num_param_values=8,
     params=[
         _Param(
             "x",
@@ -3220,7 +3185,6 @@ class TruncatedRightCone(Surface, metaclass=_SurfaceClassFactory, spec=_trc_spec
 
 _ellipsoid_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ELL},
-    num_param_values=7,
     params=[
         _Param(
             "focus_1",
@@ -3270,7 +3234,6 @@ class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
 
 _wedge_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.WED},
-    num_param_values=12,
     params=[
         _Param(
             "corner",
@@ -3325,7 +3288,6 @@ class Wedge(Surface, metaclass=_SurfaceClassFactory, spec=_wedge_spec):
 
 _arb_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ARB},
-    num_param_values=30,
     params=[
         _Param(
             "vertex_1",

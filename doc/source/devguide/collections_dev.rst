@@ -80,6 +80,10 @@ The default type is ``ty.Real``; use ``type`` to give a more restrictive annotat
 For a tuple the annotation applies to each element.
 Other names for the same data are given with ``aliases``, a dictionary of the alias name to its description.
 
+The number of surface constants a surface must have is determined from its parameters.
+If a surface can be given in multiple forms, list the valid numbers of surface constants with ``counts`` on the ``_SurfaceTypeSpec``,
+and use ``counts`` on any ``_Param`` that only exists in some of those forms.
+
 Parameters are inherited from the parent class.
 A child class's spec only needs to list the parameters that it adds,
 or that it overrides by using the same name (for instance to give a more specific description).
