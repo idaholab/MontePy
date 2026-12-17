@@ -461,7 +461,9 @@ class HalfSpace:
         as MCNP writes these as ``#(...)``.
         """
         if self.operator == Operator.COMPLEMENT:
-            left_is_group = type(self.left) is HalfSpace and self.left.operator == Operator.GROUP
+            left_is_group = (
+                type(self.left) is HalfSpace and self.left.operator == Operator.GROUP
+            )
             if not self._is_cell_complement() and not left_is_group:
                 self._left = HalfSpace(self.left, Operator.GROUP)
                 self._left._cell = self._cell
