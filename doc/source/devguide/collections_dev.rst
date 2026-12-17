@@ -75,6 +75,7 @@ and handles ensuring that the data is properly loaded during parsing.
 A ``_Param`` is given a name, the location of its data in the surface constants, and a docstring description.
 The location is an ``int`` for a single value, or a ``slice`` for a tuple of values.
 For example ``_Param("radius", 3, ...)`` or ``_Param("center", slice(0, 3), ...)``.
+Other names for the same data are given with ``aliases``, a dictionary of the alias name to its description.
 
 Parameters are inherited from the parent class.
 A child class's spec only needs to list the parameters that it adds,

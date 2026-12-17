@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import math
 import numpy as np
 from typing import Union
@@ -35,6 +35,8 @@ class _Param:
 
     ``index`` is where the parameter is found in the surface constants:
     an ``int`` for a single value, or a ``slice`` for a tuple of values.
+    ``aliases`` maps additional property names for the same data to their
+    descriptions.
     """
 
     name: str
@@ -43,6 +45,13 @@ class _Param:
     types: tuple[type, ...]
     base_type: type = None
     validator: Callable = None
+    aliases: dict[str, str] = field(default_factory=dict)
+
+    def with_aliases(self):
+        """This parameter, followed by a parameter for each of its aliases."""
+        yield self
+        for name, description in self.aliases.items():
+            yield replace(self, name=name, description=description, aliases={})
 
     @property
     def is_tuple(self):
@@ -84,7 +93,8 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         params = {}
         for base in reversed(bases):
             params.update(getattr(base, "_PARAM_SPECS", {}))
-        params.update({param.name: param for param in spec.params})
+        for param in spec.params:
+            params.update({p.name: p for p in param.with_aliases()})
         _SurfaceClassFactory.build_params_props(namespace, params.values())
         namespace["_PARAM_SPECS"] = params
         if spec.num_param_values is not None:
@@ -1162,13 +1172,9 @@ _axis_plane_spec = _SurfaceTypeSpec(
             "The location :math:`D` of the plane along the axis",
             types=(float, int),
             base_type=float,
-        ),
-        _Param(
-            "D",
-            0,
-            "Alias for :attr:`location` following MCNP manual notation (:math:`D`).",
-            types=(float, int),
-            base_type=float,
+            aliases={
+                "D": "Alias for :attr:`location` following MCNP manual notation (:math:`D`)."
+            },
         ),
     ],
 )
@@ -1380,8 +1386,8 @@ _general_plane_spec = _SurfaceTypeSpec(
             "Offset :math:`D` in :math:`Ax + By + Cz - D = 0`",
             types=(float, int),
             base_type=float,
+            aliases={"offset": "Alias for :attr:`D`"},
         ),
-        _Param("offset", 3, "Alias for :attr:`D`", types=(float, int), base_type=float),
         _Param(
             "normal",
             slice(0, 3),
@@ -1526,13 +1532,9 @@ _general_sphere_spec = _SurfaceTypeSpec(
             "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere",
             types=(float, int),
             base_type=float,
-        ),
-        _Param(
-            "coordinates",
-            slice(0, 3),
-            "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere",
-            types=(float, int),
-            base_type=float,
+            aliases={
+                "coordinates": "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere"
+            },
         ),
         _Param(
             "radius",
@@ -2638,14 +2640,7 @@ _torus_spec = _SurfaceTypeSpec(
             types=(float, int),
             base_type=float,
             validator=_enforce_positive_radius,
-        ),
-        _Param(
-            "A",
-            3,
-            "Alias for :attr:`major_radius`",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            aliases={"A": "Alias for :attr:`major_radius`"},
         ),
         _Param(
             "minor_radii",
@@ -2662,14 +2657,7 @@ _torus_spec = _SurfaceTypeSpec(
             types=(float, int),
             base_type=float,
             validator=_enforce_positive_radius,
-        ),
-        _Param(
-            "B",
-            4,
-            "Alias of :attr:`minor_radius_1`",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            aliases={"B": "Alias of :attr:`minor_radius_1`"},
         ),
         _Param(
             "minor_radius_2",
@@ -2678,14 +2666,7 @@ _torus_spec = _SurfaceTypeSpec(
             types=(float, int),
             base_type=float,
             validator=_enforce_positive_radius,
-        ),
-        _Param(
-            "C",
-            5,
-            "Alias of :attr:`minor_radius_2`",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
     ],
 )
