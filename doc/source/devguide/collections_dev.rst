@@ -75,7 +75,7 @@ and handles ensuring that the data is properly loaded during parsing.
 A ``_Param`` is given a name, the location of its data in the surface constants, and a docstring description.
 The location is an ``int`` for a single value, or a ``slice`` for a tuple of values.
 For example ``_Param("radius", 3, ...)`` or ``_Param("center", slice(0, 3), ...)``.
-Values are checked when set using :func:`~montepy._check_value.args_checked` (see :ref:`args_type`).
+Values are checked when set in the same way as :func:`~montepy._check_value.args_checked` (see :ref:`args_type`).
 The default type is ``ty.Real``; use ``type`` to give a more restrictive annotation, such as ``type=ty.NonNegativeReal``.
 For a tuple the annotation applies to each element.
 Other names for the same data are given with ``aliases``, a dictionary of the alias name to its description.
