@@ -5,8 +5,9 @@ import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import math
+import re
 import numpy as np
-from typing import Any, Union
+from typing import Annotated, Any, Union
 import warnings
 
 import montepy
@@ -38,6 +39,7 @@ class _Param:
     an ``int`` for a single value, or a ``slice`` for a tuple of values.
     ``type`` is the type annotation enforced by ``args_checked`` when the
     parameter is set. For a tuple it applies to each element.
+    ``cast`` is the type that single values are converted to.
     ``aliases`` maps additional property names for the same data to their
     descriptions.
     ``counts`` is for surfaces that can be given in multiple forms. It lists
@@ -51,6 +53,7 @@ class _Param:
     type: Any = ty.Real
     aliases: dict[str, str] = field(default_factory=dict)
     counts: tuple[int, ...] = None
+    cast: type = float
 
     def with_aliases(self):
         """This parameter, followed by a parameter for each of its aliases."""
@@ -194,12 +197,15 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
     @classmethod
     def build_scalar_prop(metacls, param, owner):
         attr_name = f"_{param.name}"
-        base_func = metacls.gen_scalar_getter()
+        if param.cast is int:
+            base_func = metacls.gen_integer_getter(attr_name)
+        else:
+            base_func = metacls.gen_scalar_getter()
         base_func.__name__ = param.name
         base_func.__doc__ = base_func.__doc__.format(description=param.description)
 
         def setter(self, value):
-            getattr(self, attr_name).value = float(value)
+            getattr(self, attr_name).value = param.cast(value)
 
         setter = metacls.check_setter(setter, param, owner, param.type)
         return make_prop_val_node(attr_name)(base_func).setter(setter)
@@ -229,6 +235,28 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
             pass
 
         return dummy_function
+
+    @classmethod
+    def gen_integer_getter(meta_class, hidden_param):
+        def dummy_integer_function(self) -> int:
+            """
+            {description}
+
+            .. versionchanged:: 1.6.0
+
+                This is now an integer, and is validated when set.
+
+            Returns
+            -------
+            int
+            """
+            value = getattr(self, hidden_param).value
+            # values are parsed as floats; leave anything invalid as it was read
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            return value
+
+        return dummy_integer_function
 
     @classmethod
     def gen_tuple_getter(meta_class, hidden_param):
@@ -3315,6 +3343,18 @@ class Wedge(Surface, metaclass=_SurfaceClassFactory, spec=_wedge_spec):
 # ArbitraryPolyhedron  (ARB)
 # ---------------------------------------------------------------------------
 
+
+def _arb_facet_descriptor(func_name, name, value):
+    # three corners from 1-8, and an optional fourth which is 0 if unused
+    if not re.fullmatch(r"0|[1-8]{3}[0-8]", str(value)):
+        raise ValueError(
+            f'Unable to set "{name}" for "{func_name}" to "{value}" since it must be 0, '
+            "or four digits of corner numbers from 1 to 8 (the last digit may be 0)"
+        )
+
+
+_ArbFacet = Annotated[ty.Integral, _arb_facet_descriptor]
+
 _arb_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ARB},
     params=[
@@ -3361,32 +3401,44 @@ _arb_spec = _SurfaceTypeSpec(
         _Param(
             "facet_1",
             24,
-            "Face 1 descriptor — digit string of up to 4 vertex indices",
+            "Face 1 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
         _Param(
             "facet_2",
             25,
-            "Face 2 descriptor — digit string of up to 4 vertex indices",
+            "Face 2 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
         _Param(
             "facet_3",
             26,
-            "Face 3 descriptor — digit string of up to 4 vertex indices",
+            "Face 3 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
         _Param(
             "facet_4",
             27,
-            "Face 4 descriptor — digit string of up to 4 vertex indices",
+            "Face 4 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
         _Param(
             "facet_5",
             28,
-            "Face 5 descriptor — digit string of up to 4 vertex indices",
+            "Face 5 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
         _Param(
             "facet_6",
             29,
-            "Face 6 descriptor — digit string of up to 4 vertex indices",
+            "Face 6 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
+            type=_ArbFacet,
+            cast=int,
         ),
     ],
 )

@@ -27,6 +27,7 @@ MontePy Changelog
 * Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points.
 * Fixed valid short forms of ``BOX``, ``RHP``, ``HEX``, and ``REC`` surfaces being rejected.
 * Fixed ``find_duplicate_surfaces`` crashing when surfaces of the same type had different numbers of surface constants.
+* Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers.
 
 **Performance Improvement**
 

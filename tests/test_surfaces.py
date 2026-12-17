@@ -1010,9 +1010,9 @@ _SCALAR_PROPS = [
     ("1 ELL -1 0 0 1 0 0 5", "semi_major_axis", 5.0, 6.0, False),
     # ARB facet scalars
     ("1 ARB 0 0 0 1 0 0 1 1 0 0 1 0 0 0 1 1 0 1 1 1 1 0 1 1 1234 1265 2376 3487 4158 5678",
-     "facet_1", 1234.0, 1235.0, False),
+     "facet_1", 1234, 1235, False),
     ("1 ARB 0 0 0 1 0 0 1 1 0 0 1 0 0 0 1 1 0 1 1 1 1 0 1 1 1234 1265 2376 3487 4158 5678",
-     "facet_6", 5678.0, 5679.0, False),
+     "facet_6", 5678, 5674, False),
 ]
 # fmt: on
 
@@ -1661,3 +1661,54 @@ class TestShortSurfaceForms:
         )
         assert surfs[1].find_duplicate_surfaces(surfs, 1e-6) == []
         assert surfs[2].find_duplicate_surfaces(surfs, 1e-6) == []
+
+
+class TestArbitraryPolyhedronFacets:
+    """Facets are four-digit integers of corner numbers (MCNP 6.3.1 manual, section 5.3.4.10)."""
+
+    @staticmethod
+    def arb():
+        # example from the MCNP 6.3.1 manual, listing 5.12
+        return montepy.ArbitraryPolyhedron(
+            "1 ARB 15.5 -1 -1 16.5 -1 -1 16.5 1 -1 15.5 1 -1 "
+            "15.5 -1 1 16.5 -1 1\n     16.5 1 1 15.5 1 1 "
+            "1458 2367 1256 3478 1234 5678"
+        )
+
+    def test_get_integers(self):
+        surf = self.arb()
+        facets = [getattr(surf, f"facet_{i}") for i in range(1, 7)]
+        assert facets == [1458, 2367, 1256, 3478, 1234, 5678]
+        assert all(type(f) is int for f in facets)
+
+    @pytest.mark.parametrize("value", [1234, 1230, 8765, 0, np.int64(4321)])
+    def test_set_valid(self, value):
+        surf = self.arb()
+        surf.facet_1 = value
+        output = surf.mcnp_str()
+        tokens = output.split()
+        assert tokens[-6:-4] == [str(value), "2367"]
+        assert montepy.ArbitraryPolyhedron(output).facet_1 == value
+
+    def test_set_to_self(self):
+        surf = self.arb()
+        surf.facet_1 = surf.facet_1
+        assert surf.facet_1 == 1458
+
+    @pytest.mark.parametrize(
+        "value, error",
+        [
+            (1234.5, TypeError),
+            ("1234", TypeError),
+            (-7, ValueError),
+            (99999, ValueError),
+            (123, ValueError),
+            (1034, ValueError),
+            (1239, ValueError),
+        ],
+    )
+    def test_set_invalid(self, value, error):
+        surf = self.arb()
+        with pytest.raises(error):
+            surf.facet_1 = value
+        assert surf.facet_1 == 1458
