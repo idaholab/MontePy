@@ -1681,7 +1681,7 @@ class TestArbitraryPolyhedronFacets:
         assert facets == [1458, 2367, 1256, 3478, 1234, 5678]
         assert all(type(f) is int for f in facets)
 
-    @pytest.mark.parametrize("value", [1234, 1230, 8765, 0, np.int64(4321)])
+    @pytest.mark.parametrize("value", [1234, 1230, 8765, 8888, 0, np.int64(4321)])
     def test_set_valid(self, value):
         surf = self.arb()
         surf.facet_1 = value
@@ -1696,20 +1696,21 @@ class TestArbitraryPolyhedronFacets:
         assert surf.facet_1 == 1458
 
     @pytest.mark.parametrize(
-        "value, error",
+        "value, error, message",
         [
-            (1234.5, TypeError),
-            ("1234", TypeError),
-            (-7, ValueError),
-            (99999, ValueError),
-            (123, ValueError),
-            (1034, ValueError),
-            (1239, ValueError),
+            (1234.5, TypeError, "not of type"),
+            ("1234", TypeError, "not of type"),
+            (-7, ValueError, 'less than "0"'),
+            (99999, ValueError, 'greater than "8888"'),
+            (8889, ValueError, 'greater than "8888"'),
+            (123, ValueError, "corner numbers"),
+            (1034, ValueError, "corner numbers"),
+            (1239, ValueError, "corner numbers"),
         ],
     )
-    def test_set_invalid(self, value, error):
+    def test_set_invalid(self, value, error, message):
         surf = self.arb()
-        with pytest.raises(error):
+        with pytest.raises(error, match=message):
             surf.facet_1 = value
         assert surf.facet_1 == 1458
 

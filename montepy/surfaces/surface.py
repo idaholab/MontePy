@@ -3401,7 +3401,13 @@ def _arb_facet_descriptor(func_name, name, value):
         )
 
 
-_ArbFacet = Annotated[ty.Integral, _arb_facet_descriptor]
+_ArbFacet = Annotated[
+    ty.Integral,
+    ty.non_negative,
+    ty.less_than(8888, equality=True),
+    # the valid values aren't contiguous, so the bounds alone aren't enough
+    _arb_facet_descriptor,
+]
 
 _arb_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ARB},
