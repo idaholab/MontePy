@@ -22,6 +22,10 @@ MontePy Changelog
 
 * Surface parameters such as ``radius`` can now be set with any ``numbers.Real``, including numpy scalars.
 
+**Bugs Fixed**
+
+* Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points.
+
 **Performance Improvement**
 
 * Add just-in-time parsing which can significantly improve performance for working with large models under some circumstances (:issue:`529`).

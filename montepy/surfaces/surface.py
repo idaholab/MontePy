@@ -1,6 +1,7 @@
 # Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 import copy
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import math
@@ -39,6 +40,9 @@ class _Param:
     parameter is set. For a tuple it applies to each element.
     ``aliases`` maps additional property names for the same data to their
     descriptions.
+    ``counts`` is for surfaces that can be given in multiple forms. It lists
+    the numbers of surface constants for which this parameter exists.
+    ``None`` means it always exists.
     """
 
     name: str
@@ -46,6 +50,7 @@ class _Param:
     description: str
     type: Any = ty.Real
     aliases: dict[str, str] = field(default_factory=dict)
+    counts: tuple[int, ...] = None
 
     def with_aliases(self):
         """This parameter, followed by a parameter for each of its aliases."""
@@ -132,7 +137,30 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
                 build = metaclass.build_tuple_prop
             else:
                 build = metaclass.build_scalar_prop
-            namespace[param.name] = build(param, namespace["__qualname__"])
+            prop = build(param, namespace["__qualname__"])
+            if param.counts is not None:
+                prop = metaclass.restrict_to_counts(prop, param)
+            namespace[param.name] = prop
+
+    @classmethod
+    def restrict_to_counts(metacls, prop, param):
+        """Guards a property so it is only used with the forms that have it."""
+
+        @needs_full_ast
+        @functools.wraps(prop.fget)
+        def getter(self):
+            if len(self._surface_constants) not in param.counts:
+                return self._get_param_not_in_form(param.name)
+            return prop.fget(self)
+
+        @needs_full_ast
+        @functools.wraps(prop.fset)
+        def setter(self, value):
+            if len(self._surface_constants) not in param.counts:
+                raise IllegalState(self._param_not_in_form_message(param.name))
+            prop.fset(self, value)
+
+        return property(getter, setter, doc=prop.__doc__)
 
     @classmethod
     def build_tuple_prop(metacls, param, owner):
@@ -396,6 +424,16 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
     def _enforce_constants(self, _validation_call=False):
         pass
+
+    def _param_not_in_form_message(self, name: str) -> str:
+        return (
+            f"{name} is not defined for surface {self.number}, "
+            f"which is given with {len(self._surface_constants)} surface constants."
+        )
+
+    def _get_param_not_in_form(self, name: str):
+        """Called when getting a parameter that this form of the surface doesn't have."""
+        return None
 
     @classmethod
     def _number_of_params(cls):
@@ -1320,27 +1358,32 @@ _general_plane_spec = _SurfaceTypeSpec(
             "A",
             0,
             "Coefficient :math:`A` in :math:`Ax + By + Cz - D = 0`",
+            counts=(4,),
         ),
         _Param(
             "B",
             1,
             "Coefficient :math:`B` in :math:`Ax + By + Cz - D = 0`",
+            counts=(4,),
         ),
         _Param(
             "C",
             2,
             "Coefficient :math:`C` in :math:`Ax + By + Cz - D = 0`",
+            counts=(4,),
         ),
         _Param(
             "D",
             3,
             "Offset :math:`D` in :math:`Ax + By + Cz - D = 0`",
+            counts=(4,),
             aliases={"offset": "Alias for :attr:`D`"},
         ),
         _Param(
             "normal",
             slice(0, 3),
             "Normal vector :math:`(A, B, C)` of the plane",
+            counts=(4,),
         ),
     ],
     equation=lambda x, y, z, c: c[0] * x + c[1] * y + c[2] * z - c[3],
@@ -1357,6 +1400,10 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
         Ax + By + Cz - D = 0
 
     May also be defined by three points (9 surface constants).
+    In that case the coefficients are not available, and accessing
+    :attr:`A`, :attr:`B`, :attr:`C`, :attr:`D`, :attr:`offset`, or :attr:`normal`
+    will raise :class:`~montepy.exceptions.IllegalState`.
+    The points can be accessed with :attr:`surface_constants`.
 
     .. versionchanged:: 1.0.0
 
@@ -1364,7 +1411,8 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
 
     .. versionchanged:: 1.6.0
 
-        Added ``jit_parse`` parameter
+        Added ``jit_parse`` parameter.
+        The coefficients can no longer be accessed for a plane defined by three points.
 
     Parameters
     ----------
@@ -1377,6 +1425,17 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
     """
 
     _VARIABLE_NUM_PARAMS = True
+
+    def _param_not_in_form_message(self, name: str) -> str:
+        return (
+            f"{name} is not available for surface {self.number}, because it is not "
+            "defined by the coefficients of Ax + By + Cz - D = 0, but by three points. "
+            "Use surface_constants to access the points."
+        )
+
+    def _get_param_not_in_form(self, name: str):
+        # the entries exist, but mean something else, so don't return None
+        raise IllegalState(self._param_not_in_form_message(name))
 
     def _enforce_constants(self, _validation_call=False):
         if len(self.surface_constants) not in {4, 9}:

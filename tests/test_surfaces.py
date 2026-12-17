@@ -1541,3 +1541,41 @@ class TestSurfaceParamTypeChecking:
         surf = montepy.ZTorus("1 TZ 1 2 3 4 5 5")
         surf.minor_radius = value
         assert surf.minor_radii == (2.0, 2.0)
+
+
+class TestThreePointPlane:
+    """A P surface given as three points has no A, B, C, D entries."""
+
+    points = [0.0, 0.0, 5.0, 1.0, 0.0, 5.0, 0.0, 1.0, 5.0]
+
+    @staticmethod
+    def plane():
+        return GeneralPlane("1 P 0 0 5 1 0 5 0 1 5")
+
+    @pytest.mark.parametrize("attr", ["A", "B", "C", "D", "offset", "normal"])
+    def test_coefficients_not_readable(self, attr):
+        with pytest.raises(IllegalState, match="three points"):
+            getattr(self.plane(), attr)
+
+    @pytest.mark.parametrize(
+        "attr, value",
+        [(x, 42.0) for x in ["A", "B", "C", "D", "offset"]] + [("normal", (7, 8, 9))],
+    )
+    def test_coefficients_not_settable(self, attr, value):
+        surf = self.plane()
+        with pytest.raises(IllegalState, match="three points"):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == self.points
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == self.points
+
+    def test_points_still_editable(self):
+        surf = self.plane()
+        new = [0.0, 0.0, 6.0, 1.0, 0.0, 6.0, 0.0, 1.0, 6.0]
+        surf.surface_constants = new
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == new
+
+    def test_coefficient_form_unaffected(self):
+        surf = GeneralPlane("1 P 0 0 1 5")
+        surf.D = 42
+        surf.normal = (1, 2, 3)
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == [1, 2, 3, 42]
