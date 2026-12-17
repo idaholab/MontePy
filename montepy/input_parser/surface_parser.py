@@ -62,18 +62,22 @@ class JitSurfParser:
     def parse(tokenizer: typing.Generator[Token, None, None]):
         number = None
         surface_type = None
+        periodic = None
         for token in tokenizer:
             if token.type in {"SPACE", "COMMENT", "DOLLAR_COMMENT", "*", "+"}:
                 continue
             if token.type == "NUMBER" and number is None:
                 number = syntax_node.ValueNode(token.value, int)
-            # skip pointer
+            # only a periodic pointer is kept, so that it can be validated
             elif token.type == "NUMBER":
+                if token.value.startswith("-"):
+                    periodic = syntax_node.ValueNode(token.value, int)
                 continue
             elif number is not None and token.type != "SURFACE_TYPE":
                 assert False
             else:
                 surface_type = syntax_node.ValueNode(token.value, str)
-                return syntax_node.SyntaxNode(
-                    "jit surface", {"number": number, "surface_type": surface_type}
-                )
+                nodes = {"number": number, "surface_type": surface_type}
+                if periodic is not None:
+                    nodes["pointer"] = periodic
+                return syntax_node.SyntaxNode("jit surface", nodes)
