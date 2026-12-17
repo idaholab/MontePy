@@ -2478,7 +2478,7 @@ _torus_spec = _SurfaceTypeSpec(
         _Param(
             "major_radius",
             3,
-            "Major radius :math:`A`: distance from the torus center to the tube center",
+            "Major radius :math:`A`, the distance from the torus center to the tube center",
             type=ty.Real,
             aliases={"A": "Alias for :attr:`major_radius`"},
         ),
@@ -3422,47 +3422,15 @@ _arb_spec = _SurfaceTypeSpec(
             slice(21, 24),
             "Vertex 8 coordinates :math:`(x_8, y_8, z_8)`",
         ),
-        _Param(
-            "facet_1",
-            24,
-            "Face 1 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
-        ),
-        _Param(
-            "facet_2",
-            25,
-            "Face 2 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
-        ),
-        _Param(
-            "facet_3",
-            26,
-            "Face 3 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
-        ),
-        _Param(
-            "facet_4",
-            27,
-            "Face 4 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
-        ),
-        _Param(
-            "facet_5",
-            28,
-            "Face 5 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
-        ),
-        _Param(
-            "facet_6",
-            29,
-            "Face 6 descriptor: a four-digit integer of the corners that define the face, or 0 if unused",
-            type=_ArbFacet,
-            cast=int,
+        *(
+            _Param(
+                f"facet_{n}",
+                23 + n,
+                f"The descriptor of face {n}, a four-digit integer of the corners that define the face, or 0 if unused",
+                type=_ArbFacet,
+                cast=int,
+            )
+            for n in range(1, 7)
         ),
     ],
 )
