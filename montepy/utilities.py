@@ -2,11 +2,12 @@
 
 from montepy.constants import BLANK_SPACE_CONTINUE
 from collections.abc import Callable
-from montepy._check_value import args_checked
+from montepy._check_value import args_checked, check_type_and_value
 from montepy.exceptions import *
 import montepy.types as ty
 
 import functools
+import operator
 import re
 
 """
@@ -71,6 +72,52 @@ def is_comment(line: str):
     return blank_comment
 
 
+def _check_prop_type(obj, prop_name, value, types):
+    """Checks a value being set on a property with the same machinery as :func:`args_checked`.
+
+    Parameters
+    ----------
+    obj : object
+        The object whose property is being set.
+    prop_name : str
+        The name of the property.
+    value : object
+        The value being set.
+    types : type, tuple, typing.Annotated
+        The allowed types. A tuple is treated as a union of its members (``None`` meaning
+        ``NoneType``), and an empty tuple means the type of ``obj``.
+        Otherwise this is any annotation that ``args_checked`` accepts, including ``typing.Annotated``
+        with value restrictions.
+
+    Raises
+    ------
+    TypeError
+        If the value is not of an allowed type.
+    ValueError
+        If the value violates a restriction in an ``Annotated`` type.
+    """
+    if isinstance(types, tuple):
+        if len(types) == 0:
+            types = type(obj)
+        else:
+            types = functools.reduce(
+                operator.or_, (type(None) if t is None else t for t in types)
+            )
+    check_type_and_value(f"{type(obj).__name__}.{prop_name}", prop_name, value, types)
+
+
+def _coerce_prop_value(value, base_type):
+    """Converts a value being set on a property to ``base_type``.
+
+    This uses an exact type match, not ``isinstance``,
+    so subclasses (e.g., ``numpy.float64``) are stored as ``base_type``.
+    ``None`` is never converted.
+    """
+    if base_type is not None and value is not None and type(value) is not base_type:
+        return base_type(value)
+    return value
+
+
 def make_prop_val_node(
     hidden_param, types=None, base_type=None, validator=None, deletable=False
 ):
@@ -80,14 +127,23 @@ def make_prop_val_node(
     set the value property of the underlying ValueNode.
     By default the property is not settable unless types is set.
 
+    .. versionchanged:: 1.6.0
+        ``types`` is now checked like the annotations for :func:`~montepy.utilities.args_checked`.
+        It can use ``typing.Annotated`` with value restrictions,
+        and a bad value raises the same errors as ``args_checked``.
+        Values that are a subclass of ``base_type`` (e.g., ``numpy.float64``) are now converted to ``base_type``.
+
     Parameters
     ----------
     hidden_param : str
         The string representing the parameter name of the internally
         stored ValueNode.
-    types : type, tuple
-        the acceptable types for the settable, which is passed to
-        isinstance. If an empty tuple will be type(self).
+    types : type, tuple, typing.Annotated
+        the acceptable types for the settable. This is checked in the same way as
+        the annotations for :func:`~montepy.utilities.args_checked`,
+        so ``typing.Annotated`` with value restrictions is allowed.
+        A tuple is treated as a union of its members (use ``None`` for ``NoneType``).
+        If an empty tuple will be type(self).
     validator : collections.abc.Callable
         A validator function to run on values before setting. Must
         accept func(self, value).
@@ -114,19 +170,8 @@ def make_prop_val_node(
 
             @needs_full_cst
             def setter(self, value):
-                nonlocal types
-                if isinstance(types, tuple) and len(types) == 0:
-                    types = type(self)
-                if not isinstance(value, types):
-                    raise TypeError(
-                        f"{func.__name__} must be of type: {types}. {value} given."
-                    )
-                if (
-                    base_type is not None
-                    and value is not None
-                    and not isinstance(value, base_type)
-                ):
-                    value = base_type(value)
+                _check_prop_type(self, func.__name__, value, types)
+                value = _coerce_prop_value(value, base_type)
                 if validator:
                     validator(self, value)
                 node = getattr(self, hidden_param)
@@ -155,14 +200,23 @@ def make_prop_pointer(
 
     Note this can also be used for almost any circumstance as everything in python is a pointer.
 
+    .. versionchanged:: 1.6.0
+        ``types`` is now checked like the annotations for :func:`~montepy.utilities.args_checked`.
+        It can use ``typing.Annotated`` with value restrictions,
+        and a bad value raises the same errors as ``args_checked``.
+        Values that are a subclass of ``base_type`` (e.g., ``numpy.float64``) are now converted to ``base_type``.
+
     Parameters
     ----------
     hidden_param : str
         The string representing the parameter name of the internally
         stored ValueNode.
-    types : type, tuple
-        the acceptable types for the settable, which is passed to
-        isinstance, if an empty tuple is provided the type will be self.
+    types : type, tuple, typing.Annotated
+        the acceptable types for the settable. This is checked in the same way as
+        the annotations for :func:`~montepy.utilities.args_checked`,
+        so ``typing.Annotated`` with value restrictions is allowed.
+        A tuple is treated as a union of its members (use ``None`` for ``NoneType``).
+        If an empty tuple is provided the type will be self.
     validator : collections.abc.Callable
         A validator function to run on values before setting. Must
         accept func(self, value).
@@ -187,13 +241,8 @@ def make_prop_pointer(
             def setter(self, value):
                 if hasattr(self, "_not_parsed"):
                     self.full_parse()
-                nonlocal types
-                if isinstance(types, tuple) and len(types) == 0:
-                    types = type(self)
-                if not isinstance(value, types):
-                    raise TypeError(f"{func.__name__} must be of type: {types}")
-                if base_type is not None and not isinstance(value, base_type):
-                    value = base_type(value)
+                _check_prop_type(self, func.__name__, value, types)
+                value = _coerce_prop_value(value, base_type)
                 if validator:
                     validator(self, value)
                 setattr(self, hidden_param, value)
