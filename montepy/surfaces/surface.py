@@ -211,11 +211,7 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         base_func.__name__ = param.name
         base_func.__doc__ = base_func.__doc__.format(description=param.description)
 
-        def setter(self, value):
-            getattr(self, attr_name).value = param.cast(value)
-
-        setter = metacls.check_setter(setter, param, owner, param.type)
-        return make_prop_val_node(attr_name)(base_func).setter(setter)
+        return make_prop_val_node(attr_name, param.type, param.cast)(base_func)
 
     @classmethod
     def check_setter(metacls, setter, param, owner, annotation):
