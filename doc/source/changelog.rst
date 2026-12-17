@@ -20,10 +20,6 @@ MontePy Changelog
 * Added :meth:`~montepy.numbered_object_collection.NumberedObjectCollection.get_by_comment` to find numbered objects by comment text or regular expression (:issue:`982`).
 * Added ``HalfSpace.mcnp_str`` and ``HalfSpace.format_for_mcnp_input`` to print just a cell's geometry as it would appear in an MCNP input (:issue:`942`).
 
-* Surface parameters such as ``radius`` can now be set with any ``numbers.Real``, including numpy scalars.
-
-* Added :func:`montepy.types.one_of` for restricting an argument to a set of values.
-
 **Bugs Fixed**
 
 * Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points (:issue:`1073`).
