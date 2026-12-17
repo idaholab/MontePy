@@ -32,6 +32,8 @@ MontePy Changelog
 * Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers.
 * Fixed the properties of an ``Ellipsoid`` with a negative radius returning values with the wrong meaning. They now raise an error until that form is supported.
 * Fixed the ``sign`` of a cone being read as a float, and accepting floats when set.
+* Fixed ``Torus.major_radius`` rejecting negative values, which MCNP allows for degenerate tori.
+* Fixed the documentation of ``Torus.minor_radius_1`` and ``Torus.minor_radius_2`` having their directions swapped.
 
 **Performance Improvement**
 

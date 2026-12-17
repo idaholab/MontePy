@@ -2483,7 +2483,7 @@ _torus_spec = _SurfaceTypeSpec(
             "major_radius",
             3,
             "Major radius :math:`A`: distance from the torus center to the tube center",
-            type=ty.NonNegativeReal,
+            type=ty.Real,
             aliases={"A": "Alias for :attr:`major_radius`"},
         ),
         _Param(
@@ -2495,14 +2495,14 @@ _torus_spec = _SurfaceTypeSpec(
         _Param(
             "minor_radius_1",
             4,
-            "Minor radius :math:`B` perpendicular to the torus axis",
+            "Radius :math:`B` of the tube's cross-section, parallel to the axis of symmetry (e.g., in the :math:`z` direction for TZ)",
             type=ty.NonNegativeReal,
             aliases={"B": "Alias of :attr:`minor_radius_1`"},
         ),
         _Param(
             "minor_radius_2",
             5,
-            "Minor radius :math:`C` parallel to the torus axis",
+            "Radius :math:`C` of the tube's cross-section, perpendicular to the axis of symmetry (e.g., in the :math:`x`-:math:`y` plane for TZ)",
             type=ty.NonNegativeReal,
             aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
@@ -2593,14 +2593,62 @@ class Torus(Surface, metaclass=_SurfaceClassFactory, spec=_torus_spec):
 
 _x_torus_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.TX},
+    params=[
+        _Param(
+            "minor_radius_1",
+            4,
+            "Radius :math:`B` of the tube's cross-section in the :math:`x` direction",
+            type=ty.NonNegativeReal,
+            aliases={"B": "Alias of :attr:`minor_radius_1`"},
+        ),
+        _Param(
+            "minor_radius_2",
+            5,
+            "Radius :math:`C` of the tube's cross-section in the :math:`y`-:math:`z` plane",
+            type=ty.NonNegativeReal,
+            aliases={"C": "Alias of :attr:`minor_radius_2`"},
+        ),
+    ],
 )
 
 _y_torus_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.TY},
+    params=[
+        _Param(
+            "minor_radius_1",
+            4,
+            "Radius :math:`B` of the tube's cross-section in the :math:`y` direction",
+            type=ty.NonNegativeReal,
+            aliases={"B": "Alias of :attr:`minor_radius_1`"},
+        ),
+        _Param(
+            "minor_radius_2",
+            5,
+            "Radius :math:`C` of the tube's cross-section in the :math:`x`-:math:`z` plane",
+            type=ty.NonNegativeReal,
+            aliases={"C": "Alias of :attr:`minor_radius_2`"},
+        ),
+    ],
 )
 
 _z_torus_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.TZ},
+    params=[
+        _Param(
+            "minor_radius_1",
+            4,
+            "Radius :math:`B` of the tube's cross-section in the :math:`z` direction",
+            type=ty.NonNegativeReal,
+            aliases={"B": "Alias of :attr:`minor_radius_1`"},
+        ),
+        _Param(
+            "minor_radius_2",
+            5,
+            "Radius :math:`C` of the tube's cross-section in the :math:`x`-:math:`y` plane",
+            type=ty.NonNegativeReal,
+            aliases={"C": "Alias of :attr:`minor_radius_2`"},
+        ),
+    ],
 )
 
 

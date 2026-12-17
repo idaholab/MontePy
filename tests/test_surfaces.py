@@ -969,13 +969,13 @@ _SCALAR_PROPS = [
     ("1 TX 0 0 0 5 2 2", "x",             0.0, 1.0, False),
     ("1 TX 0 0 0 5 2 2", "y",             0.0, 2.0, False),
     ("1 TX 0 0 0 5 2 2", "z",             0.0, 3.0, False),
-    ("1 TX 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
+    ("1 TX 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
     ("1 TX 0 0 0 5 2 2", "minor_radius_1", 2.0, 1.0, True),
     ("1 TX 0 0 0 5 2 2", "minor_radius_2", 2.0, 1.0, True),
     ("1 TX 0 0 0 5 2 2", "minor_radius",  2.0, 3.0, True),
     # YTorus / ZTorus — spot check major_radius
-    ("1 TY 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
-    ("1 TZ 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
+    ("1 TY 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
+    ("1 TZ 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
     # RPP scalars
     ("1 RPP -1 1 -2 2 -3 3", "x_min", -1.0, -5.0, False),
     ("1 RPP -1 1 -2 2 -3 3", "x_max",  1.0,  5.0, False),
@@ -1519,7 +1519,6 @@ class TestSurfaceParamTypeChecking:
         [
             ("1 S 1 2 3 4", "radius", -1.0),
             ("1 SO 4", "radius", -1),
-            ("1 TZ 1 2 3 4 5 6", "A", -1.0),
             ("1 TZ 1 2 3 4 5 6", "C", -1.0),
             ("1 TZ 1 2 3 4 5 6", "minor_radii", (5, -1)),
             ("1 TZ 1 2 3 4 5 5", "minor_radius", -1.0),
@@ -1807,3 +1806,12 @@ class TestConeSignTypeChecking:
         with pytest.raises(error):
             surf.sign = value
         assert surf.surface_constants == before
+
+
+@pytest.mark.parametrize("attr", ["major_radius", "A"])
+@pytest.mark.parametrize("mnemonic", ["TX", "TY", "TZ"])
+def test_torus_negative_major_radius(mnemonic, attr):
+    # a degenerate torus, MCNP 6.3.1 manual section 5.3.1, note 5
+    surf = surface_builder(f"1 {mnemonic} 0 0 0 10 2 1")
+    setattr(surf, attr, -0.5)
+    assert surface_builder(surf.mcnp_str()).major_radius == -0.5
