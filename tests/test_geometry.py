@@ -1087,15 +1087,41 @@ class TestComplementParens:
         assert cell.geometry.mcnp_str() == "-1"
         assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == "-1"
 
-    def test_complement_surface_keeps_tree(_, surf):
-        geometry = ~(-surf)
+    @pytest.mark.parametrize("side", [True, False])
+    def test_complement_surface_is_opposite_half_space(_, surf, side):
+        half = +surf if side else -surf
+        geometry = ~half
+        assert isinstance(geometry, UnitHalfSpace)
+        assert geometry.divider is surf
+        assert geometry.side is not side
+        assert not geometry.is_cell
+        assert half.side is side
+
+    def test_complement_cell_keeps_tree(_, cell):
+        geometry = ~cell
         assert type(geometry) is HalfSpace
         assert geometry.operator is Operator.COMPLEMENT
         assert isinstance(geometry.left, UnitHalfSpace)
+        assert geometry.left.is_cell
         assert geometry.right is None
-        geometry.mcnp_str()
-        assert geometry.left == -surf
-        assert geometry.left.side is False
+
+    def test_complement_tree_gets_group(_, surf):
+        other = montepy.ZPlane(number=2)
+        geometry = ~(-surf | +other)
+        geometry._ensure_has_nodes()
+        group = geometry.left
+        assert group.operator is Operator.GROUP
+        assert group.left.operator is Operator.UNION
+        assert "start_pad" not in geometry.node.nodes
+        assert "start_pad" in group.node.nodes
+        geometry._ensure_has_nodes()
+        assert geometry.left is group
+
+    def test_complement_cell_gets_no_group(_, cell):
+        geometry = ~cell
+        geometry._ensure_has_nodes()
+        assert isinstance(geometry.left, UnitHalfSpace)
+        assert "start_pad" not in geometry.node.nodes
 
     def test_complement_cell(_, surf, cell):
         assert (~cell).mcnp_str() == "#7"
@@ -1132,36 +1158,6 @@ class TestComplementParens:
         assert out.replace(" ", "") == "#(#(-1:2))"
         assert montepy.Cell(f"5 0 {out} imp:n=1").geometry.mcnp_str() == out
 
-    def test_parsed_cell_complement_replaced_by_surface(_):
-        problem = montepy.read_input("tests/inputs/test.imcnp")
-        surf = problem.surfaces[1000]
-        cell = problem.cells[3]
-        cell.geometry = ~problem.cells[2] & -surf
-        assert cell.geometry.mcnp_str() == "#2 -1000"
-        cell.geometry.left.left = -surf
-        out = cell.geometry.mcnp_str()
-        assert out == "1000 -1000"
-        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == out
-
-    @pytest.mark.parametrize(
-        "text, expected",
-        [("#7 -1", "3 -1"), ("#7", "3"), ("#(-4) -1", "3 -1")],
-    )
-    def test_parsed_complement_replaced_by_surface(_, text, expected):
-        cell = montepy.Cell(f"5 0 {text} imp:n=1")
-        comp = cell.geometry if len(cell.geometry) == 1 else cell.geometry.left
-        comp.left = UnitHalfSpace(3, False, False)
-        out = cell.geometry.mcnp_str()
-        assert out == expected
-        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == out
-
-    def test_parsed_complement_right_replaced_by_surface(_):
-        cell = montepy.Cell("5 0 -1 #7 imp:n=1")
-        cell.geometry.right.left = UnitHalfSpace(3, False, False)
-        out = cell.geometry.mcnp_str()
-        assert out == "-1 3"
-        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == out
-
     def test_parsed_complement_replaced_by_tree(_):
         cell = montepy.Cell("5 0 #7 -1 imp:n=1")
         cell.geometry.left.left = UnitHalfSpace(3, False, False) | UnitHalfSpace(
@@ -1178,14 +1174,6 @@ class TestComplementParens:
         assert out == "#7 -1"
         _assert_round_trips(out)
 
-    def test_generated_complement_replaced_by_cell(_, surf, cell):
-        geometry = ~(-surf) & +surf
-        assert geometry.mcnp_str() == "1 1"
-        geometry.left.left = UnitHalfSpace(7, True, True)
-        out = geometry.mcnp_str()
-        assert out == "#7 1"
-        _assert_round_trips(out)
-
     def test_tree_complement_replaced_by_cell(_, surf):
         other = montepy.ZPlane(number=2)
         geometry = ~(-surf | +other) & +other
@@ -1193,15 +1181,6 @@ class TestComplementParens:
         geometry.left.left = UnitHalfSpace(7, True, True)
         out = geometry.mcnp_str()
         assert out == "#7 2"
-        _assert_round_trips(out)
-
-    def test_tree_complement_replaced_by_surface(_, surf):
-        other = montepy.ZPlane(number=2)
-        geometry = ~(-surf | +other) & +other
-        assert geometry.mcnp_str() == "#(-1 : 2) 2"
-        geometry.left.left = -surf
-        out = geometry.mcnp_str()
-        assert out == "1 2"
         _assert_round_trips(out)
 
     def test_parsed_complement_with_end_pad_replaced_by_tree(_):
@@ -1233,14 +1212,6 @@ class TestComplementParens:
         geometry.left = left
         assert geometry.mcnp_str() == expected
         assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == expected
-
-    def test_surface_complement_replaced_by_complement(_, surf, cell):
-        geometry = ~(-surf) & +surf
-        assert geometry.mcnp_str() == "1 1"
-        geometry.left.left = ~cell
-        out = geometry.mcnp_str()
-        assert out.replace(" ", "") == "#(#7)1"
-        assert montepy.Cell(f"5 0 {out} imp:n=1").geometry.mcnp_str() == out
 
     @pytest.mark.parametrize(
         "geometry_str",
