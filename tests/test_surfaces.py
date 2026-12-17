@@ -1,5 +1,6 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
 import io
+import itertools
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
@@ -1681,7 +1682,7 @@ class TestArbitraryPolyhedronFacets:
         assert facets == [1458, 2367, 1256, 3478, 1234, 5678]
         assert all(type(f) is int for f in facets)
 
-    @pytest.mark.parametrize("value", [1234, 1230, 8765, 8888, 0, np.int64(4321)])
+    @pytest.mark.parametrize("value", [1234, 1230, 8765, 2341, 0, np.int64(4321)])
     def test_set_valid(self, value):
         surf = self.arb()
         surf.facet_1 = value
@@ -1689,6 +1690,24 @@ class TestArbitraryPolyhedronFacets:
         tokens = output.split()
         assert tokens[-6:-4] == [str(value), "2367"]
         assert montepy.ArbitraryPolyhedron(output).facet_1 == value
+
+    def test_all_valid_facets(self):
+        corners = range(1, 9)
+        expected = {0}
+        for a, b, c in itertools.permutations(corners, 3):
+            expected.add(int(f"{a}{b}{c}0"))
+        for face in itertools.permutations(corners, 4):
+            expected.add(int("".join(map(str, face))))
+        assert len(expected) == 2017
+        surf = self.arb()
+        accepted = set()
+        for value in range(10_000):
+            try:
+                surf.facet_1 = value
+            except ValueError:
+                continue
+            accepted.add(value)
+        assert accepted == expected
 
     def test_set_to_self(self):
         surf = self.arb()
@@ -1700,12 +1719,15 @@ class TestArbitraryPolyhedronFacets:
         [
             (1234.5, TypeError, "not of type"),
             ("1234", TypeError, "not of type"),
-            (-7, ValueError, 'less than "0"'),
-            (99999, ValueError, 'greater than "8888"'),
-            (8889, ValueError, 'greater than "8888"'),
-            (123, ValueError, "corner numbers"),
-            (1034, ValueError, "corner numbers"),
-            (1239, ValueError, "corner numbers"),
+            (-7, ValueError, "four digits"),
+            (99999, ValueError, "four digits"),
+            (123, ValueError, "four digits"),
+            (1239, ValueError, "from 1 to 8"),
+            (1034, ValueError, "only the last"),
+            (1200, ValueError, "only the last"),
+            (1111, ValueError, "repeated"),
+            (1231, ValueError, "repeated"),
+            (1120, ValueError, "repeated"),
         ],
     )
     def test_set_invalid(self, value, error, message):

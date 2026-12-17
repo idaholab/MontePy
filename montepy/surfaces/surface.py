@@ -5,7 +5,6 @@ import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 import math
-import re
 import numpy as np
 from typing import Annotated, Any, Union
 import warnings
@@ -3392,22 +3391,29 @@ class Wedge(Surface, metaclass=_SurfaceClassFactory, spec=_wedge_spec):
 # ---------------------------------------------------------------------------
 
 
-def _arb_facet_descriptor(func_name, name, value):
-    # three corners from 1-8, and an optional fourth which is 0 if unused
-    if not re.fullmatch(r"0|[1-8]{3}[0-8]", str(value)):
+def _validate_arb_facet(func_name, name, value):
+    def fail(reason):
         raise ValueError(
-            f'Unable to set "{name}" for "{func_name}" to "{value}" since it must be 0, '
-            "or four digits of corner numbers from 1 to 8 (the last digit may be 0)"
+            f'Unable to set "{name}" for "{func_name}" to "{value}" since {reason}'
         )
 
+    if value == 0:  # an unused face
+        return
+    if not 1000 <= value <= 9999:
+        fail("it must be 0, or four digits of corner numbers")
+    corners = [int(digit) for digit in str(value)]
+    if any(corner > 8 for corner in corners):
+        fail("corners are numbered from 1 to 8")
+    # a triangular face has 0 for its fourth corner
+    if corners[-1] == 0:
+        corners.pop()
+    if 0 in corners:
+        fail("only the last corner can be 0, for a triangular face")
+    if len(set(corners)) != len(corners):
+        fail("a corner is repeated")
 
-_ArbFacet = Annotated[
-    ty.Integral,
-    ty.non_negative,
-    ty.less_than(8888, equality=True),
-    # the valid values aren't contiguous, so the bounds alone aren't enough
-    _arb_facet_descriptor,
-]
+
+_ArbFacet = Annotated[ty.Integral, _validate_arb_facet]
 
 _arb_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.ARB},
