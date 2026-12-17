@@ -26,14 +26,14 @@ MontePy Changelog
 
 **Bugs Fixed**
 
-* Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points.
-* Fixed valid short forms of ``BOX``, ``RHP``, ``HEX``, and ``REC`` surfaces being rejected.
-* Fixed ``find_duplicate_surfaces`` crashing when surfaces of the same type had different numbers of surface constants.
-* Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers.
-* Fixed the properties of an ``Ellipsoid`` with a negative radius returning values with the wrong meaning. They now raise an error until that form is supported.
-* Fixed the ``sign`` of a cone being read as a float, and accepting floats when set.
-* Fixed ``Torus.major_radius`` rejecting negative values, which MCNP allows for degenerate tori.
-* Fixed the documentation of ``Torus.minor_radius_1`` and ``Torus.minor_radius_2`` having their directions swapped.
+* Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points (:issue:`1073`).
+* Fixed valid short forms of ``BOX``, ``RHP``, ``HEX``, and ``REC`` surfaces being rejected (:pull:`1074`).
+* Fixed ``find_duplicate_surfaces`` crashing when surfaces of the same type had different numbers of surface constants (:pull:`1074`).
+* Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers (:pull:`1074`).
+* Fixed the properties of an ``Ellipsoid`` with a negative radius returning values with the wrong meaning. They now raise an error until that form is supported (:pull:`1074`).
+* Fixed the ``sign`` of a cone being read as a float, and accepting floats when set (:pull:`1074`).
+* Fixed ``Torus.major_radius`` rejecting negative values, which MCNP allows for degenerate tori (:pull:`1074`).
+* Fixed the documentation of ``Torus.minor_radius_1`` and ``Torus.minor_radius_2`` having their directions swapped (:pull:`1074`).
 
 **Performance Improvement**
 
