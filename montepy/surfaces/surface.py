@@ -2019,7 +2019,7 @@ class ZCone(ConeOnAxis, metaclass=_SurfaceClassFactory, spec=_z_cone_spec):
 
     .. math::
 
-        x^2 + y^2 - t^2 (z - y_0)^2 = 0
+        x^2 + y^2 - t^2 (z - z_0)^2 = 0
 
     The optional last surface constant selects a single nappe
     (``+1`` upper, ``-1`` lower); omitting it gives both nappes.
@@ -2291,37 +2291,37 @@ _axis_aligned_quadric_spec = _SurfaceTypeSpec(
         _Param(
             "A",
             0,
-            r"Coefficient :math:`A` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`A` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "B",
             1,
-            r"Coefficient :math:`B` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`B` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "C",
             2,
-            r"Coefficient :math:`C` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`C` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "D",
             3,
-            r"Coefficient :math:`D` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`D` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "E",
             4,
-            r"Coefficient :math:`E` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`E` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "F",
             5,
-            r"Coefficient :math:`F` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Coefficient :math:`F` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "G",
             6,
-            r"Constant :math:`G` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
+            r"Constant :math:`G` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0`",
         ),
         _Param(
             "x",
@@ -2358,7 +2358,7 @@ class AxisAlignedQuadric(
     .. math::
 
         A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2
-        + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0
+        + 2D(x-x_0) + 2E(y-y_0) + 2F(z-z_0) + G = 0
 
     .. versionadded:: 1.4.0
 
