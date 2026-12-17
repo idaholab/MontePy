@@ -3246,25 +3246,40 @@ _ellipsoid_spec = _SurfaceTypeSpec(
         _Param(
             "focus_1",
             slice(0, 3),
-            "First focus coordinates :math:`(v_{1x}, v_{1y}, v_{1z})`",
+            "First focus coordinates :math:`(v_{1x}, v_{1y}, v_{1z})`, or the center if :attr:`semi_major_axis` is negative",
         ),
         _Param(
             "focus_2",
             slice(3, 6),
-            "Second focus coordinates :math:`(v_{2x}, v_{2y}, v_{2z})`",
+            "Second focus coordinates :math:`(v_{2x}, v_{2y}, v_{2z})`, or the major axis vector if :attr:`semi_major_axis` is negative",
         ),
         _Param(
             "semi_major_axis",
             6,
-            "Semi-major axis length :math:`r_m` (positive) or half the distance between foci (negative)",
+            "If positive, the major radius length. If negative, its magnitude is the minor radius length.",
         ),
     ],
 )
 
 
 class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
-    """Represents macrobody ELL: an ellipsoid defined by two foci and a
-    semi-major axis length.
+    """Represents macrobody ELL: an ellipsoid of revolution about its major axis.
+
+    The meaning of the surface constants depends on the sign of the last one, :math:`r`:
+
+    * If :math:`r > 0`: :attr:`focus_1` and :attr:`focus_2` are the coordinates of the two foci,
+      and :attr:`semi_major_axis` is the major radius length.
+    * If :math:`r < 0`: :attr:`focus_1` is the coordinates of the center,
+      :attr:`focus_2` is the major axis vector (from the center to a vertex),
+      and :attr:`semi_major_axis` is the *minor* radius length, as a negative number.
+
+    MCNP Manual references
+    ----------------------
+
+    .. mcnp-manuals::
+
+       :631sub: 5.3.4.8
+       :63sub: 5.3.4.8
 
     .. versionadded:: 1.4.0
 
