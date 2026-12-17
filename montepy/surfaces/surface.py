@@ -745,6 +745,9 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
                 continue
             if surface.old_periodic_surface:
                 continue
+            # the same type of surface can be given in forms of different lengths
+            if len(surface.surface_constants) != len(self.surface_constants):
+                continue
             if (self.transform is None) != (surface.transform is None):
                 continue
             if self.transform and not self.transform.equivalent(
@@ -2734,6 +2737,7 @@ class ZTorus(Torus, metaclass=_SurfaceClassFactory, spec=_z_torus_spec):
 
 _box_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.BOX},
+    counts=(9, 12),
     params=[
         _Param(
             "corner",
@@ -2754,6 +2758,7 @@ _box_spec = _SurfaceTypeSpec(
             "edge_3",
             slice(9, 12),
             "Third edge vector :math:`\\mathbf{a}_3` of the box",
+            counts=(12,),
         ),
     ],
 )
@@ -2763,11 +2768,14 @@ class Box(Surface, metaclass=_SurfaceClassFactory, spec=_box_spec):
     """Represents macrobody BOX: a general orthogonal box defined by a corner
     point and three edge vectors.
 
+    If only two edge vectors are given (9 surface constants) the box is infinite
+    along the normal to those edges, and :attr:`edge_3` is ``None``.
+
     .. versionadded:: 1.4.0
 
     .. versionchanged:: 1.6.0
 
-        Added ``jit_parse`` parameter
+        Added ``jit_parse`` parameter, and support for infinite boxes with 9 surface constants.
 
     Parameters
     ----------
@@ -2971,6 +2979,7 @@ class RightCircularCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rcc_s
 
 _rhp_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.RHP, SurfaceType.HEX},
+    counts=(9, 15),
     params=[
         _Param(
             "x",
@@ -3006,11 +3015,13 @@ _rhp_spec = _SurfaceTypeSpec(
             "facet_vector_2",
             slice(9, 12),
             "Second facet vector from base center to a flat-face midpoint",
+            counts=(15,),
         ),
         _Param(
             "facet_vector_3",
             slice(12, 15),
             "Third facet vector from base center to a flat-face midpoint",
+            counts=(15,),
         ),
     ],
 )
@@ -3020,11 +3031,14 @@ class RightHexagonalPrism(Surface, metaclass=_SurfaceClassFactory, spec=_rhp_spe
     """Represents macrobodies RHP and HEX: a right hexagonal prism defined by
     a base center, height vector, and three facet vectors.
 
+    A regular hexagonal prism can be given with only the first facet vector (9 surface constants),
+    in which case :attr:`facet_vector_2` and :attr:`facet_vector_3` are ``None``.
+
     .. versionadded:: 1.4.0
 
     .. versionchanged:: 1.6.0
 
-        Added ``jit_parse`` parameter
+        Added ``jit_parse`` parameter, and support for regular prisms with 9 surface constants.
 
     Parameters
     ----------
@@ -3045,6 +3059,7 @@ class RightHexagonalPrism(Surface, metaclass=_SurfaceClassFactory, spec=_rhp_spe
 
 _rec_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.REC},
+    counts=(10, 12),
     params=[
         _Param(
             "x",
@@ -3080,6 +3095,14 @@ _rec_spec = _SurfaceTypeSpec(
             "semi_minor_axis",
             slice(9, 12),
             "Semi-minor axis vector :math:`\\mathbf{r}_2` of the elliptical cross-section",
+            counts=(12,),
+        ),
+        _Param(
+            "semi_minor_radius",
+            9,
+            "Semi-minor axis length of the elliptical cross-section, for a surface given with 10 surface constants",
+            type=ty.NonNegativeReal,
+            counts=(10,),
         ),
     ],
 )
@@ -3089,11 +3112,17 @@ class RightEllipticalCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rec
     """Represents macrobody REC: a right elliptical cylinder defined by a base
     center, height vector, and semi-axis vectors.
 
+    The second axis can be given as a vector (12 surface constants), available as
+    :attr:`semi_minor_axis`, or as only a length (10 surface constants),
+    available as :attr:`semi_minor_radius`.
+    Whichever is not used is ``None``.
+
     .. versionadded:: 1.4.0
 
     .. versionchanged:: 1.6.0
 
-        Added ``jit_parse`` parameter
+        Added ``jit_parse`` parameter, support for 10 surface constants,
+        and :attr:`semi_minor_radius`.
 
     Parameters
     ----------

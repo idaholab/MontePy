@@ -1579,3 +1579,85 @@ class TestThreePointPlane:
         surf.D = 42
         surf.normal = (1, 2, 3)
         assert GeneralPlane(surf.mcnp_str()).surface_constants == [1, 2, 3, 42]
+
+
+class TestShortSurfaceForms:
+    """Surfaces that MCNP allows to be given with fewer surface constants.
+
+    Examples are taken from the MCNP 6.3.1 manual, section 5.3.4,
+    except for the 10 entry REC, which is from the MCNP 6.2 manual, section 3.2.2.4.6.
+    """
+
+    @pytest.mark.parametrize(
+        "text, num",
+        [
+            ("1 BOX -0.5 -1 -1.5 1 0 0 0 2 0", 9),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", 9),
+            ("1 HEX 6.0 0 -1.5 0 0 3 0.5 0 0", 9),
+            ("1 REC 0 -5 0 0 10 0 4 0 0 2", 10),
+        ],
+    )
+    def test_parse_and_round_trip(self, text, num):
+        surf = surface_builder(text)
+        constants = surf.surface_constants
+        assert len(constants) == num
+        surf.validate()
+        setattr(surf, "corner" if "BOX" in text else "center", (7, 8, 9))
+        assert surface_builder(surf.mcnp_str()).surface_constants == (
+            surf.surface_constants
+        )
+
+    @pytest.mark.parametrize(
+        "text, attr",
+        [
+            ("1 BOX -0.5 -1 -1.5 1 0 0 0 2 0", "edge_3"),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", "facet_vector_2"),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", "facet_vector_3"),
+            ("1 REC 0 -5 0 0 10 0 4 0 0 2", "semi_minor_axis"),
+            ("1 REC 7.5 0 -1.5 0 0 3 0.25 0 0 0 0.5 0", "semi_minor_radius"),
+        ],
+    )
+    def test_absent_parameters(self, text, attr):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        assert getattr(surf, attr) is None
+        value = 1.0 if attr == "semi_minor_radius" else (1, 2, 3)
+        with pytest.raises(IllegalState, match=attr):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == before
+
+    def test_rec_minor_radius(self):
+        surf = surface_builder("1 REC 0 -5 0 0 10 0 4 0 0 2")
+        assert surf.semi_major_axis == (4.0, 0.0, 0.0)
+        assert surf.semi_minor_radius == 2.0
+        surf.semi_minor_radius = 3
+        assert surface_builder(surf.mcnp_str()).semi_minor_radius == 3.0
+        with pytest.raises(ValueError):
+            surf.semi_minor_radius = -1
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "1 BOX 1 2 3 4 5 6 7 8 9 10",
+            "1 RHP 1 2 3 4 5 6 7 8 9 10 11 12",
+            "1 REC 1 2 3 4 5 6 7 8 9 10 11",
+        ],
+    )
+    def test_invalid_counts(self, text):
+        with pytest.raises(ValueError):
+            surface_builder(text).surface_constants
+
+    @pytest.mark.parametrize(
+        "first, second",
+        [
+            ("P 0 0 1 5", "P 0 0 5 1 0 5 0 1 5"),
+            ("KZ 2 0.25", "KZ 2 0.25 1"),
+            ("BOX 0 0 0 1 0 0 0 1 0", "BOX 0 0 0 1 0 0 0 1 0 0 0 1"),
+        ],
+    )
+    def test_find_duplicates_with_different_forms(self, first, second):
+        surfs = montepy.Surfaces(
+            [surface_builder(f"1 {first}"), surface_builder(f"2 {second}")]
+        )
+        assert surfs[1].find_duplicate_surfaces(surfs, 1e-6) == []
+        assert surfs[2].find_duplicate_surfaces(surfs, 1e-6) == []
