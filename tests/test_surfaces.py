@@ -1782,3 +1782,28 @@ class TestEllipsoidForms:
         assert surf.semi_major_axis is None
         surf.semi_major_axis = 3
         assert surf.semi_major_axis == 3
+
+
+class TestConeSignTypeChecking:
+    cones = ["1 KZ 2 0.25", "1 K/Z 0 0 2 0.25"]
+
+    @pytest.mark.parametrize("text", cones)
+    @pytest.mark.parametrize("sheet", [1, -1])
+    def test_read_as_int(self, text, sheet):
+        surf = surface_builder(f"{text} {sheet}")
+        assert surf.sign == sheet
+        assert type(surf.sign) is int
+        surf.sign = surf.sign
+        assert surface_builder(surf.mcnp_str()).sign == sheet
+
+    @pytest.mark.parametrize("text", cones)
+    @pytest.mark.parametrize(
+        "value, error",
+        [(1.0, TypeError), ("1", TypeError), (0, ValueError), (2, ValueError)],
+    )
+    def test_invalid(self, text, value, error):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        with pytest.raises(error):
+            surf.sign = value
+        assert surf.surface_constants == before

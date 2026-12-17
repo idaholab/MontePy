@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Callable, Sequence
+from collections.abc import Container, Iterable, Callable, Sequence
 from numbers import Real, Integral
 from typing import Annotated, Self, TypeAlias
 
@@ -167,6 +167,40 @@ def greater_than(minimum: Real, equality: bool = False):
 
     def wrapper(func_name, name, x):
         cv.check_greater_than(func_name, name, x, minimum, equality)
+
+    return wrapper
+
+
+def one_of(accepted_values: Container):
+    r"""
+    A higher-order function for use with ``args_checked`` to enforce a value being
+    one of a set of discrete values.
+
+    .. versionadded:: 1.6.0
+
+
+    Examples
+    ^^^^^^^^
+    This can be used to annotate a value
+
+    .. code-block:: python
+
+        import numbers
+        import typing
+        from montepy.utilities import *
+
+        @args_checked
+        def foo(a: typing.Annotated[numbers.Integral, one_of({-1, 1})]):
+            pass
+
+    Parameters
+    ----------
+    accepted_values: Container
+        The values that are allowed.
+    """
+
+    def wrapper(func_name, name, x):
+        cv.check_value(func_name, name, x, accepted_values)
 
     return wrapper
 

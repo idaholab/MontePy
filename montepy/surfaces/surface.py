@@ -1793,6 +1793,59 @@ class ZSphere(SphereOnAxis, metaclass=_SurfaceClassFactory, spec=_z_sphere_spec)
     pass
 
 
+def _build_cone_sign_property():
+    """Builds the property for the optional last entry of a cone, which selects one sheet."""
+
+    @needs_full_ast
+    def getter(self):
+        constants = self._surface_constants
+        if len(constants) <= self._NUM_PARAMS:
+            return None
+        value = constants[self._NUM_PARAMS].value
+        # values are parsed as floats; leave anything invalid as it was read
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        return value
+
+    @needs_full_ast
+    def deleter(self):
+        if len(self._surface_constants) > self._NUM_PARAMS:
+            node = self._surface_constants.pop()
+            self._tree["data"].remove(node)
+
+    @needs_full_ast
+    @args_checked
+    def setter(self, value: Annotated[ty.Integral, ty.one_of({-1, 1})] = None):
+        if value is None:
+            deleter(self)
+        elif len(self._surface_constants) > self._NUM_PARAMS:
+            self._surface_constants[self._NUM_PARAMS].value = int(value)
+        else:
+            node = self._generate_default_node(int, int(value))
+            self._surface_constants.append(node)
+            self._tree["data"].append(node)
+
+    return property(
+        getter,
+        setter,
+        deleter,
+        doc="""The optional sign flag selecting a single nappe of the cone.
+
+        A value of ``+1`` selects the upper nappe and ``-1`` the lower nappe.
+        Returns ``None`` if the flag was not specified in the input.
+        Setting it to ``None``, or deleting it, removes the flag.
+
+        .. versionchanged:: 1.6.0
+
+            This is now always an integer, and is type checked when set.
+
+        Returns
+        -------
+        int or None
+        """,
+    )
+
+
 # ---------------------------------------------------------------------------
 # ConeOnAxis  (KX, KY, KZ)
 # ---------------------------------------------------------------------------
@@ -1856,43 +1909,7 @@ class ConeOnAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_on_axis_spe
     COORDINATE = {SurfaceType.KX: "x", SurfaceType.KY: "y", SurfaceType.KZ: "z"}
     """Maps surface type to the axis name for the cone's apex."""
 
-    @property
-    def sign(self):
-        """The optional sign flag selecting a single nappe of the cone.
-
-        A value of ``+1`` selects the upper nappe and ``-1`` the lower nappe.
-        Returns ``None`` if the flag was not specified in the input.
-
-        Returns
-        -------
-        int or None
-        """
-        sc = self.surface_constants
-        if len(sc) > 2:
-            return sc[2]
-        return None
-
-    @sign.setter
-    @needs_full_ast
-    def sign(self, value):
-        if value is None:
-            del self.sign
-            return
-        if value not in {1, -1}:
-            raise ValueError(f"sign must be +1 or -1. {value} given.")
-        if len(self._surface_constants) > 2:
-            self._surface_constants[2].value = value
-        else:
-            node = self._generate_default_node(int, value)
-            self._surface_constants.append(node)
-            self._tree["data"].append(node)
-
-    @sign.deleter
-    @needs_full_ast
-    def sign(self):
-        if len(self._surface_constants) > 2:
-            node = self._surface_constants.pop()
-            self._tree["data"].remove(node)
+    sign = _build_cone_sign_property()
 
 
 # ---------------------------------------------------------------------------
@@ -2120,43 +2137,7 @@ class ConeParAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_par_axis_s
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    @property
-    def sign(self):
-        """The optional sign flag selecting a single nappe of the cone.
-
-        A value of ``+1`` selects the upper nappe and ``-1`` the lower nappe.
-        Returns ``None`` if the flag was not specified in the input.
-
-        Returns
-        -------
-        int or None
-        """
-        sc = self.surface_constants
-        if len(sc) > 4:
-            return sc[4]
-        return None
-
-    @sign.setter
-    @needs_full_ast
-    def sign(self, value):
-        if value is None:
-            del self.sign
-            return
-        if value not in {1, -1}:
-            raise ValueError(f"sign must be +1 or -1. {value} given.")
-        if len(self._surface_constants) > 4:
-            self._surface_constants[4].value = value
-        else:
-            node = self._generate_default_node(int, value)
-            self._surface_constants.append(node)
-            self._tree["data"].append(node)
-
-    @sign.deleter
-    @needs_full_ast
-    def sign(self):
-        if len(self._surface_constants) > 4:
-            node = self._surface_constants.pop()
-            self._tree["data"].remove(node)
+    sign = _build_cone_sign_property()
 
 
 # ---------------------------------------------------------------------------

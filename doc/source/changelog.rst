@@ -22,6 +22,8 @@ MontePy Changelog
 
 * Surface parameters such as ``radius`` can now be set with any ``numbers.Real``, including numpy scalars.
 
+* Added :func:`montepy.types.one_of` for restricting an argument to a set of values.
+
 **Bugs Fixed**
 
 * Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points.
@@ -29,6 +31,7 @@ MontePy Changelog
 * Fixed ``find_duplicate_surfaces`` crashing when surfaces of the same type had different numbers of surface constants.
 * Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers.
 * Fixed the properties of an ``Ellipsoid`` with a negative radius returning values with the wrong meaning. They now raise an error until that form is supported.
+* Fixed the ``sign`` of a cone being read as a float, and accepting floats when set.
 
 **Performance Improvement**
 

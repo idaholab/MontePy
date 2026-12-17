@@ -167,3 +167,21 @@ def test_negative(val, raise_error):
 
 # for delayed import
 from montepy import Cell
+
+
+@cv.args_checked
+def sheet(a: typing.Annotated[ty.Integral, ty.one_of({-1, 1})]):
+    return a
+
+
+@pytest.mark.parametrize("value", [-1, 1, np.int64(1)])
+def test_one_of_valid(value):
+    assert sheet(value) == value
+
+
+@pytest.mark.parametrize(
+    "value, error", [(0, ValueError), (2, ValueError), (1.0, TypeError)]
+)
+def test_one_of_invalid(value, error):
+    with pytest.raises(error):
+        sheet(value)
