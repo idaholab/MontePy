@@ -1,6 +1,8 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
 import io
+from fractions import Fraction
 from pathlib import Path
+import numpy as np
 import pytest
 
 import montepy
@@ -1452,3 +1454,90 @@ def test_find_duplicate_surfaces():
 def test_surface_deprecation(Class):
     with pytest.warns(DeprecationWarning):
         Class(number=5)
+
+
+class TestSurfaceParamTypeChecking:
+    """Type and value enforcement for the generated surface parameters."""
+
+    @staticmethod
+    def sphere():
+        return montepy.GeneralSphere("1 S 1 2 3 4")
+
+    @pytest.mark.parametrize(
+        "value", [7, 7.0, np.int64(7), np.float32(7), np.float64(7), Fraction(7)]
+    )
+    def test_scalar_accepts_reals(self, value):
+        surf = self.sphere()
+        surf.x = value
+        assert type(surf.x) is float
+        assert surf.surface_constants == [7.0, 2.0, 3.0, 4.0]
+
+    @pytest.mark.parametrize("value", ["7", None, 7j, (7,)])
+    def test_scalar_rejects_non_reals(self, value):
+        surf = self.sphere()
+        with pytest.raises(TypeError):
+            surf.x = value
+        assert surf.surface_constants == [1.0, 2.0, 3.0, 4.0]
+
+    @pytest.mark.parametrize(
+        "value",
+        [(7, 8, 9), [7.0, 8.0, 9.0], (np.int64(7), np.float32(8), Fraction(9))],
+    )
+    def test_tuple_accepts_real_sequences(self, value):
+        surf = self.sphere()
+        surf.center = value
+        assert surf.center == (7.0, 8.0, 9.0)
+        assert all(type(x) is float for x in surf.center)
+
+    @pytest.mark.parametrize(
+        "value, error",
+        [
+            ((7, 8), ValueError),
+            ((7, 8, 9, 10), ValueError),
+            ([], ValueError),
+            ((7, 8, "9"), TypeError),
+            ((7, 8, None), TypeError),
+            (7, TypeError),
+            (None, TypeError),
+        ],
+    )
+    def test_tuple_rejects_bad_values(self, value, error):
+        surf = self.sphere()
+        with pytest.raises(error):
+            surf.center = value
+        assert surf.surface_constants == [1.0, 2.0, 3.0, 4.0]
+
+    def test_tuple_set_before_full_parse(self):
+        surf = self.sphere()
+        surf.center = (7, 8, 9)
+        reparsed = montepy.GeneralSphere(surf.mcnp_str())
+        assert reparsed.surface_constants == [7.0, 8.0, 9.0, 4.0]
+
+    @pytest.mark.parametrize(
+        "text, attr, value",
+        [
+            ("1 S 1 2 3 4", "radius", -1.0),
+            ("1 SO 4", "radius", -1),
+            ("1 TZ 1 2 3 4 5 6", "A", -1.0),
+            ("1 TZ 1 2 3 4 5 6", "C", -1.0),
+            ("1 TZ 1 2 3 4 5 6", "minor_radii", (5, -1)),
+            ("1 TZ 1 2 3 4 5 5", "minor_radius", -1.0),
+        ],
+    )
+    def test_negative_radius_rejected(self, text, attr, value):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        with pytest.raises(ValueError):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == before
+
+    def test_zero_radius_allowed(self):
+        surf = self.sphere()
+        surf.radius = 0
+        assert surf.radius == 0.0
+
+    @pytest.mark.parametrize("value", [np.int64(2), np.float32(2), Fraction(2)])
+    def test_minor_radius_accepts_reals(self, value):
+        surf = montepy.ZTorus("1 TZ 1 2 3 4 5 5")
+        surf.minor_radius = value
+        assert surf.minor_radii == (2.0, 2.0)

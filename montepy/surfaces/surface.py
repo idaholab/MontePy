@@ -2,14 +2,14 @@
 from __future__ import annotations
 import copy
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 import math
 import numpy as np
-from typing import Union
-from numbers import Real
+from typing import Any, Union
 import warnings
 
 import montepy
+import montepy._check_value as cv
 from montepy.data_inputs import transform
 from montepy.exceptions import *
 from montepy.input_parser.surface_parser import JitSurfParser, SurfaceParser
@@ -35,6 +35,8 @@ class _Param:
 
     ``index`` is where the parameter is found in the surface constants:
     an ``int`` for a single value, or a ``slice`` for a tuple of values.
+    ``type`` is the type annotation enforced by ``args_checked`` when the
+    parameter is set. For a tuple it applies to each element.
     ``aliases`` maps additional property names for the same data to their
     descriptions.
     """
@@ -42,9 +44,7 @@ class _Param:
     name: str
     index: int | slice
     description: str
-    types: tuple[type, ...]
-    base_type: type = None
-    validator: Callable = None
+    type: Any = ty.Real
     aliases: dict[str, str] = field(default_factory=dict)
 
     def with_aliases(self):
@@ -129,42 +129,63 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
     def build_params_props(metaclass, namespace, params):
         for param in params:
             if param.is_tuple:
-                namespace[param.name] = metaclass.build_tuple_prop(param)
+                build = metaclass.build_tuple_prop
             else:
-                namespace[param.name] = metaclass.build_scalar_prop(param)
+                build = metaclass.build_scalar_prop
+            namespace[param.name] = build(param, namespace["__qualname__"])
 
     @classmethod
-    def build_tuple_prop(metacls, param):
+    def build_tuple_prop(metacls, param, owner):
         attr_name = f"_{param.name}"
         base_func = metacls.gen_tuple_getter(attr_name)
         base_func.__name__ = param.name
         base_func.__doc__ = base_func.__doc__.format(
-            **{"tuple_str": ", ".join(["float"] * param.length)} | asdict(param)
+            description=param.description,
+            tuple_str=", ".join(["float"] * param.length),
         )
-        setter = metacls.gen_tuple_setter(
-            attr_name,
-            param.length,
-            param.name,
-            param.types,
-            param.base_type,
-            param.validator,
-        )
+
+        def setter(self, value):
+            cv.check_length(
+                f"{owner}.{param.name}", param.name, value, param.length, param.length
+            )
+            # convert everything first so that a failure doesn't leave a partial update
+            converted = [float(x) for x in value]
+            for node, val in zip(getattr(self, attr_name), converted):
+                node.value = val
+
+        setter = metacls.check_setter(setter, param, owner, ty.Sequence[param.type])
         return property(base_func, setter)
 
     @classmethod
-    def build_scalar_prop(metacls, param):
+    def build_scalar_prop(metacls, param, owner):
+        attr_name = f"_{param.name}"
         base_func = metacls.gen_scalar_getter()
         base_func.__name__ = param.name
-        base_func.__doc__ = base_func.__doc__.format(**asdict(param))
-        return make_prop_val_node(
-            f"_{param.name}", param.types, param.base_type, param.validator
-        )(base_func)
+        base_func.__doc__ = base_func.__doc__.format(description=param.description)
+
+        def setter(self, value):
+            getattr(self, attr_name).value = float(value)
+
+        setter = metacls.check_setter(setter, param, owner, param.type)
+        return make_prop_val_node(attr_name)(base_func).setter(setter)
+
+    @classmethod
+    def check_setter(metacls, setter, param, owner, annotation):
+        """Applies ``args_checked`` to a generated setter, using the given annotation."""
+        setter.__name__ = param.name
+        setter.__qualname__ = f"{owner}.{param.name}"
+        setter.__annotations__ = {"value": annotation}
+        return needs_full_ast(args_checked(setter))
 
     @classmethod
     def gen_scalar_getter(meta_class):
         def dummy_function(self) -> float:
             """
             {description}
+
+            .. versionchanged:: 1.6.0
+
+                Can be set with any :class:`numbers.Real`.
 
             Returns
             -------
@@ -181,6 +202,10 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
             """
             {description}
 
+            .. versionchanged:: 1.6.0
+
+                Values are type checked as :class:`numbers.Real`.
+
             Returns
             -------
             tuple[{tuple_str}]
@@ -189,32 +214,6 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
             return tuple(x.value for x in data)
 
         return dummy_tuple_function
-
-    @classmethod
-    def gen_tuple_setter(
-        meta_class, hidden_param, length, name, types, base_type, validator
-    ):
-        # singular element name: strip trailing 's' if the tuple name ends in one
-        elem_name = name[:-1] if name.endswith("s") else name
-
-        def dummy_tuple_setter(self, vals):
-            if not isinstance(vals, (list, tuple)):
-                raise TypeError(f"{name} must be a list or tuple")
-            if len(vals) != length:
-                raise ValueError(f"{name} must have exactly {length} elements")
-            converted = []
-            for val in vals:
-                if types and not isinstance(val, (*types, Real)):
-                    raise TypeError(f"{elem_name} must be a number. {val} given.")
-                if base_type is not None:
-                    val = base_type(val)
-                if validator is not None:
-                    validator(self, val)
-                converted.append(val)
-            for in_val, storage in zip(converted, getattr(self, hidden_param)):
-                storage.value = in_val
-
-        return dummy_tuple_setter
 
 
 class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
@@ -730,16 +729,6 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
 
 # ---------------------------------------------------------------------------
-# Shared validators
-# ---------------------------------------------------------------------------
-
-
-def _enforce_positive_radius(self, value):
-    if value < 0.0:
-        raise ValueError(f"Radius must be positive. {value} given")
-
-
-# ---------------------------------------------------------------------------
 # CylinderOnAxis  (CX, CY, CZ)
 # ---------------------------------------------------------------------------
 
@@ -751,9 +740,7 @@ _cylinder_on_axis_spec = _SurfaceTypeSpec(
             "radius",
             0,
             "The radius :math:`R` of the cylinder",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         )
     ],
 )
@@ -914,16 +901,12 @@ _cylinder_par_axis_spec = _SurfaceTypeSpec(
             "coordinates",
             slice(0, 2),
             "The two off-axis coordinates :math:`(a_1, a_2)` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "radius",
             2,
             "The radius :math:`R` of the cylinder",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
 )
@@ -987,22 +970,16 @@ _x_cylinder_par_axis_spec = _SurfaceTypeSpec(
             "coordinates",
             slice(0, 2),
             r"The off-axis coordinates :math:`(y_0, z_0)` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             0,
             r"The :math:`y`-coordinate :math:`y_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             1,
             r"The :math:`z`-coordinate :math:`z_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: (y - c[0]) ** 2 + (z - c[1]) ** 2 - c[2] ** 2,
@@ -1015,22 +992,16 @@ _y_cylinder_par_axis_spec = _SurfaceTypeSpec(
             "coordinates",
             slice(0, 2),
             r"The off-axis coordinates :math:`(x_0, z_0)` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "x",
             0,
             r"The :math:`x`-coordinate :math:`x_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             1,
             r"The :math:`z`-coordinate :math:`z_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: (x - c[0]) ** 2 + (z - c[1]) ** 2 - c[2] ** 2,
@@ -1043,22 +1014,16 @@ _z_cylinder_par_axis_spec = _SurfaceTypeSpec(
             "coordinates",
             slice(0, 2),
             r"The off-axis coordinates :math:`(x_0, y_0)` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "x",
             0,
             r"The :math:`x`-coordinate :math:`x_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             r"The :math:`y`-coordinate :math:`y_0` of the cylinder axis",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: (x - c[0]) ** 2 + (y - c[1]) ** 2 - c[2] ** 2,
@@ -1170,8 +1135,6 @@ _axis_plane_spec = _SurfaceTypeSpec(
             "location",
             0,
             "The location :math:`D` of the plane along the axis",
-            types=(float, int),
-            base_type=float,
             aliases={
                 "D": "Alias for :attr:`location` following MCNP manual notation (:math:`D`)."
             },
@@ -1231,8 +1194,6 @@ _x_plane_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-intercept :math:`D` of the plane",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: x - c[0],
@@ -1245,8 +1206,6 @@ _y_plane_spec = _SurfaceTypeSpec(
             "y",
             0,
             "The :math:`y`-intercept :math:`D` of the plane",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: y - c[0],
@@ -1259,8 +1218,6 @@ _z_plane_spec = _SurfaceTypeSpec(
             "z",
             0,
             "The :math:`z`-intercept :math:`D` of the plane",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: z - c[0],
@@ -1363,37 +1320,27 @@ _general_plane_spec = _SurfaceTypeSpec(
             "A",
             0,
             "Coefficient :math:`A` in :math:`Ax + By + Cz - D = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "B",
             1,
             "Coefficient :math:`B` in :math:`Ax + By + Cz - D = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "C",
             2,
             "Coefficient :math:`C` in :math:`Ax + By + Cz - D = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "D",
             3,
             "Offset :math:`D` in :math:`Ax + By + Cz - D = 0`",
-            types=(float, int),
-            base_type=float,
             aliases={"offset": "Alias for :attr:`D`"},
         ),
         _Param(
             "normal",
             slice(0, 3),
             "Normal vector :math:`(A, B, C)` of the plane",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: c[0] * x + c[1] * y + c[2] * z - c[3],
@@ -1458,9 +1405,7 @@ _sphere_at_origin_spec = _SurfaceTypeSpec(
             "radius",
             0,
             "The radius :math:`R` of the sphere",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
     equation=lambda x, y, z, c: x**2 + y**2 + z**2 - c[0] ** 2,
@@ -1509,29 +1454,21 @@ _general_sphere_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the sphere center :math:`x_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the sphere center :math:`y_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the sphere center :math:`z_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere",
-            types=(float, int),
-            base_type=float,
             aliases={
                 "coordinates": "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere"
             },
@@ -1540,9 +1477,7 @@ _general_sphere_spec = _SurfaceTypeSpec(
             "radius",
             3,
             "The radius :math:`R` of the sphere",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
     equation=lambda x, y, z, c: (x - c[0]) ** 2
@@ -1592,16 +1527,12 @@ _sphere_on_axis_spec = _SurfaceTypeSpec(
             "location",
             0,
             "The location :math:`x_0` (or :math:`y_0`, or :math:`z_0`) of the sphere center along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "radius",
             1,
             "The radius :math:`R` of the sphere",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
 )
@@ -1655,15 +1586,11 @@ _x_sphere_spec = _SurfaceTypeSpec(
             "location",
             0,
             "The location :math:`x_0` of the sphere center along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "x",
             0,
             "The :math:`x`-coordinate :math:`x_0` of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: (x - c[0]) ** 2 + y**2 + z**2 - c[1] ** 2,
@@ -1676,15 +1603,11 @@ _y_sphere_spec = _SurfaceTypeSpec(
             "location",
             0,
             "The location :math:`y_0` of the sphere center along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             0,
             "The :math:`y`-coordinate :math:`y_0` of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: x**2 + (y - c[0]) ** 2 + z**2 - c[1] ** 2,
@@ -1697,15 +1620,11 @@ _z_sphere_spec = _SurfaceTypeSpec(
             "location",
             0,
             "The location :math:`z_0` of the sphere center along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             0,
             "The :math:`z`-coordinate :math:`z_0` of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: x**2 + y**2 + (z - c[0]) ** 2 - c[1] ** 2,
@@ -1808,15 +1727,11 @@ _cone_on_axis_spec = _SurfaceTypeSpec(
             "apex",
             0,
             "The position :math:`x_0` (or :math:`y_0`, or :math:`z_0`)  of the cone apex along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "t_squared",
             1,
             r"The squared tangent of the half-angle :math:`t^2`",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -1925,15 +1840,11 @@ _x_cone_spec = _SurfaceTypeSpec(
             "apex",
             0,
             "The position :math:`x_0` of the cone apex along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "x",
             0,
             "The :math:`x`-coordinate :math:`x_0` of the cone apex",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: y**2 + z**2 - c[1] * (x - c[0]) ** 2,
@@ -1946,15 +1857,11 @@ _y_cone_spec = _SurfaceTypeSpec(
             "apex",
             0,
             "The position :math:`y_0` of the cone apex along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             0,
             "The :math:`y`-coordinate :math:`y_0` of the cone apex",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: x**2 + z**2 - c[1] * (y - c[0]) ** 2,
@@ -1967,15 +1874,11 @@ _z_cone_spec = _SurfaceTypeSpec(
             "apex",
             0,
             "The position :math:`z_0` of the cone apex along the axis",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             0,
             "The :math:`z`-coordinate :math:`z_0` of the cone apex",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: x**2 + y**2 - c[1] * (z - c[0]) ** 2,
@@ -2090,36 +1993,26 @@ _cone_par_axis_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the cone apex :math:`x_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the cone apex :math:`y_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the cone apex :math:`z_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "apex",
             slice(0, 3),
             "Apex coordinates :math:`(x_0, y_0, z_0)` of the cone",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "t_squared",
             3,
             r"The squared tangent of the half-angle :math:`t^2`",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -2358,78 +2251,56 @@ _axis_aligned_quadric_spec = _SurfaceTypeSpec(
             "A",
             0,
             r"Coefficient :math:`A` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "B",
             1,
             r"Coefficient :math:`B` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "C",
             2,
             r"Coefficient :math:`C` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "D",
             3,
             r"Coefficient :math:`D` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "E",
             4,
             r"Coefficient :math:`E` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "F",
             5,
             r"Coefficient :math:`F` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "G",
             6,
             r"Constant :math:`G` in :math:`A(x-x_0)^2 + B(y-y_0)^2 + C(z-z_0)^2 + D(x-x_0) + E(y-y_0) + F(z-z_0) + G = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "x",
             7,
             "The :math:`x`-coordinate of the reference point :math:`x_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             8,
             "The :math:`y`-coordinate of the reference point :math:`y_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             9,
             "The :math:`z`-coordinate of the reference point :math:`z_0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(7, 10),
             "Reference point :math:`(x_0, y_0, z_0)` of the quadric",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: c[0] * (x - c[7]) ** 2
@@ -2486,71 +2357,51 @@ _general_quadric_spec = _SurfaceTypeSpec(
             "A",
             0,
             r"Coefficient :math:`A` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "B",
             1,
             r"Coefficient :math:`B` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "C",
             2,
             r"Coefficient :math:`C` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "D",
             3,
             r"Coefficient :math:`D` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "E",
             4,
             r"Coefficient :math:`E` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "F",
             5,
             r"Coefficient :math:`F` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "G",
             6,
             r"Coefficient :math:`G` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "H",
             7,
             r"Coefficient :math:`H` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "J",
             8,
             r"Coefficient :math:`J` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "K",
             9,
             r"Constant :math:`K` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
-            types=(float, int),
-            base_type=float,
         ),
     ],
     equation=lambda x, y, z, c: c[0] * x**2
@@ -2609,63 +2460,47 @@ _torus_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate, :math:`x_0`, of the torus center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate, :math:`y_0`, of the torus center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate, :math:`z_0`, of the torus center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Center coordinates :math:`(x_0, y_0, z_0)` of the torus",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "major_radius",
             3,
             "Major radius :math:`A`: distance from the torus center to the tube center",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
             aliases={"A": "Alias for :attr:`major_radius`"},
         ),
         _Param(
             "minor_radii",
             slice(4, 6),
             r"Minor radii :math:`(B, C)` of the tube cross-section",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
         _Param(
             "minor_radius_1",
             4,
             "Minor radius :math:`B` perpendicular to the torus axis",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
             aliases={"B": "Alias of :attr:`minor_radius_1`"},
         ),
         _Param(
             "minor_radius_2",
             5,
             "Minor radius :math:`C` parallel to the torus axis",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
             aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
     ],
@@ -2718,6 +2553,10 @@ class Torus(Surface, metaclass=_SurfaceClassFactory, spec=_torus_spec):
         Setting this property assigns the same value to both
         :attr:`minor_radius_1` and :attr:`minor_radius_2`.
 
+        .. versionchanged:: 1.6.0
+
+            Can be set with any :class:`numbers.Real`.
+
         Returns
         -------
         float
@@ -2738,11 +2577,9 @@ class Torus(Surface, metaclass=_SurfaceClassFactory, spec=_torus_spec):
         return r1
 
     @minor_radius.setter
-    def minor_radius(self, value):
-        if not isinstance(value, (float, int)):
-            raise TypeError(f"minor_radius must be a number. {value} given.")
+    @args_checked
+    def minor_radius(self, value: ty.NonNegativeReal):
         value = float(value)
-        _enforce_positive_radius(self, value)
         self.minor_radius_1 = value
         self.minor_radius_2 = value
 
@@ -2872,29 +2709,21 @@ _box_spec = _SurfaceTypeSpec(
             "corner",
             slice(0, 3),
             "Corner point :math:`(v_x, v_y, v_z)` of the box",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "edge_1",
             slice(3, 6),
             "First edge vector :math:`\\mathbf{a}_1` of the box",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "edge_2",
             slice(6, 9),
             "Second edge vector :math:`\\mathbf{a}_2` of the box",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "edge_3",
             slice(9, 12),
             "Third edge vector :math:`\\mathbf{a}_3` of the box",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -2931,44 +2760,26 @@ _rpp_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.RPP},
     num_param_values=6,
     params=[
-        _Param(
-            "x_min", 0, "Minimum :math:`x` extent", types=(float, int), base_type=float
-        ),
-        _Param(
-            "x_max", 1, "Maximum :math:`x` extent", types=(float, int), base_type=float
-        ),
-        _Param(
-            "y_min", 2, "Minimum :math:`y` extent", types=(float, int), base_type=float
-        ),
-        _Param(
-            "y_max", 3, "Maximum :math:`y` extent", types=(float, int), base_type=float
-        ),
-        _Param(
-            "z_min", 4, "Minimum :math:`z` extent", types=(float, int), base_type=float
-        ),
-        _Param(
-            "z_max", 5, "Maximum :math:`z` extent", types=(float, int), base_type=float
-        ),
+        _Param("x_min", 0, "Minimum :math:`x` extent"),
+        _Param("x_max", 1, "Maximum :math:`x` extent"),
+        _Param("y_min", 2, "Minimum :math:`y` extent"),
+        _Param("y_max", 3, "Maximum :math:`y` extent"),
+        _Param("z_min", 4, "Minimum :math:`z` extent"),
+        _Param("z_max", 5, "Maximum :math:`z` extent"),
         _Param(
             "x_bounds",
             slice(0, 2),
             ":math:`x` bounds :math:`(x_{min}, x_{max})`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y_bounds",
             slice(2, 4),
             ":math:`y` bounds :math:`(y_{min}, y_{max})`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z_bounds",
             slice(4, 6),
             ":math:`z` bounds :math:`(z_{min}, z_{max})`",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -3011,37 +2822,27 @@ _sphere_macrobody_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the sphere center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Center coordinates :math:`(x_0, y_0, z_0)` of the sphere",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "radius",
             3,
             "The radius :math:`R` of the sphere",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
 )
@@ -3083,44 +2884,32 @@ _rcc_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Base center coordinates :math:`(v_x, v_y, v_z)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "height_vector",
             slice(3, 6),
             "Height vector :math:`\\mathbf{h}` from base to top center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "radius",
             6,
             "The radius :math:`R` of the cylinder",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
 )
@@ -3161,57 +2950,41 @@ _rhp_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Base center coordinates :math:`(v_x, v_y, v_z)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "height_vector",
             slice(3, 6),
             "Height vector :math:`\\mathbf{h}` from base to top center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_vector_1",
             slice(6, 9),
             "First facet vector from base center to a flat-face midpoint",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_vector_2",
             slice(9, 12),
             "Second facet vector from base center to a flat-face midpoint",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_vector_3",
             slice(12, 15),
             "Third facet vector from base center to a flat-face midpoint",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -3252,50 +3025,36 @@ _rec_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Base center coordinates :math:`(v_x, v_y, v_z)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "height_vector",
             slice(3, 6),
             "Height vector :math:`\\mathbf{h}` from base to top center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "semi_major_axis",
             slice(6, 9),
             "Semi-major axis vector :math:`\\mathbf{r}_1` of the elliptical cross-section",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "semi_minor_axis",
             slice(9, 12),
             "Semi-minor axis vector :math:`\\mathbf{r}_2` of the elliptical cross-section",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -3336,52 +3095,38 @@ _trc_spec = _SurfaceTypeSpec(
             "x",
             0,
             "The :math:`x`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "y",
             1,
             "The :math:`y`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "z",
             2,
             "The :math:`z`-coordinate of the base center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "center",
             slice(0, 3),
             "Base center coordinates :math:`(v_x, v_y, v_z)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "height_vector",
             slice(3, 6),
             "Height vector :math:`\\mathbf{h}` from base center to top center",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "base_radius",
             6,
             "The radius :math:`r_1` of the base",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
         _Param(
             "top_radius",
             7,
             "The radius :math:`r_2` of the top",
-            types=(float, int),
-            base_type=float,
-            validator=_enforce_positive_radius,
+            type=ty.NonNegativeReal,
         ),
     ],
 )
@@ -3422,22 +3167,16 @@ _ellipsoid_spec = _SurfaceTypeSpec(
             "focus_1",
             slice(0, 3),
             "First focus coordinates :math:`(v_{1x}, v_{1y}, v_{1z})`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "focus_2",
             slice(3, 6),
             "Second focus coordinates :math:`(v_{2x}, v_{2y}, v_{2z})`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "semi_major_axis",
             6,
             "Semi-major axis length :math:`r_m` (positive) or half the distance between foci (negative)",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -3478,29 +3217,21 @@ _wedge_spec = _SurfaceTypeSpec(
             "corner",
             slice(0, 3),
             "Corner vertex :math:`(v_x, v_y, v_z)` of the wedge base",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "edge_1",
             slice(3, 6),
             "First base edge vector :math:`\\mathbf{r}_1`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "edge_2",
             slice(6, 9),
             "Second base edge vector :math:`\\mathbf{r}_2`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "height_vector",
             slice(9, 12),
             "Height vector :math:`\\mathbf{h}` extruding the triangular base",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
@@ -3541,99 +3272,71 @@ _arb_spec = _SurfaceTypeSpec(
             "vertex_1",
             slice(0, 3),
             "Vertex 1 coordinates :math:`(x_1, y_1, z_1)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_2",
             slice(3, 6),
             "Vertex 2 coordinates :math:`(x_2, y_2, z_2)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_3",
             slice(6, 9),
             "Vertex 3 coordinates :math:`(x_3, y_3, z_3)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_4",
             slice(9, 12),
             "Vertex 4 coordinates :math:`(x_4, y_4, z_4)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_5",
             slice(12, 15),
             "Vertex 5 coordinates :math:`(x_5, y_5, z_5)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_6",
             slice(15, 18),
             "Vertex 6 coordinates :math:`(x_6, y_6, z_6)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_7",
             slice(18, 21),
             "Vertex 7 coordinates :math:`(x_7, y_7, z_7)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "vertex_8",
             slice(21, 24),
             "Vertex 8 coordinates :math:`(x_8, y_8, z_8)`",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_1",
             24,
             "Face 1 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_2",
             25,
             "Face 2 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_3",
             26,
             "Face 3 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_4",
             27,
             "Face 4 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_5",
             28,
             "Face 5 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
         _Param(
             "facet_6",
             29,
             "Face 6 descriptor — digit string of up to 4 vertex indices",
-            types=(float, int),
-            base_type=float,
         ),
     ],
 )
