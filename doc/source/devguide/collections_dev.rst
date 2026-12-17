@@ -68,9 +68,17 @@ How the Classes are Built
 
 All of the children of :class:`~montepy.Surface` use the ``montepy.surfaces.surface._SurfaceClassFactory`` metaclass.
 This takes a ``spec`` that is of type ``_SurfaceTypeSpec``,
-which then contains a list of ``_SurfaceParamSpec`` instances.
-The metaclass then adds the given ``_SurfaceParamSpec`` as properties to the class,
+which then contains a list of ``_Param`` instances.
+The metaclass then adds the given ``_Param`` as properties to the class,
 and handles ensuring that the data is properly loaded during parsing.
+
+A ``_Param`` is given a name, the location of its data in the surface constants, and a docstring description.
+The location is an ``int`` for a single value, or a ``slice`` for a tuple of values.
+For example ``_Param("radius", 3, ...)`` or ``_Param("center", slice(0, 3), ...)``.
+
+Parameters are inherited from the parent class.
+A child class's spec only needs to list the parameters that it adds,
+or that it overrides by using the same name (for instance to give a more specific description).
 For more details see the current implementations of existing classes as examples.
 
 
