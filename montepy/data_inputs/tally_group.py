@@ -201,6 +201,29 @@ class TallyGroup(ABC):
     .. versionadded:: 1.6.0b2
     """
 
+    @property
+    @abstractmethod
+    def scored(self) -> FlatGroup:
+        """The cells or surfaces this group scores in, as a :class:`FlatGroup`.
+
+        For a :class:`FlatGroup` this is the group itself. For a
+        :class:`PathGroup` it's the innermost level of the path, since that's
+        the only level that is tallied; the outer levels only say where it is.
+        This lets code handle every group the same way:
+
+        .. code-block:: python
+
+            for group in tally.groups:
+                print(*group.scored.cells, group.scored.is_grouped)
+
+        .. versionadded:: 1.6.0b2
+
+        Returns
+        -------
+        FlatGroup
+        """
+        pass
+
     @abstractmethod
     def __contains__(self, item) -> bool:
         pass
@@ -408,6 +431,20 @@ class FlatGroup(TallyGroup):
         list[int]
         """
         return [number for _, number, _ in self._leaves()]
+
+    @property
+    def scored(self) -> FlatGroup:
+        """This group itself, since all of a :class:`FlatGroup` is scored.
+
+        See :attr:`TallyGroup.scored`.
+
+        .. versionadded:: 1.6.0b2
+
+        Returns
+        -------
+        FlatGroup
+        """
+        return self
 
     @property
     def is_grouped(self):
@@ -775,6 +812,20 @@ class PathGroup(TallyGroup):
     def levels(self):
         """FlatGroup levels, innermost (scored) first."""
         return list(self._levels)
+
+    @property
+    def scored(self) -> FlatGroup:
+        """The innermost level of this path, the only one that is tallied.
+
+        See :attr:`TallyGroup.scored`.
+
+        .. versionadded:: 1.6.0b2
+
+        Returns
+        -------
+        FlatGroup
+        """
+        return self._levels[0]
 
     @property
     def old_numbers(self) -> list[int]:

@@ -478,7 +478,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         object_ids = set()
         numbers = set()
         for group in self._groups:
-            scored = group.levels[0] if isinstance(group, PathGroup) else group
+            scored = group.scored
             for entry, number, _ in scored._leaves():
                 # An unresolved entry is its own number (see
                 # FlatGroup._number_of), so this avoids a slow isinstance
@@ -522,7 +522,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         name = kind.__name__
         found = False
         for group in list(self._groups):
-            scored = group.levels[0] if isinstance(group, PathGroup) else group
+            scored = group.scored
             if not scored._remove_matching(lambda entry: _entry_is(entry, item)):
                 continue
             found = True
@@ -627,8 +627,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
     @staticmethod
     def _scored_entries(group: TallyGroup) -> list:
         """The items (objects or numbers) ``group`` scores: a path's innermost level."""
-        scored = group.levels[0] if isinstance(group, PathGroup) else group
-        return [entry for entry, _, _ in scored._leaves()]
+        return [entry for entry, _, _ in group.scored._leaves()]
 
     def link_to_problem(self, problem, *, deepcopy=False):
         """Links the tally to the parent problem, and its groups to the problem's objects.

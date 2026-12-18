@@ -1932,3 +1932,32 @@ class TestInsideParsedPath:
         t.groups[0].inside(montepy.Cell(number=9))
         t.remove_cell(montepy.Cell(number=1))
         assert t.groups == []
+
+
+class TestScored:
+    """TallyGroup.scored is what a group tallies, for flat and path groups alike."""
+
+    def test_flat_group_scores_itself(self):
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        tally = montepy.CellFluxTally("f44:n 1 (2 3)")
+        problem.tallies.append(tally)
+        for group in tally.groups:
+            assert group.scored is group
+
+    def test_path_group_scores_innermost_level(self):
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        tally = montepy.CellFluxTally("f44:n (1 2 < 3)")
+        problem.tallies.append(tally)
+        (path,) = tally.groups
+        assert path.scored is path.levels[0]
+        assert path.scored.cells == [problem.cells[1], problem.cells[2]]
+
+    def test_same_loop_for_every_group(self):
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        tally = montepy.CellFluxTally("f44:n 1 (2 3) ((1 2) < 3)")
+        problem.tallies.append(tally)
+        result = [
+            ([c.number for c in group.scored.cells], group.scored.is_grouped)
+            for group in tally.groups
+        ]
+        assert result == [([1], False), ([2, 3], True), ([1, 2], True)]

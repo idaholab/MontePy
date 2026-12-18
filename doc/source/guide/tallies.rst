@@ -167,6 +167,12 @@ All three need the tally to be part of a problem, so that its numbers can be
 resolved to objects; a tally that was only just parsed from a string, or
 built by hand, has to be appended to ``problem.tallies`` first.
 
+The examples below read these through
+:attr:`~montepy.data_inputs.tally.TallyGroup.scored`, the cells or surfaces a group
+tallies.
+For a ``FlatGroup`` that's the group itself, and for a ``PathGroup`` it's the
+innermost level, so the same loop works on any tally.
+
 In the simple, "flat" case, a tally just lists cells or surfaces one after another,
 and MCNP creates a separate bin for each one:
 
@@ -175,7 +181,7 @@ and MCNP creates a separate bin for each one:
    # f4:n 1 2 3
    tally = problem.tallies[4]
    for group in tally.groups:
-       print(*group.cells, group.is_grouped)
+       print(*group.scored.cells, group.scored.is_grouped)
 
 .. testoutput::
 
@@ -212,7 +218,7 @@ each group becomes its own entry in ``groups``:
    grouped = montepy.CellFluxTally("f44:n (1 2) (3)")
    problem.tallies.append(grouped)
    for group in grouped.groups:
-       print(*group.cells, group.is_grouped)
+       print(*group.scored.cells, group.scored.is_grouped)
 
 .. testoutput::
 
@@ -274,7 +280,7 @@ Instead it's a separate flag, :attr:`~montepy.Tally.include_total`:
    totaled = montepy.CellFluxTally("f64:n (1 2) (3) T")
    problem.tallies.append(totaled)
    for group in totaled.groups:
-       print(*group.cells, group.is_grouped)
+       print(*group.scored.cells, group.scored.is_grouped)
    print(totaled.include_total)
 
 .. testoutput::
@@ -324,7 +330,7 @@ If you want a group of cells averaged into a single bin instead, use
 .. doctest::
 
    >>> for group in new_tally.groups:
-   ...     print(*group.cells, group.is_grouped)
+   ...     print(*group.scored.cells, group.scored.is_grouped)
    Cell: 1 False
    Cell: 2 False
    Cell: 1 Cell: 3 True
@@ -355,7 +361,7 @@ no longer ``in`` the tally:
 
    >>> new_tally.remove_cell(problem.cells[2])
    >>> for group in new_tally.groups:
-   ...     print(*group.cells, group.is_grouped)
+   ...     print(*group.scored.cells, group.scored.is_grouped)
    Cell: 1 False
    Cell: 1 Cell: 3 True
    >>> problem.cells[2] in new_tally.cells
@@ -369,7 +375,7 @@ removed:
 
    >>> new_tally.remove_cell(problem.cells[1])
    >>> for group in new_tally.groups:
-   ...     print(*group.cells, group.is_grouped)
+   ...     print(*group.scored.cells, group.scored.is_grouped)
    Cell: 3 True
 
 A cell or surface that is only a containment (outer) level of a path isn't scored,
@@ -716,11 +722,24 @@ innermost-to-outermost, e.g. "cell 2, inside cell 5":
    Cell: 2
    Cell: 5
 
-A ``PathGroup`` itself has
+Only the innermost level is tallied; the outer levels only say where it is.
+That level is the group's :attr:`~montepy.data_inputs.tally.TallyGroup.scored`,
+so the loops earlier in this guide also work on a tally with paths:
+
+.. doctest::
+
+   >>> mixed = montepy.CellFluxTally("f94:n 1 (2 < 5)")
+   >>> problem.tallies.append(mixed)
+   >>> for group in mixed.groups:
+   ...     print(*group.scored.cells, group.scored.is_grouped)
+   Cell: 1 False
+   Cell: 2 False
+
+A ``PathGroup`` also has
 :attr:`~montepy.data_inputs.tally.PathGroup.cells_or_surfaces`, which flattens every
 level together, and
 :attr:`~montepy.data_inputs.tally.PathGroup.inner_cells_or_surfaces`, which has just
-the innermost (scored) level.
+the innermost level's objects.
 
 A level can narrow further with a lattice-element index in brackets
 (``[i j k]``), and a universe designator (``u=n``) can stand in for an entire level,
