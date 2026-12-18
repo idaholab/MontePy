@@ -690,9 +690,7 @@ def test_periodic_surface_any_plane_pair(first, second):
     surf, partner = surface_builder(first), surface_builder(second)
     surf.periodic_surface = partner
     assert surf.periodic_surface is partner
-    assert (
-        f"1 -2 {first.split(maxsplit=1)[1]}" in surf.format_for_mcnp_input((6, 3, 0))[0]
-    )
+    assert f"1 -2 {first.split(maxsplit=1)[1]}" in surf.mcnp_str()
 
 
 @pytest.mark.parametrize(
@@ -735,6 +733,18 @@ def test_transform_rejected_on_periodic_surface():
     del surf.periodic_surface
     surf.transform = tr
     assert surf.transform is tr
+
+
+@pytest.mark.parametrize("jit_parse", [True, False])
+@pytest.mark.parametrize("surf_str", ["1 -2 SO 1.0", "1 -2 CZ 1.0", "1 -2 S 0 0 0 1"])
+def test_periodic_non_plane_rejected_on_init(surf_str, jit_parse):
+    with pytest.raises(MalformedInputError, match="must be planes"):
+        Surface(surf_str, jit_parse=jit_parse)
+
+
+@pytest.mark.parametrize("surf_str", ["1 -2 PX 0.0", "1 -2 P 1 0 0 0", "1 5 SO 1.0"])
+def test_periodic_plane_and_transform_accepted_on_init(surf_str):
+    assert Surface(surf_str).number == 1
 
 
 def verify_export(surf):

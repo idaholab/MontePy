@@ -1055,6 +1055,172 @@ def test_halfspace_mcnp_str_parsed(cell_input, expected):
     assert cell.geometry.format_for_mcnp_input((6, 3, 0)) == [expected]
 
 
+def _assert_round_trips(geometry_str):
+    cell = montepy.Cell(f"5 0 {geometry_str} imp:n=1")
+    assert cell.geometry.mcnp_str() == geometry_str
+    assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == geometry_str
+
+
+class TestComplementParens:
+
+    @pytest.fixture
+    def surf(_):
+        return montepy.ZPlane(number=1)
+
+    @pytest.fixture
+    def cell(_):
+        return montepy.Cell(number=7)
+
+    @pytest.mark.parametrize(
+        "side, expected",
+        [(True, "-1"), (False, "1")],
+    )
+    def test_complement_surface(_, surf, side, expected):
+        half = +surf if side else -surf
+        geometry = ~half
+        assert geometry.mcnp_str() == expected
+        _assert_round_trips(expected)
+
+    def test_complement_surface_in_cell(_, surf):
+        cell = montepy.Cell("5 0 -1 imp:n=1")
+        cell.geometry = ~(+surf)
+        assert cell.geometry.mcnp_str() == "-1"
+        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == "-1"
+
+    @pytest.mark.parametrize("side", [True, False])
+    def test_complement_surface_is_opposite_half_space(_, surf, side):
+        half = +surf if side else -surf
+        geometry = ~half
+        assert isinstance(geometry, UnitHalfSpace)
+        assert geometry.divider is surf
+        assert geometry.side is not side
+        assert not geometry.is_cell
+        assert half.side is side
+
+    def test_complement_cell_keeps_tree(_, cell):
+        geometry = ~cell
+        assert type(geometry) is HalfSpace
+        assert geometry.operator is Operator.COMPLEMENT
+        assert isinstance(geometry.left, UnitHalfSpace)
+        assert geometry.left.is_cell
+        assert geometry.right is None
+
+    def test_complement_tree_gets_group(_, surf):
+        other = montepy.ZPlane(number=2)
+        geometry = ~(-surf | +other)
+        geometry._ensure_has_nodes()
+        group = geometry.left
+        assert group.operator is Operator.GROUP
+        assert group.left.operator is Operator.UNION
+        assert "start_pad" not in geometry.node.nodes
+        assert "start_pad" in group.node.nodes
+        geometry._ensure_has_nodes()
+        assert geometry.left is group
+
+    def test_complement_cell_gets_no_group(_, cell):
+        geometry = ~cell
+        geometry._ensure_has_nodes()
+        assert isinstance(geometry.left, UnitHalfSpace)
+        assert "start_pad" not in geometry.node.nodes
+
+    def test_complement_cell(_, surf, cell):
+        assert (~cell).mcnp_str() == "#7"
+        assert (~cell & -surf).mcnp_str() == "#7 -1"
+        _assert_round_trips("#7 -1")
+
+    def test_complement_surface_intersection(_, surf):
+        other = montepy.ZPlane(number=2)
+        geometry = ~(-surf) & +other
+        assert geometry.mcnp_str() == "1 2"
+        _assert_round_trips("1 2")
+
+    @pytest.mark.parametrize(
+        "depth, expected",
+        [(2, "-1"), (3, "1"), (4, "-1")],
+    )
+    def test_nested_complement_surface(_, surf, depth, expected):
+        geometry = -surf
+        for _i in range(depth):
+            geometry = ~geometry
+        assert geometry.mcnp_str() == expected
+        _assert_round_trips(expected)
+
+    def test_complement_group_of_surfaces(_, surf):
+        other = montepy.ZPlane(number=2)
+        geometry = ~(-surf | +other)
+        assert geometry.mcnp_str() == "#(-1 : 2)"
+        _assert_round_trips("#(-1 : 2)")
+
+    def test_double_complement_of_tree(_, surf):
+        other = montepy.ZPlane(number=2)
+        out = (~~(-surf | +other)).mcnp_str()
+        assert out.count("(") == out.count(")")
+        assert out.replace(" ", "") == "#(#(-1:2))"
+        assert montepy.Cell(f"5 0 {out} imp:n=1").geometry.mcnp_str() == out
+
+    def test_parsed_complement_replaced_by_tree(_):
+        cell = montepy.Cell("5 0 #7 -1 imp:n=1")
+        cell.geometry.left.left = UnitHalfSpace(3, False, False) | UnitHalfSpace(
+            4, True, False
+        )
+        out = cell.geometry.mcnp_str()
+        assert out == "#(-3 : 4) -1"
+        _assert_round_trips(out)
+
+    def test_parsed_group_complement_replaced_by_cell(_):
+        cell = montepy.Cell("5 0 #(-3) -1 imp:n=1")
+        cell.geometry.left.left = UnitHalfSpace(7, True, True)
+        out = cell.geometry.mcnp_str()
+        assert out == "#7 -1"
+        _assert_round_trips(out)
+
+    def test_tree_complement_replaced_by_cell(_, surf):
+        other = montepy.ZPlane(number=2)
+        geometry = ~(-surf | +other) & +other
+        assert geometry.mcnp_str() == "#(-1 : 2) 2"
+        geometry.left.left = UnitHalfSpace(7, True, True)
+        out = geometry.mcnp_str()
+        assert out == "#7 2"
+        _assert_round_trips(out)
+
+    def test_parsed_complement_with_end_pad_replaced_by_tree(_):
+        cell = montepy.Cell("5 0 #7 imp:n=1")
+        assert "end_pad" in cell.geometry.node.nodes
+        cell.geometry.left = UnitHalfSpace(3, False, False) | UnitHalfSpace(
+            4, True, False
+        )
+        out = cell.geometry.mcnp_str()
+        assert out == "#(-3 : 4)"
+        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == out
+
+    @pytest.mark.parametrize(
+        "left, expected",
+        [
+            (UnitHalfSpace(7, True, True), "#7"),
+            (
+                UnitHalfSpace(3, False, False) | UnitHalfSpace(4, True, False),
+                "#(-3 : 4)",
+            ),
+        ],
+    )
+    def test_parsed_intersection_changed_to_complement(_, left, expected):
+        cell = montepy.Cell("5 0 -1 2 imp:n=1")
+        geometry = cell.geometry
+        assert "end_pad" in geometry.node.nodes
+        geometry.operator = Operator.COMPLEMENT
+        del geometry.right
+        geometry.left = left
+        assert geometry.mcnp_str() == expected
+        assert montepy.Cell(cell.mcnp_str()).geometry.mcnp_str() == expected
+
+    @pytest.mark.parametrize(
+        "geometry_str",
+        ["#(-1)", "#(1)", "#7", "#(-1 2)", "#(#(-1))", "#(-1) #7 2"],
+    )
+    def test_parsed_complement_round_trip(_, geometry_str):
+        _assert_round_trips(geometry_str)
+
+
 def test_halfspace_mcnp_str_generated():
     cyl = montepy.CylinderOnAxis()
     cyl.number = 10
