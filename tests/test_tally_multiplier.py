@@ -1319,3 +1319,49 @@ class TestAppendFromScratch:
         assert fm.parent_tally is flux
         assert flux.multiplier is fm
         assert flux.scores == fm.bins[0].scores
+
+
+class TestWrittenSpacing:
+    """Regression tests: rebuilt FM bins were written as "(a b )(c d )"."""
+
+    @pytest.fixture
+    def iron(self):
+        problem = montepy.read_input("tests/inputs/test.imcnp")
+        return problem.materials[2]
+
+    def test_bins(self, iron):
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(iron & (Reaction.N_P + Reaction.N_ALPHA))
+        fm.add_bin(2.0 * (iron & Reaction.CAPTURE))
+        assert fm.mcnp_str() == "FM14 (1.0 2 103 : 107) (2.0 2 102)"
+
+    def test_one_bin(self, iron):
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(iron & Reaction.N_P)
+        assert fm.mcnp_str() == "FM14 1.0 2 103"
+
+    def test_reaction_lists(self, iron):
+        ms = MultiplierSet(1.0, iron, [Reaction(16), Reaction(102)])
+        assert ms.mcnp_str() == "1.0 2 (16) (102)"
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(ms)
+        fm.add_bin(iron & Reaction.CAPTURE)
+        assert fm.mcnp_str() == "FM14 (1.0 2 (16) (102)) (1.0 2 102)"
+
+    def test_bin_with_attenuator(self, iron):
+        attenuator = AttenuatorSet(1.0, [AttenuatorLayer(iron, 0.5)])
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(MultiplierBin([iron & Reaction.CAPTURE], attenuator))
+        assert fm.mcnp_str() == "FM14 ((1.0 2 102) (1.0 -1 2 0.5))"
+
+    def test_parsed_trailing_space_kept(self):
+        # Fully parsed, so it isn't just written from its input lines.
+        fm = TallyMultiplier("fm14 (1.0 2 102)  ", jit_parse=False)
+        assert fm.mcnp_str() == "fm14 (1.0 2 102)  "
+
+    def test_round_trip(self, iron):
+        fm = TallyMultiplier(number=14)
+        fm.add_bin(iron & (Reaction.N_P + Reaction.N_ALPHA))
+        fm.add_bin(2.0 * (iron & Reaction.CAPTURE))
+        new = TallyMultiplier(fm.mcnp_str())
+        assert new.bins == fm.bins

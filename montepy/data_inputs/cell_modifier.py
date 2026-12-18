@@ -405,19 +405,6 @@ class CellModifierInput(DataInputAbstract):
             new_vals = self._collect_new_values()
             self.data.update_with_new_values(new_vals)
 
-    def _format_tree(self) -> str:
-        """Formats the syntax tree for printing in an input file.
-
-        By default this runs ``self._tree.format()``.
-
-        Returns
-        -------
-        str
-            a string of the text to write out to the input file (not
-            wrapped yet for MCNP).
-        """
-        return self._tree.format()
-
     @args_checked
     def format_for_mcnp_input(
         self,

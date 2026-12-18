@@ -33,6 +33,20 @@ def _next_key(parent: syntax_node.SyntaxNode, kind: str) -> tuple[str, int]:
     return (kind, max(used, default=-1) + 1)
 
 
+def _strip_added_end_space(text: str, end_rewritten: bool) -> str:
+    """Drop the spaces after a tally card's last entry, if MontePy wrote that entry.
+
+    A value or group MontePy writes gets a space after it, so the next one
+    isn't glued to it, which leaves a trailing space when it's the last one,
+    e.g. ``"F4 1 2 T "``. The nodes keep that space, so an entry added later
+    still gets one; it's only dropped from the text. Spaces that were already
+    in a card that was read are kept.
+    """
+    if end_rewritten:
+        return text.rstrip(" ")
+    return text
+
+
 def _set_end_flag(tally_list: syntax_node.SyntaxNode, flag: str | None) -> None:
     """Write ``flag`` (``"T"`` or ``"C"``, or ``None`` to remove it) after the bins.
 

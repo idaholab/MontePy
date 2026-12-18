@@ -398,9 +398,22 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         self._update_values()
         self._tree.check_for_graveyard_comments()
         with warnings.catch_warnings(record=True) as ws:
-            lines = self.wrap_string_for_mcnp(self._tree.format(), mcnp_version, True)
+            lines = self.wrap_string_for_mcnp(self._format_tree(), mcnp_version, True)
         self._flush_line_expansion_warning(lines, ws)
         return lines
+
+    def _format_tree(self) -> str:
+        """Formats the syntax tree for printing in an input file.
+
+        By default this runs ``self._tree.format()``.
+
+        Returns
+        -------
+        str
+            a string of the text to write out to the input file (not
+            wrapped yet for MCNP).
+        """
+        return self._tree.format()
 
     @args_checked
     def mcnp_str(self, mcnp_version: ty.VersionType = None) -> str:

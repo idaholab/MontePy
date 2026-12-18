@@ -34,6 +34,53 @@ def _make_value_node(value_type, default, padding=" ", never_pad=False):
     return syntax_node.ValueNode(str(default), value_type, padding_node, never_pad)
 
 
+def _last_value_node(nodes) -> syntax_node.ValueNode | None:
+    """The last :class:`ValueNode` written in ``nodes``, or ``None`` if they end in
+    padding, such as a closing parenthesis."""
+    for node in reversed(list(nodes)):
+        if isinstance(node, syntax_node.ValueNode):
+            return node
+        if isinstance(node, syntax_node.PaddingNode):
+            return None
+        if isinstance(node, syntax_node.ListNode):
+            children = node.nodes
+        elif isinstance(node, syntax_node.SyntaxNode):
+            children = node.nodes.values()
+        else:
+            return None
+        if children:
+            return _last_value_node(children)
+    return None
+
+
+def _paren_groups(node_lists) -> list[syntax_node.ListNode]:
+    """Wrap each list of nodes in parentheses, as ``(a b) (c d)``.
+
+    The space a new value is written with is dropped before ``)``, so it isn't
+    written as ``(a b )``. Padding that holds anything else, such as a comment,
+    is kept. Each group but the last is followed by a space, so the groups
+    aren't glued together.
+    """
+    node_lists = list(node_lists)
+    groups = []
+    for i, nodes in enumerate(node_lists):
+        last = _last_value_node(nodes)
+        if (
+            last is not None
+            and last.padding is not None
+            and not last.padding.value.strip()
+            and "\n" not in last.padding.value
+        ):
+            last.padding = None
+        group = syntax_node.ListNode("tally group")
+        group.append(syntax_node.PaddingNode("("))
+        for node in nodes:
+            group.append(node)
+        group.append(syntax_node.PaddingNode(")" if i == len(node_lists) - 1 else ") "))
+        groups.append(group)
+    return groups
+
+
 def _coerce(value) -> ReactionExpression:
     """Wrap a bare ``int`` reaction number in a :class:`Reaction`, or pass through."""
     if isinstance(value, ReactionExpression):
@@ -3137,12 +3184,7 @@ class MultiplierSet(_MaterialPointer):
         if len(self._reactions) == 1:
             node.append(self._reactions[0].node)
         else:
-            for reaction in self._reactions:
-                group = syntax_node.ListNode("tally group")
-                group.append(syntax_node.PaddingNode("("))
-                for n in reaction.node.nodes:
-                    group.append(n)
-                group.append(syntax_node.PaddingNode(")"))
+            for group in _paren_groups(r.node.nodes for r in self._reactions):
                 node.append(group)
         self._node = node
 
@@ -3434,18 +3476,12 @@ class MultiplierBin:
         if self._attenuator is not None:
             items.append(self._attenuator)
         node = syntax_node.ListNode("bin body")
-        wrap_each = len(items) > 1
-        for item in items:
-            item_node = item.node
-            if wrap_each:
-                group = syntax_node.ListNode("tally group")
-                group.append(syntax_node.PaddingNode("("))
-                for n in item_node.nodes:
-                    group.append(n)
-                group.append(syntax_node.PaddingNode(")"))
+        if len(items) > 1:
+            for group in _paren_groups(item.node.nodes for item in items):
                 node.append(group)
-            else:
-                for n in item_node.nodes:
+        else:
+            for item in items:
+                for n in item.node.nodes:
                     node.append(n)
         self._node = node
 
@@ -3946,20 +3982,17 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         if self._bins != self._parsed_bins:
             tally_numbers_node = self._tree["data"]["tally"]
             tally_numbers_node.nodes.clear()
-            wrap_each = len(self._bins) > 1
-            for bin_ in self._bins:
-                bin_node = bin_.node
-                if wrap_each or bin_._own_item_count() > 1:
-                    group = syntax_node.ListNode("tally group")
-                    group.append(syntax_node.PaddingNode("("))
-                    for n in bin_node.nodes:
-                        group.append(n)
-                    group.append(syntax_node.PaddingNode(")"))
+            if len(self._bins) > 1 or any(
+                bin_._own_item_count() > 1 for bin_ in self._bins
+            ):
+                for group in _paren_groups(bin_.node.nodes for bin_ in self._bins):
                     tally_numbers_node.nodes.append(group)
-                else:
-                    for n in bin_node.nodes:
+            else:
+                for bin_ in self._bins:
+                    for n in bin_.node.nodes:
                         tally_numbers_node.nodes.append(n)
             self._parsed_bins = list(self._bins)
+            self._end_rewritten = True
         else:
             for bin_ in self._bins:
                 if bin_._node is not None:
@@ -3969,6 +4002,16 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         if self._flag != self._parsed_flag:
             tally_parser._set_end_flag(self._tree["data"], self._flag)
             self._parsed_flag = self._flag
+            self._end_rewritten = True
+
+    #: Whether MontePy rewrote the end of this card; see
+    #: :func:`~montepy.input_parser.tally_parser._strip_added_end_space`.
+    _end_rewritten = False
+
+    def _format_tree(self) -> str:
+        return tally_parser._strip_added_end_space(
+            super()._format_tree(), self._end_rewritten
+        )
 
     @property
     def _flag(self) -> str | None:

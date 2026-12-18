@@ -1961,3 +1961,63 @@ class TestScored:
             for group in tally.groups
         ]
         assert result == [([1], False), ([2, 3], True), ([1, 2], True)]
+
+
+class TestCardEnd:
+    """Regression tests: a tally card MontePy rewrote ended with a space."""
+
+    @pytest.fixture
+    def problem(self):
+        return montepy.read_input("tests/inputs/test.imcnp")
+
+    def test_built_cells(self, problem):
+        tally = montepy.CellFluxTally(number=14)
+        tally.add_cell(problem.cells[1], problem.cells[2])
+        assert tally.mcnp_str() == "F14 1 2"
+
+    def test_built_group_then_cell(self, problem):
+        # The space dropped from the text is still in the nodes, so a cell
+        # added after the group isn't glued to it.
+        tally = montepy.CellFluxTally(number=14)
+        tally.add_group(problem.cells[1], problem.cells[2])
+        assert tally.mcnp_str() == "F14 (1 2)"
+        tally.add_cell(problem.cells[3])
+        assert tally.mcnp_str() == "F14 (1 2) 3"
+
+    def test_built_path(self, problem):
+        tally = montepy.CellFluxTally(number=14)
+        tally.add_path_group(problem.cells[1]).inside(problem.cells[2])
+        assert tally.mcnp_str() == "F14 (1 < 2)"
+
+    def test_set_and_unset_total(self, problem):
+        tally = montepy.CellFluxTally(number=14)
+        tally.add_cell(problem.cells[1], problem.cells[2])
+        tally.include_total = True
+        assert tally.mcnp_str() == "F14 1 2 T"
+        tally.include_total = False
+        assert tally.mcnp_str() == "F14 1 2"
+
+    def test_parsed_total_removed(self):
+        tally = montepy.CellFluxTally("f14:n 1 2 T")
+        tally.include_total = False
+        assert tally.mcnp_str() == "f14:n 1 2"
+
+    def test_parsed_cell_added(self, problem):
+        tally = montepy.CellFluxTally("f14:n 1 2")
+        tally.add_cell(problem.cells[3])
+        assert tally.mcnp_str() == "f14:n 1 2 3"
+
+    def test_parsed_trailing_space_kept(self):
+        # Fully parsed, so it isn't just written from its input lines.
+        tally = montepy.CellFluxTally("f14:n 1 2   ", jit_parse=False)
+        assert tally.mcnp_str() == "f14:n 1 2   "
+
+    def test_round_trip(self, problem):
+        tally = montepy.CellFluxTally(number=14)
+        tally.add_group(problem.cells[1], problem.cells[2])
+        tally.add_cell(problem.cells[3])
+        tally.include_total = True
+        new = montepy.CellFluxTally(tally.mcnp_str())
+        problem.tallies.append(new)
+        assert [g.old_numbers for g in new.groups] == [[1, 2], [3]]
+        assert new.include_total

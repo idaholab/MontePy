@@ -763,6 +763,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             a is not b for a, b in zip(self._groups, self._groups_in_tree)
         ):
             self._rebuild_bins(bins, group_nodes)
+            self._end_rewritten = True
         # Re-zip a run's shortcuts around its patched values. An unchanged run
         # is left alone, since re-zipping can also absorb neighboring values
         # (e.g. "1 3i 5 6" -> "1 4i 6"), changing the user's text.
@@ -777,6 +778,16 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
                 self._tree["data"], "T" if self._include_total else None
             )
             self._parsed_include_total = self._include_total
+            self._end_rewritten = True
+
+    #: Whether MontePy rewrote the end of this card; see
+    #: :func:`~montepy.input_parser.tally_parser._strip_added_end_space`.
+    _end_rewritten = False
+
+    def _format_tree(self) -> str:
+        return tally_parser._strip_added_end_space(
+            super()._format_tree(), self._end_rewritten
+        )
 
     def _rebuild_bins(self, bins, group_nodes):
         """Rewrite ``bins`` after groups were added or removed.
