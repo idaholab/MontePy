@@ -2428,7 +2428,7 @@ _axis_aligned_quadric_spec = _SurfaceTypeSpec(
     + c[2] * (z - c[9]) ** 2
     + 2 * c[3] * (x - c[7])
     + 2 * c[4] * (y - c[8])
-    + 2 * c[5] * (z - c[10])
+    + 2 * c[5] * (z - c[9])
     + c[6],
 )
 
@@ -2725,8 +2725,8 @@ _x_torus_spec = _SurfaceTypeSpec(
         ),
     ],
     equation=lambda x, y, z, c: (np.sqrt((y - c[1]) ** 2 + (z - c[2]) ** 2) - c[3]) ** 2
-    / c[4] ** 2
-    + (x - c[0]) ** 2 / c[5] ** 2
+    / c[5] ** 2
+    + (x - c[0]) ** 2 / c[4] ** 2
     - 1,
 )
 
@@ -2749,8 +2749,8 @@ _y_torus_spec = _SurfaceTypeSpec(
         ),
     ],
     equation=lambda x, y, z, c: (np.sqrt((x - c[0]) ** 2 + (z - c[2]) ** 2) - c[3]) ** 2
-    / c[4] ** 2
-    + (y - c[1]) ** 2 / c[5] ** 2
+    / c[5] ** 2
+    + (y - c[1]) ** 2 / c[4] ** 2
     - 1,
 )
 
@@ -2773,8 +2773,8 @@ _z_torus_spec = _SurfaceTypeSpec(
         ),
     ],
     equation=lambda x, y, z, c: (np.sqrt((x - c[0]) ** 2 + (y - c[1]) ** 2) - c[3]) ** 2
-    / c[4] ** 2
-    + (z - c[2]) ** 2 / c[5] ** 2
+    / c[5] ** 2
+    + (z - c[2]) ** 2 / c[4] ** 2
     - 1,
 )
 
