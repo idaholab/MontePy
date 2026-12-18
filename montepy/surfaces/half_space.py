@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 
 import montepy
@@ -432,9 +432,7 @@ class HalfSpace:
             # Update trees
             if self.operator in {Operator.INTERSECTION, Operator.UNION}:
                 ret = {"left": self.left.node, "operator": operator}
-            elif self.operator == Operator.COMPLEMENT and isinstance(
-                self.left, UnitHalfSpace
-            ):
+            elif self.operator == Operator.COMPLEMENT:
                 ret = {"operator": operator, "left": self.left.node}
             else:
                 ret = {
@@ -459,9 +457,17 @@ class HalfSpace:
         This detects unions below an intersection. It then "adds" a parentheses
         by adding a GROUP to the tree.
 
-        This ignores parentheses needed for complements as its handled in _update_node.
+        It also adds a GROUP below any complement that is not of a single cell,
+        as MCNP writes these as ``#(...)``.
         """
-        if self.operator == Operator.INTERSECTION:
+        if self.operator == Operator.COMPLEMENT:
+            left_is_group = (
+                type(self.left) is HalfSpace and self.left.operator == Operator.GROUP
+            )
+            if not self._is_cell_complement() and not left_is_group:
+                self._left = HalfSpace(self.left, Operator.GROUP)
+                self._left._cell = self._cell
+        elif self.operator == Operator.INTERSECTION:
             if type(self) == type(self.left) and self.left.operator == Operator.UNION:
                 self._left = HalfSpace(self.left, Operator.GROUP)
                 self._left._cell = self._cell
@@ -489,17 +495,20 @@ class HalfSpace:
         elif self.operator == Operator.COMPLEMENT:
             if "#" not in output:
                 self.__switch_operator("#")
-                # change tree order
-                self._node = GeometryTree(
-                    "default geometry",
-                    {
-                        "operator": self.node.nodes["operator"],
-                        "left": self.node.nodes["left"],
-                    },
-                    self.operator.value,
-                    self.left.node,
-                    None,
-                )
+                # change tree order in place, as the parent node holds this node
+                node = self.node
+                new_nodes = {
+                    "operator": node.nodes["operator"],
+                    "left": node.nodes["left"],
+                }
+                if "end_pad" in node.nodes:
+                    new_nodes["end_pad"] = node.nodes["end_pad"]
+                node._nodes = new_nodes
+                node._operator = self.operator
+                node._left_side = self.left.node
+                node._right_side = None
+                node._left_short_type = None
+                node._right_short_type = None
         elif self.operator == Operator.GROUP:
             if "start_pad" not in self.node.nodes:
                 self._node = GeometryTree(
@@ -513,6 +522,16 @@ class HalfSpace:
                     self.left.node,
                     None,
                 )
+
+    def _is_cell_complement(self) -> bool:
+        """Whether this is a complement of a single cell, which MCNP writes as ``#n``.
+
+        Returns
+        -------
+        bool
+            True if the left side is a :class:`UnitHalfSpace` for a cell.
+        """
+        return isinstance(self.left, UnitHalfSpace) and self.left.is_cell
 
     def __switch_operator(self, new_symbol):
         """Updates the information about the operator in the syntax tree."""
@@ -570,7 +589,39 @@ class HalfSpace:
     def __or__(self, other: HalfSpace):
         return HalfSpace(self, Operator.UNION, other)
 
-    def __invert__(self):
+    def __invert__(self) -> HalfSpace:
+        """Complements this HalfSpace.
+
+        The complement of a surface half-space is the opposite half-space,
+        because MCNP does not allow ``#(n)`` (:manual631:`2.2.1`).
+
+        .. versionchanged:: 1.6.0
+
+            The complement of a surface half-space is the opposite half-space,
+            and not ``#n``, which is the complement of a cell, or ``#-n``, which is invalid.
+
+        Examples
+        ^^^^^^^^
+
+        .. doctest::
+
+            >>> import montepy
+            >>> surf = montepy.ZPlane(number=1)
+            >>> (~(-surf)).mcnp_str()
+            '1'
+            >>> cell = montepy.Cell(number=7)
+            >>> (~cell & -surf).mcnp_str()
+            '#7 -1'
+            >>> (~(-surf | +surf)).mcnp_str()
+            '#(-1 : 1)'
+
+        Returns
+        -------
+        HalfSpace
+            the complement of this HalfSpace.
+        """
+        if isinstance(self, UnitHalfSpace) and not self.is_cell:
+            return UnitHalfSpace(self.divider, not self.side, False)
         return HalfSpace(self, Operator.COMPLEMENT)
 
     def __len__(self):
