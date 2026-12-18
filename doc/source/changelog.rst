@@ -30,6 +30,8 @@ MontePy Changelog
 * Fixed the ``sign`` of a cone being read as a float, and accepting floats when set (:pull:`1074`).
 * Fixed ``Torus.major_radius`` rejecting negative values, which MCNP allows for degenerate tori (:pull:`1074`).
 * Fixed the documentation of ``Torus.minor_radius_1`` and ``Torus.minor_radius_2`` having their directions swapped (:pull:`1074`).
+* Fix issue where setting one periodic surface type prevented setting any others (:issue:`1069`).
+* Fixed the complement of a surface half-space, such as ``~(+surf)``, being written as ``#1``, the complement of cell 1, or ``#-1``, which is invalid. It is now written as the opposite half-space, ``-1``, as MCNP does not allow ``#(1)`` (:issue:`1067`).
 
 **Performance Improvement**
 

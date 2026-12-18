@@ -282,6 +282,30 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         return dummy_tuple_function
 
 
+_PLANE_TYPES = {SurfaceType.P, SurfaceType.PX, SurfaceType.PY, SurfaceType.PZ}
+
+
+def _validate_periodic_surface(surface, partner):
+    for surf in (surface, partner):
+        if not isinstance(surf, (AxisPlane, GeneralPlane)):
+            raise TypeError(
+                f"periodic_surface can only be set between planes, but got {type(surf).__name__}: {surf}"
+            )
+    for surf in (surface, partner):
+        if surf.transform is not None:
+            raise IllegalState(
+                f"Surface {surf.number} has a transform, and periodic planes cannot have a transform."
+            )
+
+
+def _validate_transform_not_periodic(surface, value):
+    if surface.periodic_surface is not None:
+        raise IllegalState(
+            f"Surface {surface.number} is periodic, and periodic planes cannot have a transform. "
+            "Delete its periodic_surface first."
+        )
+
+
 class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     """Object to hold a single MCNP surface
 
@@ -438,6 +462,17 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         ):
             raise ValueError(
                 f"{type(self).__name__} must be a surface of type: {[e.value for e in self._allowed_surface_types()]}"
+            )
+        self._enforce_periodic_is_plane(surf_type_val)
+
+    def _enforce_periodic_is_plane(self, surf_type):
+        if surf_type is None or self._old_periodic_surface.value is None:
+            return
+        if surf_type not in _PLANE_TYPES:
+            raise MalformedInputError(
+                self._input,
+                f"Surface {self._number.value} is periodic, but is a {surf_type.value}. "
+                "Periodic surfaces must be planes.",
             )
 
     def _load_constants(self):
@@ -633,16 +668,39 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         "_periodic_surface",
         "old_periodic_surface",
         "surfaces",
-        types=(),
+        types=object,
+        validator=_validate_periodic_surface,
         deletable=True,
     )
     @needs_full_ast
     def periodic_surface(self):
         """The surface that this surface is periodic with respect to
 
+        Both this surface and the periodic surface must be planes
+        (:class:`~montepy.AxisPlane` or :class:`~montepy.GeneralPlane`),
+        but they do not need to be the same class.
+
+        .. versionchanged:: 1.6.0
+            Any plane class can be paired with any other plane class, e.g., a ``PX`` with a ``P``.
+            Setting it on a surface that is not a plane, or to a surface that is not a plane, now raises a
+            :class:`TypeError`.
+            Setting it when either surface has a transform now raises an :class:`~montepy.exceptions.IllegalState`.
+
         Returns
         -------
         Surface
+
+        Raises
+        ------
+        TypeError
+            If this surface or the given surface is not a plane.
+        IllegalState
+            If this surface or the given surface has a :attr:`transform`.
+
+        See Also
+        --------
+
+        * :manual63:`5.3.1`
         """
         pass
 
@@ -657,15 +715,27 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         "old_transform_number",
         "transforms",
         transform.Transform,
+        validator=_validate_transform_not_periodic,
         deletable=True,
     )
     @needs_full_ast
     def transform(self):
         """The Transform object that translates this surface
 
+        Periodic planes cannot have a transform (:manual63:`5.3.1`).
+
+        .. versionchanged:: 1.6.0
+            Setting it on a surface with a :attr:`periodic_surface` now raises an
+            :class:`~montepy.exceptions.IllegalState`.
+
         Returns
         -------
         Transform
+
+        Raises
+        ------
+        IllegalState
+            If this surface has a :attr:`periodic_surface`.
         """
         pass
 
