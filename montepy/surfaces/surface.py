@@ -96,6 +96,7 @@ class _SurfaceTypeSpec:
 
     surface_types: set[SurfaceType]
     params: list[_Param] = field(default_factory=list)
+    equation: Callable = None
     counts: tuple[int, ...] = None
 
 
@@ -123,6 +124,7 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         if spec.counts is not None:
             namespace["_VALID_COUNTS"] = spec.counts
         namespace["_ALLOWED_SURFACE_TYPES"] = spec.surface_types
+        namespace["__equation"] = spec.equation
         # default surface_type scenario
         if len(spec.surface_types) == 1:
             surf_type = next(iter(spec.surface_types))
@@ -942,14 +944,17 @@ class CylinderOnAxis(
 
 _x_cylinder_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.CX},
+    equation=lambda x, y, z, c: y**2 + z**2 - c[0] ** 2,
 )
 
 _y_cylinder_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.CY},
+    equation=lambda x, y, z, c: x**2 + z**2 - c[0] ** 2,
 )
 
 _z_cylinder_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.CZ},
+    equation=lambda x, y, z, c: x**2 + y**2 - c[0] ** 2,
 )
 
 
@@ -1129,6 +1134,7 @@ _x_cylinder_par_axis_spec = _SurfaceTypeSpec(
             r"The :math:`z`-coordinate :math:`z_0` of the cylinder axis",
         ),
     ],
+    equation=lambda x, y, z, c: (y - c[0]) ** 2 + (z - c[1]) ** 2 - c[2] ** 2,
 )
 
 _y_cylinder_par_axis_spec = _SurfaceTypeSpec(
@@ -1150,6 +1156,7 @@ _y_cylinder_par_axis_spec = _SurfaceTypeSpec(
             r"The :math:`z`-coordinate :math:`z_0` of the cylinder axis",
         ),
     ],
+    equation=lambda x, y, z, c: (x - c[0]) ** 2 + (z - c[1]) ** 2 - c[2] ** 2,
 )
 
 _z_cylinder_par_axis_spec = _SurfaceTypeSpec(
@@ -1171,6 +1178,7 @@ _z_cylinder_par_axis_spec = _SurfaceTypeSpec(
             r"The :math:`y`-coordinate :math:`y_0` of the cylinder axis",
         ),
     ],
+    equation=lambda x, y, z, c: (x - c[0]) ** 2 + (y - c[1]) ** 2 - c[2] ** 2,
 )
 
 
@@ -1339,6 +1347,7 @@ _x_plane_spec = _SurfaceTypeSpec(
             "The :math:`x`-intercept :math:`D` of the plane",
         ),
     ],
+    equation=lambda x, y, z, c: x - c[0],
 )
 
 _y_plane_spec = _SurfaceTypeSpec(
@@ -1350,6 +1359,7 @@ _y_plane_spec = _SurfaceTypeSpec(
             "The :math:`y`-intercept :math:`D` of the plane",
         ),
     ],
+    equation=lambda x, y, z, c: y - c[0],
 )
 
 _z_plane_spec = _SurfaceTypeSpec(
@@ -1361,6 +1371,7 @@ _z_plane_spec = _SurfaceTypeSpec(
             "The :math:`z`-intercept :math:`D` of the plane",
         ),
     ],
+    equation=lambda x, y, z, c: z - c[0],
 )
 
 
@@ -1488,6 +1499,7 @@ _general_plane_spec = _SurfaceTypeSpec(
             counts=(4,),
         ),
     ],
+    equation=lambda x, y, z, c: c[0] * x + c[1] * y + c[2] * z - c[3],
 )
 
 
@@ -1562,6 +1574,7 @@ _sphere_at_origin_spec = _SurfaceTypeSpec(
             type=ty.NonNegativeReal,
         ),
     ],
+    equation=lambda x, y, z, c: x**2 + y**2 + z**2 - c[0] ** 2,
 )
 
 
@@ -1632,6 +1645,10 @@ _general_sphere_spec = _SurfaceTypeSpec(
             type=ty.NonNegativeReal,
         ),
     ],
+    equation=lambda x, y, z, c: (x - c[0]) ** 2
+    + (y - c[1]) ** 2
+    + (z - c[2]) ** 2
+    - c[3] ** 2,
 )
 
 
@@ -1740,6 +1757,7 @@ _x_sphere_spec = _SurfaceTypeSpec(
             "The :math:`x`-coordinate :math:`x_0` of the sphere center",
         ),
     ],
+    equation=lambda x, y, z, c: (x - c[0]) ** 2 + y**2 + z**2 - c[1] ** 2,
 )
 
 _y_sphere_spec = _SurfaceTypeSpec(
@@ -1756,6 +1774,7 @@ _y_sphere_spec = _SurfaceTypeSpec(
             "The :math:`y`-coordinate :math:`y_0` of the sphere center",
         ),
     ],
+    equation=lambda x, y, z, c: x**2 + (y - c[0]) ** 2 + z**2 - c[1] ** 2,
 )
 
 _z_sphere_spec = _SurfaceTypeSpec(
@@ -1772,6 +1791,7 @@ _z_sphere_spec = _SurfaceTypeSpec(
             "The :math:`z`-coordinate :math:`z_0` of the sphere center",
         ),
     ],
+    equation=lambda x, y, z, c: x**2 + y**2 + (z - c[0]) ** 2 - c[1] ** 2,
 )
 
 
@@ -1996,6 +2016,7 @@ _x_cone_spec = _SurfaceTypeSpec(
             "The :math:`x`-coordinate :math:`x_0` of the cone apex",
         ),
     ],
+    equation=lambda x, y, z, c: y**2 + z**2 - c[1] * (x - c[0]) ** 2,
 )
 
 _y_cone_spec = _SurfaceTypeSpec(
@@ -2012,6 +2033,7 @@ _y_cone_spec = _SurfaceTypeSpec(
             "The :math:`y`-coordinate :math:`y_0` of the cone apex",
         ),
     ],
+    equation=lambda x, y, z, c: x**2 + z**2 - c[1] * (y - c[0]) ** 2,
 )
 
 _z_cone_spec = _SurfaceTypeSpec(
@@ -2028,6 +2050,7 @@ _z_cone_spec = _SurfaceTypeSpec(
             "The :math:`z`-coordinate :math:`z_0` of the cone apex",
         ),
     ],
+    equation=lambda x, y, z, c: x**2 + y**2 - c[1] * (z - c[0]) ** 2,
 )
 
 
@@ -2212,14 +2235,23 @@ class ConeParAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_par_axis_s
 
 _x_cone_par_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.K_X},
+    equation=lambda x, y, z, c: (y - c[1]) ** 2
+    + (z - c[2]) ** 2
+    - c[3] * (x - c[0]) ** 2,
 )
 
 _y_cone_par_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.K_Y},
+    equation=lambda x, y, z, c: (x - c[0]) ** 2
+    + (z - c[2]) ** 2
+    - c[3] * (y - c[1]) ** 2,
 )
 
 _z_cone_par_axis_spec = _SurfaceTypeSpec(
     surface_types={SurfaceType.K_Z},
+    equation=lambda x, y, z, c: (x - c[0]) ** 2
+    + (y - c[1]) ** 2
+    - c[3] * (z - c[2]) ** 2,
 )
 
 
@@ -2391,6 +2423,13 @@ _axis_aligned_quadric_spec = _SurfaceTypeSpec(
             "Reference point :math:`(x_0, y_0, z_0)` of the quadric",
         ),
     ],
+    equation=lambda x, y, z, c: c[0] * (x - c[7]) ** 2
+    + c[1] * (y - c[8]) ** 2
+    + c[2] * (z - c[9]) ** 2
+    + 2 * c[3] * (x - c[7])
+    + 2 * c[4] * (y - c[8])
+    + 2 * c[5] * (z - c[10])
+    + c[6],
 )
 
 
@@ -2484,6 +2523,16 @@ _general_quadric_spec = _SurfaceTypeSpec(
             r"Constant :math:`K` in :math:`Ax^2 + By^2 + Cz^2 + Dxy + Eyz + Fxz + Gx + Hy + Jz + K = 0`",
         ),
     ],
+    equation=lambda x, y, z, c: c[0] * x**2
+    + c[1] * y**2
+    + c[2] * z**2
+    + c[3] * x * y
+    + c[4] * y * z
+    + c[5] * z * x
+    + c[6] * x
+    + c[7] * y
+    + c[8] * z
+    + c[9],
 )
 
 
@@ -2675,6 +2724,10 @@ _x_torus_spec = _SurfaceTypeSpec(
             aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
     ],
+    equation=lambda x, y, z, c: (np.sqrt((y - c[1]) ** 2 + (z - c[2]) ** 2) - c[3]) ** 2
+    / c[4] ** 2
+    + (x - c[0]) ** 2 / c[5] ** 2
+    - 1,
 )
 
 _y_torus_spec = _SurfaceTypeSpec(
@@ -2695,6 +2748,10 @@ _y_torus_spec = _SurfaceTypeSpec(
             aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
     ],
+    equation=lambda x, y, z, c: (np.sqrt((x - c[0]) ** 2 + (z - c[2]) ** 2) - c[3]) ** 2
+    / c[4] ** 2
+    + (y - c[1]) ** 2 / c[5] ** 2
+    - 1,
 )
 
 _z_torus_spec = _SurfaceTypeSpec(
@@ -2715,6 +2772,10 @@ _z_torus_spec = _SurfaceTypeSpec(
             aliases={"C": "Alias of :attr:`minor_radius_2`"},
         ),
     ],
+    equation=lambda x, y, z, c: (np.sqrt((x - c[0]) ** 2 + (y - c[1]) ** 2) - c[3]) ** 2
+    / c[4] ** 2
+    + (z - c[2]) ** 2 / c[5] ** 2
+    - 1,
 )
 
 
