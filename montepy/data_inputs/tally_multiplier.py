@@ -2827,10 +2827,11 @@ class _MaterialPointer:
     needed. The MCNP text is written with the material's current number, so
     it follows a renumbering.
 
-    The problem is set by the :class:`TallyMultiplier` that holds the set.
+    The material is looked up in the problem of the :class:`TallyMultiplier`
+    that holds the set, which it keeps a weakref to, like a cell's collection.
     """
 
-    __slots__ = ("_material", "_old_mat_number", "_material_node", "_problem_ref")
+    __slots__ = ("_material", "_old_mat_number", "_material_node", "_multiplier_ref")
 
     def _init_material(self, material: ty.Integral | Material | None):
         if isinstance(material, Material):
@@ -2840,7 +2841,7 @@ class _MaterialPointer:
             self._material = None
             self._old_mat_number = None if material is None else int(material)
         self._material_node = None
-        self._problem_ref = None
+        self._multiplier_ref = None
 
     @property
     def old_mat_number(self) -> int | None:
@@ -2851,13 +2852,35 @@ class _MaterialPointer:
         return self._old_mat_number
 
     @property
-    def _problem(self) -> montepy.MCNP_Problem | None:
-        if self._problem_ref is not None:
-            return self._problem_ref()
+    def number(self) -> int | None:
+        """The number of the :class:`TallyMultiplier` (``FM`` card) this is in.
+
+        ``None`` if it isn't in one.
+
+        .. versionadded:: 1.6.0b2
+
+        Returns
+        -------
+        int | None
+        """
+        multiplier = self._multiplier
+        return None if multiplier is None else multiplier.number
+
+    @property
+    def _multiplier(self) -> TallyMultiplier | None:
+        """The :class:`TallyMultiplier` this is in, if any."""
+        if self._multiplier_ref is not None:
+            return self._multiplier_ref()
         return None
 
-    def _link_to_problem(self, problem: montepy.MCNP_Problem | None):
-        self._problem_ref = None if problem is None else weakref.ref(problem)
+    def _link_to_multiplier(self, multiplier: TallyMultiplier | None):
+        """Links this to the ``FM`` card that holds it via a weakref."""
+        self._multiplier_ref = None if multiplier is None else weakref.ref(multiplier)
+
+    @property
+    def _problem(self) -> montepy.MCNP_Problem | None:
+        multiplier = self._multiplier
+        return None if multiplier is None else multiplier._problem
 
     def _set_material(self, material):
         """Validator for the ``material`` setter: keep the number in step."""
@@ -2893,12 +2916,12 @@ class _MaterialPointer:
         state = {}
         for cls in type(self).__mro__:
             for name in getattr(cls, "__slots__", ()):
-                if name != "_problem_ref" and hasattr(self, name):
+                if name != "_multiplier_ref" and hasattr(self, name):
                     state[name] = getattr(self, name)
         return state
 
     def __setstate__(self, state):
-        self._problem_ref = None
+        self._multiplier_ref = None
         for name, value in state.items():
             setattr(self, name, value)
 
@@ -3037,9 +3060,9 @@ class AttenuatorSet:
         for layer in self._layers:
             layer._update_material_node()
 
-    def _link_to_problem(self, problem):
+    def _link_to_multiplier(self, multiplier):
         for layer in self._layers:
-            layer._link_to_problem(problem)
+            layer._link_to_multiplier(multiplier)
 
     def _ensure_has_node(self):
         if self._node is not None:
@@ -3200,9 +3223,7 @@ class MultiplierSet(_MaterialPointer):
         material = self._material
         if material is None:
             material = self._old_mat_number
-        ret = MultiplierSet(constant, material, self._reactions)
-        ret._problem_ref = self._problem_ref
-        return ret
+        return MultiplierSet(constant, material, self._reactions)
 
     def __eq__(self, other):
         if not isinstance(other, MultiplierSet):
@@ -3294,7 +3315,7 @@ class SpecialMultiplierSet:
     def _update_material_nodes(self):
         pass
 
-    def _link_to_problem(self, problem):
+    def _link_to_multiplier(self, multiplier):
         pass
 
     def __eq__(self, other):
@@ -3460,11 +3481,11 @@ class MultiplierBin:
             item._update_material_nodes()
         return self._node
 
-    def _link_to_problem(self, problem):
+    def _link_to_multiplier(self, multiplier):
         for term in self._terms:
-            term._link_to_problem(problem)
+            term._link_to_multiplier(multiplier)
         if self._attenuator is not None:
-            self._attenuator._link_to_problem(problem)
+            self._attenuator._link_to_multiplier(multiplier)
 
     def _own_item_count(self):
         return len(self._terms) + (1 if self._attenuator is not None else 0)
@@ -3810,7 +3831,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         self._bins = _parse_multiplier_bins(tally_list["tally"])
         self._parsed_bins = list(self._bins)
         for bin_set in self._bins:
-            bin_set._link_to_problem(self._problem)
+            bin_set._link_to_multiplier(self)
 
     @make_prop_val_node("_old_number")
     def old_number(self):
@@ -3833,9 +3854,12 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @args_checked
     @needs_full_cst
     def bins(self, bin_sets: ty.Iterable[MultiplierBin | MultiplierSet]):
-        self._bins = [_as_bin_set(bin_set) for bin_set in bin_sets]
+        bin_sets = [_as_bin_set(bin_set) for bin_set in bin_sets]
         for bin_set in self._bins:
-            bin_set._link_to_problem(self._problem)
+            bin_set._link_to_multiplier(None)
+        self._bins = bin_sets
+        for bin_set in self._bins:
+            bin_set._link_to_multiplier(self)
 
     @args_checked
     @needs_full_cst
@@ -3851,7 +3875,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
             The bin set to add.
         """
         bin_set = _as_bin_set(bin_set)
-        bin_set._link_to_problem(self._problem)
+        bin_set._link_to_multiplier(self)
         self._bins.append(bin_set)
 
     @args_checked
@@ -3865,6 +3889,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
             The bin set to remove.
         """
         self._bins.remove(bin_set)
+        bin_set._link_to_multiplier(None)
 
     @property
     @needs_full_ast
@@ -3907,22 +3932,6 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
             )
         self._parent_tally = tally
 
-    def link_to_problem(self, problem, *, deepcopy=False):
-        """Links this ``FM`` card to the problem, so its materials can be looked up.
-
-        Parameters
-        ----------
-        problem : MCNP_Problem
-            The problem to link this input to.
-        deepcopy : bool
-            If this is occurring during a problem level deepcopy.
-        """
-        super().link_to_problem(problem, deepcopy=deepcopy)
-        if hasattr(self, "_not_parsed"):
-            return
-        for bin_set in self._bins:
-            bin_set._link_to_problem(problem)
-
     @args_checked
     @needs_full_cst
     def clone(
@@ -3955,13 +3964,19 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
             set_._old_mat_number = set_._material_number()
             set_._material = None
         problem = tally._problem if tally is not None else self._problem
-        for bin_set in ret._bins:
-            bin_set._link_to_problem(problem)
+        if problem is not None:
+            ret.link_to_problem(problem)
         if tally is not None:
             ret.number = tally.number
             ret._old_number.value = tally.number
             tally.multiplier = ret
         return ret
+
+    def __setstate__(self, crunchy_data):
+        super().__setstate__(crunchy_data)
+        # The sets' weakrefs to this card aren't pickled or deep copied.
+        for bin_set in getattr(self, "_bins", ()):
+            bin_set._link_to_multiplier(self)
 
     def _link_material(self, material: Material):
         """Look up ``material`` for the sets that name it, before it's renumbered."""

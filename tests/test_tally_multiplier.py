@@ -1,7 +1,9 @@
 # Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
+import copy
 import io
 import pickle
 import warnings
+import weakref
 
 import pytest
 
@@ -1241,7 +1243,11 @@ class TestMaterialLinking:
         problem = montepy.read_input("tests/inputs/test_tally.imcnp")
         fm = problem.tallies[54].multiplier
         del problem.materials[26]
-        with pytest.raises(montepy.exceptions.BrokenObjectLinkError):
+        # Regression test: the message said "MultiplierSet None".
+        with pytest.raises(
+            montepy.exceptions.BrokenObjectLinkError,
+            match="material 26 .* MultiplierSet 54",
+        ):
             fm.bins[0].terms[0].material
 
     def test_set_material(self):
@@ -1365,3 +1371,78 @@ class TestWrittenSpacing:
         fm.add_bin(2.0 * (iron & Reaction.CAPTURE))
         new = TallyMultiplier(fm.mcnp_str())
         assert new.bins == fm.bins
+
+
+class TestMultiplierBacklink:
+    """Multiplier sets and attenuator layers keep a weakref to their FM card."""
+
+    @pytest.fixture
+    def problem(self):
+        return montepy.read_input("tests/inputs/test_tally.imcnp")
+
+    def test_number_is_the_cards(self, problem):
+        fm = problem.tallies[134].multiplier
+        fm.bins
+        pointers = list(fm._material_pointers())
+        # Sets and an attenuator layer.
+        assert {type(p) for p in pointers} == {MultiplierSet, AttenuatorLayer}
+        for pointer in pointers:
+            assert pointer._multiplier is fm
+            assert pointer.number == 134
+
+    def test_number_follows_tally_renumber(self, problem):
+        tally = problem.tallies[134]
+        term = tally.multiplier.bins[0].terms[0]
+        tally.number = 144
+        assert term.number == 144
+
+    def test_unlinked_set_has_no_number(self, problem):
+        term = problem.materials[26] & Reaction.CAPTURE
+        assert term.number is None
+        assert (2.0 * term).number is None
+
+    def test_added_and_removed(self, problem):
+        term = problem.materials[26] & Reaction.CAPTURE
+        fm = problem.tallies[134].multiplier
+        fm.add_bin(term)
+        assert term.number == 134
+        fm.remove_bin(fm.bins[-1])
+        assert term.number is None
+
+    def test_bins_setter_relinks(self, problem):
+        fm = problem.tallies[134].multiplier
+        old = fm.bins[0].terms[0]
+        new = problem.materials[26] & Reaction.CAPTURE
+        fm.bins = [new]
+        assert new.number == 134
+        assert old.number is None
+
+    def test_is_a_weakref(self, problem):
+        term = problem.tallies[134].multiplier.bins[0].terms[0]
+        assert isinstance(term._multiplier_ref, weakref.ref)
+
+    @pytest.mark.parametrize(
+        "copier",
+        [
+            lambda fm: fm.clone(),
+            copy.deepcopy,
+            lambda fm: pickle.loads(pickle.dumps(fm)),
+        ],
+        ids=["clone", "deepcopy", "pickle"],
+    )
+    def test_copies_link_to_the_copy(self, problem, copier):
+        fm = problem.tallies[134].multiplier
+        fm.bins
+        new = copier(fm)
+        pointers = list(new._material_pointers())
+        assert pointers
+        for pointer in pointers:
+            assert pointer._multiplier is new
+
+    def test_problem_clone_links_to_new_card(self, problem):
+        problem.tallies[134].multiplier.bins
+        new = problem.clone()
+        fm = new.tallies[134].multiplier
+        term = fm.bins[0].terms[0]
+        assert term._multiplier is fm
+        assert term.material is new.materials[26]
