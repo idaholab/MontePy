@@ -212,7 +212,7 @@ def check_type_and_value(
     Called by ``args_checked`` for each bound argument. Strips ``Annotated``
     metadata (value-constraint callables from ``montepy.types``, e.g.
     ``positive``) from ``expected_type``, delegates the bare type check to
-    :func:`check_type`, then invokes each constraint callable in turn.
+    :func:`~montepy._check_value.check_type`, then invokes each constraint callable in turn.
 
     Parameters
     ----------
@@ -420,7 +420,7 @@ def check_type_iterable(
 ):
     """Check a ``GenericAlias`` annotation (e.g. ``list[int]``, ``dict[str, int]``).
 
-    Called internally by :func:`check_type` when it detects the annotation is a
+    Called internally by :func:`~montepy._check_value.check_type` when it detects the annotation is a
     ``GenericAlias``. Extracts the origin type and element-type arguments, then
     recurses into :func:`check_type_and_value` for each element.
 
