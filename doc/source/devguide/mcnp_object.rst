@@ -82,6 +82,7 @@ This property can be set, and should be.
 
 You should not store the nested value; instead you should store the entire ValueNode in a private attribute,
 and then use :func:`~montepy.utilities.make_prop_val_node` to provide the appropriate property.
+The ``types`` given to it are enforced as described in :ref:`args_type`.
 Even if an input isn't provided a ValueNode needs to be stored. The utility :meth:`~montepy.mcnp_object.MCNP_Object._generate_default_node` can help simplify this.
 
 The parsers can't always know what data type should in a specific position, so largely it treats all numerical values as floats.

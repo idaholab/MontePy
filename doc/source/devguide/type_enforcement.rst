@@ -105,12 +105,17 @@ MontePy provides functions for the most common value checks, such as :func:`~mon
    def foo(a: Annotated[Integral, ty.positive]):
         pass
 
-Some enforcers accept arguments, such as :func:`~montepy.types.greater_than`:
+Some enforcers accept arguments, such as :func:`~montepy.types.greater_than`
+and :func:`~montepy.types.one_of`, which restricts a value to a set of accepted values:
 
 .. testcode::
 
    @args_checked
    def foo(a: Annotated[Integral, ty.greater_than(5)]):
+       pass
+
+   @args_checked
+   def foo(a: Annotated[Integral, ty.one_of({-1, 1})]):
        pass
 
 Though you can see how this will become very verbose very quickly.
@@ -162,6 +167,43 @@ For a more complicated scenario let's look at how you might implement :func:`~mo
                      f"The value, {x}, given to {func_name} for argument, {name} is not greater than the minimum, {minimum}"
                  )
         return enforcer_generator
+
+Enforcing a Property's Setter
+------------------------------
+
+Properties that wrap a syntax tree node, or another attribute, should use
+:func:`~montepy.utilities.make_prop_val_node` or :func:`~montepy.utilities.make_prop_pointer`
+rather than writing a setter by hand.
+Their ``types`` argument is checked with the same machinery as :func:`~montepy._check_value.args_checked`.
+So it accepts any annotation that ``args_checked`` does, including ``typing.Annotated`` with value enforcers,
+and raises the same errors.
+A tuple of types is treated as a union, with ``None`` standing for ``NoneType``.
+
+.. testcode::
+
+   from typing import Annotated
+
+
+   class Foo:
+       def __init__(self):
+           self._radius = None
+
+       @make_prop_pointer("_radius", Annotated[ty.Real, ty.positive] | None, float)
+       def radius(self):
+           """The radius."""
+           pass
+
+
+   foo = Foo()
+   foo.radius = 2
+   assert foo.radius == 2.0
+   foo.radius = None
+
+``base_type`` converts any value that is not exactly that type, which includes subclasses such as ``numpy.float64``.
+Anything the annotation can't express goes in ``validator``.
+Both helpers behave identically here, so a new property should not need a custom setter.
+If one does, because it sets several values at once for instance,
+decorate the setter with ``args_checked`` so the enforcement is the same.
 
 Example
 --------

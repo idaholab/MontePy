@@ -22,15 +22,20 @@ MontePy Changelog
 
 **Bugs Fixed**
 
+* Fixed the coefficients of a plane defined by three points, such as ``GeneralPlane.D``, returning and overwriting the coordinates of its points (:issue:`1073`).
+* Fixed valid short forms of ``BOX``, ``RHP``, ``HEX``, and ``REC`` surfaces being rejected (:pull:`1074`).
+* Fixed ``find_duplicate_surfaces`` crashing when surfaces of the same type had different numbers of surface constants (:pull:`1074`).
+* Fixed the facets of ``ArbitraryPolyhedron`` being floats that accepted invalid values. They are now validated integers (:pull:`1074`).
+* Fixed the properties of an ``Ellipsoid`` with a negative radius returning values with the wrong meaning. They now raise an error until that form is supported (:pull:`1074`).
+* Fixed the ``sign`` of a cone being read as a float, and accepting floats when set (:pull:`1074`).
+* Fixed ``Torus.major_radius`` rejecting negative values, which MCNP allows for degenerate tori (:pull:`1074`).
+* Fixed the documentation of ``Torus.minor_radius_1`` and ``Torus.minor_radius_2`` having their directions swapped (:pull:`1074`).
 * Fix issue where setting one periodic surface type prevented setting any others (:issue:`1069`).
+* Fixed the complement of a surface half-space, such as ``~(+surf)``, being written as ``#1``, the complement of cell 1, or ``#-1``, which is invalid. It is now written as the opposite half-space, ``-1``, as MCNP does not allow ``#(1)`` (:issue:`1067`).
 
 **Performance Improvement**
 
 * Add just-in-time parsing which can significantly improve performance for working with large models under some circumstances (:issue:`529`).
-
-**Bugs Fixed**
-
-* Fixed the complement of a surface half-space, such as ``~(+surf)``, being written as ``#1``, the complement of cell 1, or ``#-1``, which is invalid. It is now written as the opposite half-space, ``-1``, as MCNP does not allow ``#(1)`` (:issue:`1067`).
 
 
 1.5 Releases

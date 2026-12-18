@@ -1,6 +1,9 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
 import io
+import itertools
+from fractions import Fraction
 from pathlib import Path
+import numpy as np
 import pytest
 
 import montepy
@@ -1046,13 +1049,13 @@ _SCALAR_PROPS = [
     ("1 TX 0 0 0 5 2 2", "x",             0.0, 1.0, False),
     ("1 TX 0 0 0 5 2 2", "y",             0.0, 2.0, False),
     ("1 TX 0 0 0 5 2 2", "z",             0.0, 3.0, False),
-    ("1 TX 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
+    ("1 TX 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
     ("1 TX 0 0 0 5 2 2", "minor_radius_1", 2.0, 1.0, True),
     ("1 TX 0 0 0 5 2 2", "minor_radius_2", 2.0, 1.0, True),
     ("1 TX 0 0 0 5 2 2", "minor_radius",  2.0, 3.0, True),
     # YTorus / ZTorus — spot check major_radius
-    ("1 TY 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
-    ("1 TZ 0 0 0 5 2 2", "major_radius",  5.0, 6.0, True),
+    ("1 TY 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
+    ("1 TZ 0 0 0 5 2 2", "major_radius",  5.0, 6.0, False),
     # RPP scalars
     ("1 RPP -1 1 -2 2 -3 3", "x_min", -1.0, -5.0, False),
     ("1 RPP -1 1 -2 2 -3 3", "x_max",  1.0,  5.0, False),
@@ -1088,9 +1091,9 @@ _SCALAR_PROPS = [
     ("1 ELL -1 0 0 1 0 0 5", "semi_major_axis", 5.0, 6.0, False),
     # ARB facet scalars
     ("1 ARB 0 0 0 1 0 0 1 1 0 0 1 0 0 0 1 1 0 1 1 1 1 0 1 1 1234 1265 2376 3487 4158 5678",
-     "facet_1", 1234.0, 1235.0, False),
+     "facet_1", 1234, 1235, False),
     ("1 ARB 0 0 0 1 0 0 1 1 0 0 1 0 0 0 1 1 0 1 1 1 1 0 1 1 1234 1265 2376 3487 4158 5678",
-     "facet_6", 5678.0, 5679.0, False),
+     "facet_6", 5678, 5674, False),
 ]
 # fmt: on
 
@@ -1532,3 +1535,363 @@ def test_find_duplicate_surfaces():
 def test_surface_deprecation(Class):
     with pytest.warns(DeprecationWarning):
         Class(number=5)
+
+
+class TestSurfaceParamTypeChecking:
+    """Type and value enforcement for the generated surface parameters."""
+
+    @staticmethod
+    def sphere():
+        return montepy.GeneralSphere("1 S 1 2 3 4")
+
+    @pytest.mark.parametrize(
+        "value", [7, 7.0, np.int64(7), np.float32(7), np.float64(7), Fraction(7)]
+    )
+    def test_scalar_accepts_reals(self, value):
+        surf = self.sphere()
+        surf.x = value
+        assert type(surf.x) is float
+        assert surf.surface_constants == [7.0, 2.0, 3.0, 4.0]
+
+    @pytest.mark.parametrize("value", ["7", None, 7j, (7,)])
+    def test_scalar_rejects_non_reals(self, value):
+        surf = self.sphere()
+        with pytest.raises(TypeError):
+            surf.x = value
+        assert surf.surface_constants == [1.0, 2.0, 3.0, 4.0]
+
+    @pytest.mark.parametrize(
+        "value",
+        [(7, 8, 9), [7.0, 8.0, 9.0], (np.int64(7), np.float32(8), Fraction(9))],
+    )
+    def test_tuple_accepts_real_sequences(self, value):
+        surf = self.sphere()
+        surf.center = value
+        assert surf.center == (7.0, 8.0, 9.0)
+        assert all(type(x) is float for x in surf.center)
+
+    @pytest.mark.parametrize(
+        "value, error",
+        [
+            ((7, 8), ValueError),
+            ((7, 8, 9, 10), ValueError),
+            ([], ValueError),
+            ((7, 8, "9"), TypeError),
+            ((7, 8, None), TypeError),
+            (7, TypeError),
+            (None, TypeError),
+        ],
+    )
+    def test_tuple_rejects_bad_values(self, value, error):
+        surf = self.sphere()
+        with pytest.raises(error):
+            surf.center = value
+        assert surf.surface_constants == [1.0, 2.0, 3.0, 4.0]
+
+    def test_tuple_set_before_full_parse(self):
+        surf = self.sphere()
+        surf.center = (7, 8, 9)
+        reparsed = montepy.GeneralSphere(surf.mcnp_str())
+        assert reparsed.surface_constants == [7.0, 8.0, 9.0, 4.0]
+
+    @pytest.mark.parametrize(
+        "text, attr, value",
+        [
+            ("1 S 1 2 3 4", "radius", -1.0),
+            ("1 SO 4", "radius", -1),
+            ("1 TZ 1 2 3 4 5 6", "C", -1.0),
+            ("1 TZ 1 2 3 4 5 6", "minor_radii", (5, -1)),
+            ("1 TZ 1 2 3 4 5 5", "minor_radius", -1.0),
+        ],
+    )
+    def test_negative_radius_rejected(self, text, attr, value):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        with pytest.raises(ValueError):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == before
+
+    def test_zero_radius_allowed(self):
+        surf = self.sphere()
+        surf.radius = 0
+        assert surf.radius == 0.0
+
+    @pytest.mark.parametrize("value", [np.int64(2), np.float32(2), Fraction(2)])
+    def test_minor_radius_accepts_reals(self, value):
+        surf = montepy.ZTorus("1 TZ 1 2 3 4 5 5")
+        surf.minor_radius = value
+        assert surf.minor_radii == (2.0, 2.0)
+
+
+class TestThreePointPlane:
+    """A P surface given as three points has no A, B, C, D entries."""
+
+    points = [0.0, 0.0, 5.0, 1.0, 0.0, 5.0, 0.0, 1.0, 5.0]
+
+    @staticmethod
+    def plane():
+        return GeneralPlane("1 P 0 0 5 1 0 5 0 1 5")
+
+    @pytest.mark.parametrize("attr", ["A", "B", "C", "D", "offset", "normal"])
+    def test_coefficients_not_readable(self, attr):
+        with pytest.raises(IllegalState, match="three points"):
+            getattr(self.plane(), attr)
+
+    @pytest.mark.parametrize(
+        "attr, value",
+        [(x, 42.0) for x in ["A", "B", "C", "D", "offset"]] + [("normal", (7, 8, 9))],
+    )
+    def test_coefficients_not_settable(self, attr, value):
+        surf = self.plane()
+        with pytest.raises(IllegalState, match="three points"):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == self.points
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == self.points
+
+    def test_points_still_editable(self):
+        surf = self.plane()
+        new = [0.0, 0.0, 6.0, 1.0, 0.0, 6.0, 0.0, 1.0, 6.0]
+        surf.surface_constants = new
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == new
+
+    def test_coefficient_form_unaffected(self):
+        surf = GeneralPlane("1 P 0 0 1 5")
+        surf.D = 42
+        surf.normal = (1, 2, 3)
+        assert GeneralPlane(surf.mcnp_str()).surface_constants == [1, 2, 3, 42]
+
+
+class TestShortSurfaceForms:
+    """Surfaces that MCNP allows to be given with fewer surface constants.
+
+    Examples are taken from the MCNP 6.3.1 manual, section 5.3.4,
+    except for the 10 entry REC, which is from the MCNP 6.2 manual, section 3.2.2.4.6.
+    """
+
+    @pytest.mark.parametrize(
+        "text, num",
+        [
+            ("1 BOX -0.5 -1 -1.5 1 0 0 0 2 0", 9),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", 9),
+            ("1 HEX 6.0 0 -1.5 0 0 3 0.5 0 0", 9),
+            ("1 REC 0 -5 0 0 10 0 4 0 0 2", 10),
+        ],
+    )
+    def test_parse_and_round_trip(self, text, num):
+        surf = surface_builder(text)
+        constants = surf.surface_constants
+        assert len(constants) == num
+        surf.validate()
+        setattr(surf, "corner" if "BOX" in text else "center", (7, 8, 9))
+        assert surface_builder(surf.mcnp_str()).surface_constants == (
+            surf.surface_constants
+        )
+
+    @pytest.mark.parametrize(
+        "text, attr",
+        [
+            ("1 BOX -0.5 -1 -1.5 1 0 0 0 2 0", "edge_3"),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", "facet_vector_2"),
+            ("1 RHP 4.5 0 -1.5 0 0 3 0 0.5 0", "facet_vector_3"),
+            ("1 REC 0 -5 0 0 10 0 4 0 0 2", "semi_minor_axis"),
+            ("1 REC 7.5 0 -1.5 0 0 3 0.25 0 0 0 0.5 0", "semi_minor_radius"),
+        ],
+    )
+    def test_absent_parameters(self, text, attr):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        assert getattr(surf, attr) is None
+        value = 1.0 if attr == "semi_minor_radius" else (1, 2, 3)
+        with pytest.raises(IllegalState, match=attr):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == before
+
+    def test_rec_minor_radius(self):
+        surf = surface_builder("1 REC 0 -5 0 0 10 0 4 0 0 2")
+        assert surf.semi_major_axis == (4.0, 0.0, 0.0)
+        assert surf.semi_minor_radius == 2.0
+        surf.semi_minor_radius = 3
+        assert surface_builder(surf.mcnp_str()).semi_minor_radius == 3.0
+        with pytest.raises(ValueError):
+            surf.semi_minor_radius = -1
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "1 BOX 1 2 3 4 5 6 7 8 9 10",
+            "1 RHP 1 2 3 4 5 6 7 8 9 10 11 12",
+            "1 REC 1 2 3 4 5 6 7 8 9 10 11",
+        ],
+    )
+    def test_invalid_counts(self, text):
+        with pytest.raises(ValueError):
+            surface_builder(text).surface_constants
+
+    @pytest.mark.parametrize(
+        "first, second",
+        [
+            ("P 0 0 1 5", "P 0 0 5 1 0 5 0 1 5"),
+            ("KZ 2 0.25", "KZ 2 0.25 1"),
+            ("BOX 0 0 0 1 0 0 0 1 0", "BOX 0 0 0 1 0 0 0 1 0 0 0 1"),
+        ],
+    )
+    def test_find_duplicates_with_different_forms(self, first, second):
+        surfs = montepy.Surfaces(
+            [surface_builder(f"1 {first}"), surface_builder(f"2 {second}")]
+        )
+        assert surfs[1].find_duplicate_surfaces(surfs, 1e-6) == []
+        assert surfs[2].find_duplicate_surfaces(surfs, 1e-6) == []
+
+
+class TestArbitraryPolyhedronFacets:
+    """Facets are four-digit integers of corner numbers (MCNP 6.3.1 manual, section 5.3.4.10)."""
+
+    @staticmethod
+    def arb():
+        # example from the MCNP 6.3.1 manual, listing 5.12
+        return montepy.ArbitraryPolyhedron(
+            "1 ARB 15.5 -1 -1 16.5 -1 -1 16.5 1 -1 15.5 1 -1 "
+            "15.5 -1 1 16.5 -1 1\n     16.5 1 1 15.5 1 1 "
+            "1458 2367 1256 3478 1234 5678"
+        )
+
+    def test_get_integers(self):
+        surf = self.arb()
+        facets = [getattr(surf, f"facet_{i}") for i in range(1, 7)]
+        assert facets == [1458, 2367, 1256, 3478, 1234, 5678]
+        assert all(type(f) is int for f in facets)
+
+    @pytest.mark.parametrize("value", [1234, 1230, 8765, 2341, 0, np.int64(4321)])
+    def test_set_valid(self, value):
+        surf = self.arb()
+        surf.facet_1 = value
+        output = surf.mcnp_str()
+        tokens = output.split()
+        assert tokens[-6:-4] == [str(value), "2367"]
+        assert montepy.ArbitraryPolyhedron(output).facet_1 == value
+
+    def test_all_valid_facets(self):
+        corners = range(1, 9)
+        expected = {0}
+        for a, b, c in itertools.permutations(corners, 3):
+            expected.add(int(f"{a}{b}{c}0"))
+        for face in itertools.permutations(corners, 4):
+            expected.add(int("".join(map(str, face))))
+        assert len(expected) == 2017
+        surf = self.arb()
+        accepted = set()
+        for value in range(10_000):
+            try:
+                surf.facet_1 = value
+            except ValueError:
+                continue
+            accepted.add(value)
+        assert accepted == expected
+
+    def test_set_to_self(self):
+        surf = self.arb()
+        surf.facet_1 = surf.facet_1
+        assert surf.facet_1 == 1458
+
+    @pytest.mark.parametrize(
+        "value, error, message",
+        [
+            (1234.5, TypeError, "not of type"),
+            ("1234", TypeError, "not of type"),
+            (-7, ValueError, "four digits"),
+            (99999, ValueError, "four digits"),
+            (123, ValueError, "four digits"),
+            (1239, ValueError, "from 1 to 8"),
+            (1034, ValueError, "only the last"),
+            (1200, ValueError, "only the last"),
+            (1111, ValueError, "repeated"),
+            (1231, ValueError, "repeated"),
+            (1120, ValueError, "repeated"),
+        ],
+    )
+    def test_set_invalid(self, value, error, message):
+        surf = self.arb()
+        with pytest.raises(error, match=message):
+            surf.facet_1 = value
+        assert surf.facet_1 == 1458
+
+
+class TestEllipsoidForms:
+    """An ELL surface's entries change meaning when the last one is negative.
+
+    Examples are from the MCNP 6.2 manual, section 3.2.2.4.8.
+    """
+
+    foci_form = "1 ELL 0 0 -2.236068 0 0 2.236068 3"
+    center_form = "1 ELL 0 0 0 0 0 3 -2"
+
+    @pytest.mark.parametrize("attr", ["focus_1", "focus_2", "semi_major_axis"])
+    def test_center_form_not_readable(self, attr):
+        surf = montepy.Ellipsoid(self.center_form)
+        with pytest.raises(IllegalState, match="negative"):
+            getattr(surf, attr)
+
+    @pytest.mark.parametrize(
+        "attr, value",
+        [("focus_1", (7, 8, 9)), ("focus_2", (7, 8, 9)), ("semi_major_axis", 4.0)],
+    )
+    def test_center_form_not_settable(self, attr, value):
+        surf = montepy.Ellipsoid(self.center_form)
+        with pytest.raises(IllegalState, match="negative"):
+            setattr(surf, attr, value)
+        assert surf.surface_constants == [0, 0, 0, 0, 0, 3, -2]
+
+    @pytest.mark.parametrize("value", [-2.0, 0])
+    def test_cannot_change_form(self, value):
+        surf = montepy.Ellipsoid(self.foci_form)
+        with pytest.raises(ValueError):
+            surf.semi_major_axis = value
+        assert surf.semi_major_axis == 3.0
+
+    def test_foci_form_unaffected(self):
+        surf = montepy.Ellipsoid(self.foci_form)
+        surf.focus_1 = (0, 0, -1)
+        surf.semi_major_axis = 4
+        reparsed = montepy.Ellipsoid(surf.mcnp_str())
+        assert reparsed.focus_1 == (0, 0, -1)
+        assert reparsed.semi_major_axis == 4
+
+    def test_new_surface(self):
+        surf = montepy.Ellipsoid(number=1)
+        assert surf.semi_major_axis is None
+        surf.semi_major_axis = 3
+        assert surf.semi_major_axis == 3
+
+
+class TestConeSignTypeChecking:
+    cones = ["1 KZ 2 0.25", "1 K/Z 0 0 2 0.25"]
+
+    @pytest.mark.parametrize("text", cones)
+    @pytest.mark.parametrize("sheet", [1, -1])
+    def test_read_as_int(self, text, sheet):
+        surf = surface_builder(f"{text} {sheet}")
+        assert surf.sign == sheet
+        assert type(surf.sign) is int
+        surf.sign = surf.sign
+        assert surface_builder(surf.mcnp_str()).sign == sheet
+
+    @pytest.mark.parametrize("text", cones)
+    @pytest.mark.parametrize(
+        "value, error",
+        [(1.0, TypeError), ("1", TypeError), (0, ValueError), (2, ValueError)],
+    )
+    def test_invalid(self, text, value, error):
+        surf = surface_builder(text)
+        before = surf.surface_constants
+        with pytest.raises(error):
+            surf.sign = value
+        assert surf.surface_constants == before
+
+
+@pytest.mark.parametrize("attr", ["major_radius", "A"])
+@pytest.mark.parametrize("mnemonic", ["TX", "TY", "TZ"])
+def test_torus_negative_major_radius(mnemonic, attr):
+    # a degenerate torus, MCNP 6.3.1 manual section 5.3.1, note 5
+    surf = surface_builder(f"1 {mnemonic} 0 0 0 10 2 1")
+    setattr(surf, attr, -0.5)
+    assert surface_builder(surf.mcnp_str()).major_radius == -0.5
