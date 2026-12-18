@@ -756,7 +756,7 @@ class Cell(Numbered_MCNP_Object):
         ------
         Tally
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         if self._problem:
             for t in self._possible_referrers(self._problem.tallies):

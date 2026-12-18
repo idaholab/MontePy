@@ -172,7 +172,7 @@ class Universe(Numbered_MCNP_Object):
     def old_number(self) -> int:
         """Original universe number from the input file.
 
-        .. versionchanged:: 1.6.0b2
+        .. versionchanged:: 1.6.0
             Returns the number, as documented, instead of its ``ValueNode``.
 
         Returns

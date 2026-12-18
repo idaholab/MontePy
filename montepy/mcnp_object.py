@@ -307,7 +307,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         .. versionchanged:: 1.0.0
             Added ``never_pad`` argument.
 
-        .. versionchanged:: 1.6.0b2
+        .. versionchanged:: 1.6.0
             Added ``placeholder`` argument.
 
         Parameters

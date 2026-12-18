@@ -176,7 +176,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
        :2: 152
        :1: 29
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _POINTER_ATTRS = set()
@@ -330,7 +330,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         jerks/g. A different quantity, such as the energy flux of ``*F4``,
         is a different class instead (:class:`~montepy.CellEnergyFluxTally`).
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Raises
         ------
@@ -399,7 +399,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         This is a copy, so to add a particle, set a new set, e.g.
         ``tally.particles = tally.particles | {montepy.Particle.PHOTON}``.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -1046,7 +1046,7 @@ class SurfaceTally(Tally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _SCORED_COLLECTION_ATTR = "_surfaces"
@@ -1205,7 +1205,7 @@ class CellTally(Tally):
        :4b: 292
        :4b: 295
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _SCORED_COLLECTION_ATTR = "_cells"
@@ -1361,7 +1361,7 @@ class SurfaceCurrentTally(SurfaceTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.CURRENT
@@ -1383,7 +1383,7 @@ class SurfaceEnergyCurrentTally(SurfaceTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.ENERGY_CURRENT
@@ -1405,7 +1405,7 @@ class SurfaceFluxTally(SurfaceTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.SURFACE_FLUX
@@ -1427,7 +1427,7 @@ class SurfaceEnergyFluxTally(SurfaceTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.SURFACE_ENERGY_FLUX
@@ -1449,7 +1449,7 @@ class CellFluxTally(CellTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.CELL_FLUX
@@ -1471,7 +1471,7 @@ class CellEnergyFluxTally(CellTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.CELL_ENERGY_FLUX
@@ -1496,7 +1496,7 @@ class EnergyDepositionTally(CellTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.ENERGY_DEPOSITION
@@ -1522,7 +1522,7 @@ class FissionEnergyDepositionTally(CellTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.FISSION_ENERGY_DEPOSITION
@@ -1545,7 +1545,7 @@ class EnergyDetectorPulseTally(CellTally):
        :4c: 333
        :4b: 295
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.ENERGY_DETECTOR_PULSE
@@ -1568,7 +1568,7 @@ class DetectorEnergyDepositionTally(CellTally):
        :4c: 333
        :4b: 295
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.DETECTOR_ENERGY_DEPOSITION
@@ -1591,7 +1591,7 @@ class CollisionHeatingTally(CellTally):
        :4c: 330
        :4b: 292
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.COLLISION_HEATING
@@ -1615,7 +1615,7 @@ class ChargeDepositionTally(CellTally):
        :4c: 333
        :4b: 295
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _TALLY_TYPE = TallyType.CHARGE_DEPOSITION

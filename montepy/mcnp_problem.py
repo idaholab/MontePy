@@ -431,7 +431,7 @@ class MCNP_Problem:
             a collection of the tally objects, ordered by the order
             they appeared in the input file.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self.__relink_objs()
         return self._tallies

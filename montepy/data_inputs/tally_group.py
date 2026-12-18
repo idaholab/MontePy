@@ -50,7 +50,7 @@ class LatticeIndex:
     in it is an ``int`` for a single index, or a :class:`range` for a range.
     ``i1:i2`` includes ``i2``, so it is ``range(i1, i2 + 1)``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -121,7 +121,7 @@ class LatticeIndex:
     def elements(self) -> tuple[tuple[int | range, ...], ...]:
         """The lattice elements, each a tuple of indices or ranges of them.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -136,7 +136,7 @@ class LatticeIndex:
         Inverse of :meth:`parse_input_node`. Indices within an element are
         space-separated, and elements are separated by ``", "``.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         node = syntax_node.ListNode("lattice phrase")
         node.append(syntax_node.PaddingNode("["))
@@ -161,7 +161,7 @@ class LatticeIndex:
     def parse_input_node(cls, lattice_node: syntax_node.ListNode) -> LatticeIndex:
         """Parse a ``ListNode("lattice phrase")`` into a :class:`LatticeIndex`.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Parameters
         ----------
@@ -198,7 +198,7 @@ class LatticeIndex:
 class TallyGroup(ABC):
     """Abstract base for a tally scoring group.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     @property
@@ -216,7 +216,7 @@ class TallyGroup(ABC):
             for group in tally.groups:
                 print(*group.scored.cells, group.scored.is_grouped)
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -232,7 +232,7 @@ class TallyGroup(ABC):
 class Filter(ABC):
     """Abstract analog of an OpenMC-style tally filter.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     pass
@@ -248,7 +248,7 @@ class ParticleFilter(Filter):
     they were written in (``:n,p`` == ``:p,n``); order is only ever meaningful when
     the underlying node formats itself back to MCNP text.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -291,7 +291,7 @@ class SpatialFilter(Filter):
 
     A thin wrapper around a :class:`~montepy.Tally`'s :attr:`~montepy.Tally.groups`.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -324,7 +324,7 @@ class FlatGroup(TallyGroup):
     :class:`PathGroup` chain. A member can itself be a parenthesized union,
     e.g. the ``(2 3)`` in ``(1 (2 3) < 5)``, as a nested ``FlatGroup``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -417,7 +417,7 @@ class FlatGroup(TallyGroup):
         expanded. :attr:`cells_or_surfaces` has every cell or surface,
         including those in nested unions.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         return list(self._items)
 
@@ -438,7 +438,7 @@ class FlatGroup(TallyGroup):
 
         See :attr:`TallyGroup.scored`.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -475,7 +475,7 @@ class FlatGroup(TallyGroup):
     def lattice_indices(self):
         """The :class:`LatticeIndex` for each number, parallel to :attr:`old_numbers`.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         return [index for _, _, index in self._leaves()]
 
@@ -487,7 +487,7 @@ class FlatGroup(TallyGroup):
         This only has the objects once linked to a problem; a number that
         isn't linked yet is left out. :attr:`old_numbers` has every number.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -512,7 +512,7 @@ class FlatGroup(TallyGroup):
         """The :class:`~montepy.Cell` objects this group covers, or ``None``
         if this group isn't (fully resolved to be) cell-based.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -526,7 +526,7 @@ class FlatGroup(TallyGroup):
         """The :class:`~montepy.Surface` objects this group covers, or
         ``None`` if this group isn't (fully resolved to be) surface-based.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -548,7 +548,7 @@ class FlatGroup(TallyGroup):
 
         Mirrors :meth:`~montepy.UnitHalfSpace.update_pointers`.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Parameters
         ----------
@@ -616,7 +616,7 @@ class FlatGroup(TallyGroup):
 
         A shortcut it was part of is re-zipped around the remaining values.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         item = self._items.pop(index)
         del self._old_numbers[index]
@@ -711,7 +711,7 @@ class FlatGroup(TallyGroup):
         current numbers) is returned. If this was created from scratch, a
         new node is generated the first time this is accessed.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         self._update_node()
@@ -789,7 +789,7 @@ class FlatGroup(TallyGroup):
 class PathGroup(TallyGroup):
     """A universe-path group for repeated-structures tallies.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -819,7 +819,7 @@ class PathGroup(TallyGroup):
 
         See :attr:`TallyGroup.scored`.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -834,7 +834,7 @@ class PathGroup(TallyGroup):
 
         :attr:`inner_old_numbers` has only the innermost (scored) level's.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -846,7 +846,7 @@ class PathGroup(TallyGroup):
     def inner_old_numbers(self) -> list[int]:
         """The innermost (scored) level's numbers as originally read or added.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -866,7 +866,7 @@ class PathGroup(TallyGroup):
         linked to a problem. :attr:`inner_cells_or_surfaces` has only the
         innermost (scored) level's.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -882,7 +882,7 @@ class PathGroup(TallyGroup):
         level is a cell, filled with a universe, that only selects which
         instance of the innermost level is meant (:manual63sub:`5.9.1.5`).
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -904,7 +904,7 @@ class PathGroup(TallyGroup):
         The innermost level is cells or surfaces, by ``is_cell``. The outer
         levels are always cells.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Parameters
         ----------
@@ -929,7 +929,7 @@ class PathGroup(TallyGroup):
     def node(self):
         """The syntax node for this path group.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         self._update_node()

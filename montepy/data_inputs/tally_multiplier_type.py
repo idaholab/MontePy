@@ -11,7 +11,7 @@ class ReactionOperator(Enum):
     colon means add, and a pound sign means subtract, with multiply binding
     tighter than add/subtract.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     MULTIPLY = " "
@@ -27,7 +27,7 @@ class SpecialMultiplier(Enum):
     reaction numbers, so unlike :class:`~montepy.data_inputs.tally_multiplier.Reaction`
     this is a real :class:`~enum.Enum`.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     INVERSE_WEIGHT = -1

@@ -219,7 +219,7 @@ class OnlyInPathError(ValueError):
     isn't ``in`` the tally, and editing a path's containment levels isn't
     supported.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     pass
@@ -232,7 +232,7 @@ class PathContainmentWarning(UserWarning):
     For example, removing cell 3 from ``F4 3 (1 < 3)`` leaves
     ``F4 (1 < 3)``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     pass
@@ -245,7 +245,7 @@ class ReactionExpansionWarning(UserWarning):
     as ``Reaction(16) * (Reaction(103) + Reaction(104))`` is stored and
     written as ``16 103 : 16 104``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     pass

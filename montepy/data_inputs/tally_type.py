@@ -47,7 +47,7 @@ class TallyUnits(Enum):
     (:manual63:`5.9.1`). They are per source particle, and assume the source
     is in particles.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     PARTICLES = "particles"
@@ -69,7 +69,7 @@ class TallyType(Enum):
     Every valid combination is a member, even when two map to the same
     :class:`~montepy.Tally` class, as ``F6`` and ``*F6`` do.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     CURRENT = _TallyKey("F", 1)
@@ -106,7 +106,7 @@ class TallyType(Enum):
     def units(self) -> TallyUnits:
         """The units of this tally type's result.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         return _UNITS[self]
 
@@ -130,7 +130,7 @@ class Score(Enum):
     ``Score`` answers "what quantity does it report" -- they aren't
     redundant.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     CURRENT = 1

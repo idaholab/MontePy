@@ -168,14 +168,14 @@ class ReactionExpression(ABC):
     reaction expression and a :class:`~montepy.Material` with ``&`` to make a
     :class:`~montepy.MultiplierSet`.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     @property
     def node(self) -> syntax_node.ListNode:
         """The syntax node for this reaction expression.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         return self._node
@@ -262,7 +262,7 @@ class ReactionOperation(ReactionExpression):
     left-to-right sum of left-to-right products, the same as a parsed
     reaction list.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -434,7 +434,7 @@ class Reaction(ReactionExpression):
        :3a: 236
        :2: 156
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -589,7 +589,7 @@ class SpecialReaction(Reaction):
     where :math:`z` is any incident particle and :math:`n` an incident neutron.
     The NJOY numbers come from the NJOY2016 manual.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     # NJOY HEATR radiation-damage-energy family.
@@ -2847,7 +2847,7 @@ class _MaterialPointer:
     def old_mat_number(self) -> int | None:
         """The material number read from the input.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         return self._old_mat_number
 
@@ -2857,7 +2857,7 @@ class _MaterialPointer:
 
         ``None`` if it isn't in one.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -2935,7 +2935,7 @@ class _MaterialPointer:
 class AttenuatorLayer(_MaterialPointer):
     """One layer of an FM attenuator set: ``m px``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -3025,7 +3025,7 @@ class AttenuatorSet:
         attenuator = AttenuatorSet(1.0, [AttenuatorLayer(3, 0.05)])
         attenuator = attenuator & AttenuatorLayer(4, 0.1, is_atom_density=False)
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     __slots__ = ("_constant", "_layers", "_node")
@@ -3050,7 +3050,7 @@ class AttenuatorSet:
     def node(self) -> syntax_node.ListNode:
         """The syntax node for this attenuator set.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         self._update_material_nodes()
@@ -3106,7 +3106,7 @@ class AttenuatorSet:
 class MultiplierSet(_MaterialPointer):
     """An FM multiplier set: ``c m (reaction list 1) (reaction list 2) ...``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -3172,7 +3172,7 @@ class MultiplierSet(_MaterialPointer):
     def node(self) -> syntax_node.ListNode:
         """The syntax node for this multiplier set.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         self._update_material_nodes()
@@ -3240,7 +3240,7 @@ class MultiplierSet(_MaterialPointer):
         A set read from an input keeps its original formatting, including
         comments.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
 
         Returns
         -------
@@ -3267,7 +3267,7 @@ class MultiplierSet(_MaterialPointer):
 class SpecialMultiplierSet:
     """An FM special multiplier set: ``c k``.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -3299,7 +3299,7 @@ class SpecialMultiplierSet:
     def node(self) -> syntax_node.ListNode:
         """The syntax node for this special multiplier set.
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         return self._node
@@ -3337,7 +3337,7 @@ class MultiplierScore:
     bin coming from a :class:`MultiplierSet`, ``kind`` for one coming from a
     :class:`SpecialMultiplierSet`.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     __slots__ = ("_constant", "_material", "_reaction", "_kind", "_attenuator")
@@ -3432,7 +3432,7 @@ class MultiplierScore:
 class MultiplierBin:
     """One top-level ``(bin set k)`` group of an FM input.
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
 
     Parameters
     ----------
@@ -3471,7 +3471,7 @@ class MultiplierBin:
         that's decided by :class:`TallyMultiplier`, which knows about
         sibling bins).
 
-        .. versionadded:: 1.6.0b2
+        .. versionadded:: 1.6.0
         """
         self._ensure_has_node()
         items = list(self._terms)
@@ -3751,7 +3751,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
        :3a: 236
        :2: 156
 
-    .. versionadded:: 1.6.0b2
+    .. versionadded:: 1.6.0
     """
 
     _KEYS_TO_PRESERVE = {"_parent_tally"}
