@@ -170,7 +170,7 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
                 return self._get_param_not_in_form(param.name)
             return prop.fget(self)
 
-        @needs_full_ast
+        @needs_full_cst
         @functools.wraps(prop.fset)
         def setter(self, value):
             if not param.exists_in(self._surface_constants):
@@ -219,7 +219,7 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
         setter.__name__ = param.name
         setter.__qualname__ = f"{owner}.{param.name}"
         setter.__annotations__ = {"value": annotation}
-        return needs_full_ast(args_checked(setter))
+        return needs_full_cst(args_checked(setter))
 
     @classmethod
     def gen_scalar_getter(meta_class):
@@ -634,7 +634,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
     @surface_constants.setter
     @args_checked
-    @needs_full_ast
+    @needs_full_cst
     def surface_constants(self, constants: ty.Sequence[ty.Real]):
         if len(constants) != len(self._surface_constants):
             raise ValueError(f"Cannot change the length of the surface constants.")
@@ -705,7 +705,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         pass
 
     @periodic_surface.deleter
-    @needs_full_ast
+    @needs_full_cst
     def periodic_surface(self):
         self._periodic_surface = None
         self._old_periodic_surface.value = None
@@ -740,7 +740,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         pass
 
     @transform.deleter
-    @needs_full_ast
+    @needs_full_cst
     def transform(self):
         self._transform = None
         self._old_transform_number.value = None
@@ -1873,13 +1873,13 @@ def _build_cone_sign_property():
             return int(value)
         return value
 
-    @needs_full_ast
+    @needs_full_cst
     def deleter(self):
         if len(self._surface_constants) > self._NUM_PARAMS:
             node = self._surface_constants.pop()
             self._tree["data"].remove(node)
 
-    @needs_full_ast
+    @needs_full_cst
     @args_checked
     def setter(self, value: Annotated[ty.Integral, ty.one_of({-1, 1})] = None):
         if value is None:
