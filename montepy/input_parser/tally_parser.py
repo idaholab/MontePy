@@ -34,13 +34,13 @@ def _next_key(parent: syntax_node.SyntaxNode, kind: str) -> tuple[str, int]:
 
 
 def _strip_added_end_space(text: str, end_rewritten: bool) -> str:
-    """Drop the spaces after a tally card's last entry, if MontePy wrote that entry.
+    """Drop the spaces after a tally input's last entry, if MontePy wrote that entry.
 
     A value or group MontePy writes gets a space after it, so the next one
     isn't glued to it, which leaves a trailing space when it's the last one,
     e.g. ``"F4 1 2 T "``. The nodes keep that space, so an entry added later
     still gets one; it's only dropped from the text. Spaces that were already
-    in a card that was read are kept.
+    in an input that was read are kept.
     """
     if end_rewritten:
         return text.rstrip(" ")
@@ -162,7 +162,7 @@ class TallyParser(DataParser):
         Notes
         -----
         ``T`` (total) happens to lex as ``PARTICLE`` (the triton letter), but
-        ``C`` (cumulative, FM cards only) isn't a particle letter and lexes
+        ``C`` (cumulative, FM inputs only) isn't a particle letter and lexes
         as ``TEXT`` instead -- both alternatives are needed here.
         """
         return self._flush_phrase(p, str)
@@ -466,7 +466,7 @@ class TallyMultiplierParser(TallyParser):
         ret.append(p.rparen_phrase)
         return ret
 
-    # reaction_operator: a card that is a single multiplier set may omit
+    # reaction_operator: an input that is a single multiplier set may omit
     # its outer parentheses (FM parenthesization rule 3).
     @_("number_phrase", "null_phrase", "shortcut_phrase", "reaction_operator")
     def tally_flat_item(self, p):

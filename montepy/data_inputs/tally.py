@@ -47,7 +47,7 @@ def _get_type_digit(num: ty.Integral) -> ty.Integral:
 
 
 def _is_detector_input(classifier: syntax_node.ClassifierNode | None) -> bool:
-    """Whether a classifier is of a detector (``F5``) tally, or an ``FM`` card for one.
+    """Whether a classifier is of a detector (``F5``) tally, or an ``FM`` input for one.
 
     Neither is supported yet.
 
@@ -369,7 +369,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         validator=_link_multiplier_to_tally,
     )
     def multiplier(self) -> tally_multiplier.TallyMultiplier:
-        """The ``FM`` tally-multiplier card linked to this tally, if any.
+        """The ``FM`` tally-multiplier input linked to this tally, if any.
 
         Returns
         -------
@@ -383,7 +383,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         """The physical quantities this tally scores, e.g. ``[Score.FLUX]`` for ``F4``.
 
         This is just the quantity implied by the tally type, unless an
-        ``FM`` tally-multiplier card is linked (see :attr:`multiplier`), in
+        ``FM`` tally-multiplier input is linked (see :attr:`multiplier`), in
         which case this returns one :class:`~montepy.data_inputs.tally_multiplier.MultiplierScore`
         per output bin the multiplier defines instead.
         """
@@ -780,7 +780,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             self._parsed_include_total = self._include_total
             self._end_rewritten = True
 
-    #: Whether MontePy rewrote the end of this card; see
+    #: Whether MontePy rewrote the end of this input; see
     #: :func:`~montepy.input_parser.tally_parser._strip_added_end_space`.
     _end_rewritten = False
 

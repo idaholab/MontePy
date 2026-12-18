@@ -114,7 +114,7 @@ FM_FIXTURE_LINES = [
 
 
 class TestUnparenthesizedSingleBin:
-    """FM parenthesization rule 3: a card that is a single bin set of a
+    """FM parenthesization rule 3: an input that is a single bin set of a
     single multiplier set may omit the outer parentheses."""
 
     @pytest.mark.parametrize(
@@ -1224,7 +1224,7 @@ class TestMaterialLinking:
     @pytest.mark.parametrize("jit_parse", [True, False])
     @pytest.mark.parametrize("touch", [True, False])
     def test_follows_material_renumber(self, jit_parse, touch):
-        # Regression test: the FM card kept the old material numbers.
+        # Regression test: the FM input kept the old material numbers.
         problem = montepy.read_input(
             "tests/inputs/test_tally.imcnp", jit_parse=jit_parse
         )
@@ -1303,7 +1303,7 @@ class TestMaterialLinking:
         assert built == MultiplierSet(1.0, 26, [Reaction(16)])
 
     def test_appended_fm_links_material(self):
-        # Regression test: an FM card appended to problem.tallies wasn't linked.
+        # Regression test: an FM input appended to problem.tallies wasn't linked.
         problem = montepy.read_input("tests/inputs/test.imcnp")
         fm = TallyMultiplier("fm4 (1.0 2 103:107)")
         problem.tallies.append(fm)
@@ -1311,7 +1311,7 @@ class TestMaterialLinking:
 
 
 class TestAppendFromScratch:
-    """Regression tests: an FM card built from scratch wasn't attached to its tally."""
+    """Regression tests: an FM input built from scratch wasn't attached to its tally."""
 
     @pytest.mark.parametrize("fm_first", [False, True])
     def test_append_attaches_to_tally(self, fm_first):
@@ -1374,7 +1374,7 @@ class TestWrittenSpacing:
 
 
 class TestMultiplierBacklink:
-    """Multiplier sets and attenuator layers keep a weakref to their FM card."""
+    """Multiplier sets and attenuator layers keep a weakref to their FM input."""
 
     @pytest.fixture
     def problem(self):

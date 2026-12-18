@@ -46,13 +46,13 @@ class Tallies(NumberedDataObjectCollection):
         collection, these are not stored in a
         :class:`~montepy.numbered_object_collection.NumberedObjectCollection`,
         as a ``TallyMultiplier``'s number is not an independent identity: it
-        always matches its parent tally's number, and two ``FM`` cards can
+        always matches its parent tally's number, and two ``FM`` inputs can
         transiently share a number before one is linked.
 
         Returns
         -------
         list
-            the tally multipliers ("FM" cards) in this problem.
+            the tally multipliers ("FM" inputs) in this problem.
         """
         return list(self._multipliers)
 
@@ -74,7 +74,7 @@ class Tallies(NumberedDataObjectCollection):
                 self._multipliers.append(obj)
             if self._problem is not None:
                 obj.link_to_problem(self._problem)
-            # A card built from scratch has no number read from an input.
+            # An input built from scratch has no number read from an input.
             number = obj._old_number.value
             if number is None or number < 0:
                 number = obj.number
@@ -100,7 +100,7 @@ class Tallies(NumberedDataObjectCollection):
                 self._problem.data_inputs.remove(fm)
             fm._parent_tally = None
             warnings.warn(
-                f"Tally multiplier (FM) card for tally {obj.number} was removed "
+                f"Tally multiplier (FM) input for tally {obj.number} was removed "
                 "because its parent tally was deleted.",
                 MalformedInputWarning,
             )

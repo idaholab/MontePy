@@ -107,7 +107,7 @@ montepy/              # Main package code - top level reserved for select object
 ├── transforms.py     # Coordinate transformations
 ├── universe.py, universes.py # Universe and its collection
 ├── utilities.py      # Utility functions and helpers
-├── data_inputs/      # Data card parsing (transforms, materials, modes, tallies, etc.)
+├── data_inputs/      # Data input parsing (transforms, materials, modes, tallies, etc.)
 ├── input_parser/     # MCNP syntax parsing (lexer/parser infrastructure using SLY)
 ├── _scripts/         # Command-line scripts (e.g. change_to_ascii)
 └── __main__.py       # Command-line interface
@@ -137,7 +137,7 @@ doc/                  # Sphinx documentation
 ### Key Architectural Patterns
 
 1. **Two-Layer Architecture**:
-   - **Syntax Layer**: Handles MCNP input syntax (multi-line cards, comments) using SLY parser
+   - **Syntax Layer**: Handles MCNP input syntax (multi-line inputs, comments) using SLY parser
    - **Semantic Layer**: Makes sense of parsed data (material numbers, geometry logic)
 
 2. **Main Entry Points**:
@@ -160,7 +160,7 @@ doc/                  # Sphinx documentation
    - Maintains semantic understanding of input syntax
 
 5. **Inheritance Hierarchy**:
-   - All input cards inherit from `MCNP_Object`
+   - All inputs inherit from `MCNP_Object`
    - Numbered objects inherit from `Numbered_MCNP_Object`
    - Collections inherit from `NumberedObjectCollection`
    - Surfaces inherit from base `Surface` class

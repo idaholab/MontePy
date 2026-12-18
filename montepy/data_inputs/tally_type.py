@@ -14,9 +14,9 @@ class _TallyKey(NamedTuple):
     Attributes
     ----------
     mnemonic : str
-        The card mnemonic, e.g. ``"F"``.
+        The input's mnemonic, e.g. ``"F"``.
     modulo : int, optional
-        The last digit of the card's number (``None`` for a card that
+        The last digit of the input's number (``None`` for an input that
         doesn't dispatch by trailing digit at all, e.g. a future ``FMESH``
         entry).
     modifier : str, optional
@@ -63,7 +63,7 @@ class TallyUnits(Enum):
 @unique
 class TallyType(Enum):
     """The MCNP tally type: which mnemonic/digit/modifier combination an
-    input uses (e.g. the last digit of an F-card's number, or a leading
+    input uses (e.g. the last digit of an F input's number, or a leading
     ``+`` for a modified variant like ``+F6``).
 
     Every valid combination is a member, even when two map to the same
@@ -89,12 +89,12 @@ class TallyType(Enum):
 
     @property
     def mnemonic(self) -> str:
-        """The card mnemonic, e.g. ``"F"``."""
+        """The input's mnemonic, e.g. ``"F"``."""
         return self.value.mnemonic
 
     @property
     def modulo(self) -> Optional[int]:
-        """The last digit of the card's number, if it dispatches by digit."""
+        """The last digit of the input's number, if it dispatches by digit."""
         return self.value.modulo
 
     @property
@@ -117,7 +117,7 @@ class Score(Enum):
 
     A shallow analog of OpenMC's tally scores: for MontePy this is just the
     quantity implied by the tally type (e.g. F4 always scores
-    :class:`Score.FLUX`). If an FM tally-multiplier card is linked to the
+    :class:`Score.FLUX`). If an FM tally-multiplier input is linked to the
     tally, :attr:`~montepy.Tally.scores` returns a list of
     :class:`~montepy.data_inputs.tally_multiplier.MultiplierScore` instead of
     this enum -- see :attr:`~montepy.Tally.multiplier`.

@@ -42,7 +42,7 @@ class LatticeIndex:
     * ``[n]``: the n-th lattice element of the cell, counted in the order of
       its ``FILL`` array.
     * ``[i j k]``: the single element at lattice indices ``i, j, k``. Any of the
-      three can be a range ``i1:i2`` instead, as on a ``FILL`` card, to select
+      three can be a range ``i1:i2`` instead, as on a ``FILL`` input, to select
       every element in that range, e.g. ``[-1:1 0:1 0]``.
     * ``[i1 j1 k1, i2 j2 k2]``: a comma-separated list of individual elements.
 

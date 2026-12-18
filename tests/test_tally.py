@@ -362,7 +362,7 @@ class TestTallyObject:
         [
             (1, [Score.CURRENT]),
             (2, [Score.FLUX]),
-            # not 4: it has a linked fm4 card, tested in test_tally_multiplier.py
+            # not 4: it has a linked fm4 input, tested in test_tally_multiplier.py
             (34, [Score.FLUX]),
             (6, [Score.ENERGY_DEPOSITION]),
             (7, [Score.FISSION_ENERGY_DEPOSITION]),
@@ -419,7 +419,7 @@ class TestTallyObject:
     )
     def test_detector_tally_read_as_plain_data_input(self, line):
         # Review feedback (PR #1005): F5 detector tallies have their own
-        # syntax and aren't supported yet (see #1024), so they, and FM cards
+        # syntax and aren't supported yet (see #1024), so they, and FM inputs
         # for them, are parsed like any unimplemented data input.
         data = parse_data(Input([line], BlockType.DATA))
         assert type(data) is montepy.data_inputs.data_input.DataInput
@@ -454,7 +454,7 @@ class TestTallyObject:
 
     def test_dispatch_class_uses_actual_mnemonic_not_hardcoded_f(self):
         # Regression test: _dispatch_class used to hard-bake the "F"
-        # mnemonic internally, so it could never distinguish a real F-card
+        # mnemonic internally, so it could never distinguish a real F input
         # digit/modifier combination from the same combination under a
         # different (currently hypothetical) mnemonic.
         with pytest.raises(montepy.exceptions.MalformedInputError):
@@ -850,7 +850,7 @@ def verify_export(tally):
 def verify_prob_export(problem, tally):
     """Write the whole ``problem`` out and re-read it, returning the
     equivalent tally from the new problem. The only test shape that can
-    catch bugs in problem/collection-level registration (e.g. an FM card
+    catch bugs in problem/collection-level registration (e.g. an FM input
     silently missing from ``data_inputs``), since a per-object
     :func:`verify_export` check never sees the problem at all."""
     with io.StringIO() as fh:
@@ -1964,7 +1964,7 @@ class TestScored:
 
 
 class TestCardEnd:
-    """Regression tests: a tally card MontePy rewrote ended with a space."""
+    """Regression tests: a tally input MontePy rewrote ended with a space."""
 
     @pytest.fixture
     def problem(self):

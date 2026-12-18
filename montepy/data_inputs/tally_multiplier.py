@@ -369,7 +369,7 @@ class ReactionOperation(ReactionExpression):
 
 
 class Reaction(ReactionExpression):
-    """A reaction number in an FM card's reaction list.
+    """A reaction number in an FM input's reaction list.
 
     A reaction number is an ENDF reaction type (MT) number, such as 102 for
     radiative capture. MCNP also uses negative numbers for some quantities it
@@ -567,7 +567,7 @@ del _name, _value
 class SpecialReaction(Reaction):
     """The rarely used named reaction numbers.
 
-    These are the reaction numbers most FM cards never need: reactions to a
+    These are the reaction numbers most FM inputs never need: reactions to a
     single excited level, reactions with several outgoing particles, chance
     fission, particle production totals, photon and electron data, and numbers
     for data that NJOY computes. The common ones are on :class:`Reaction`.
@@ -2853,7 +2853,7 @@ class _MaterialPointer:
 
     @property
     def number(self) -> int | None:
-        """The number of the :class:`TallyMultiplier` (``FM`` card) this is in.
+        """The number of the :class:`TallyMultiplier` (``FM`` input) this is in.
 
         ``None`` if it isn't in one.
 
@@ -2874,7 +2874,7 @@ class _MaterialPointer:
         return None
 
     def _link_to_multiplier(self, multiplier: TallyMultiplier | None):
-        """Links this to the ``FM`` card that holds it via a weakref."""
+        """Links this to the ``FM`` input that holds it via a weakref."""
         self._multiplier_ref = None if multiplier is None else weakref.ref(multiplier)
 
     @property
@@ -2940,7 +2940,7 @@ class AttenuatorLayer(_MaterialPointer):
     Parameters
     ----------
     material : ty.Integral | montepy.Material
-        The material, or its number from an ``Mm`` card.
+        The material, or its number from an ``Mm`` input.
     areal_density : ty.Real
         Density times thickness of the attenuating layer. Always stored
         positive (like :attr:`montepy.Material.is_atom_fraction`'s
@@ -3114,7 +3114,7 @@ class MultiplierSet(_MaterialPointer):
         The scalar constant ``c``. If negative (type-4 tallies only), MCNP
         replaces ``|c|`` with ``|c|`` times the tallying cell's atom density.
     material : ty.Integral | montepy.Material, optional
-        The material, or its number from an ``Mm`` card. ``None`` is
+        The material, or its number from an ``Mm`` input. ``None`` is
         written as ``m = 0``, which MCNP only allows for FMESH tallies,
         where it means the material the particle is in (see
         :manual631:`5.9.7`).
@@ -3245,7 +3245,7 @@ class MultiplierSet(_MaterialPointer):
         Returns
         -------
         str
-            The text of this set, as it would be written in an ``FM`` card.
+            The text of this set, as it would be written in an ``FM`` input.
         """
         return self.node.format().rstrip()
 
@@ -3366,7 +3366,7 @@ class MultiplierScore:
         """The material, or ``None`` if there is none (``m = 0``).
 
         Like :attr:`montepy.UnitHalfSpace.divider`, this is the material
-        number until the ``FM`` card is in a problem.
+        number until the ``FM`` input is in a problem.
         """
         return self._material
 
@@ -3430,7 +3430,7 @@ class MultiplierScore:
 
 
 class MultiplierBin:
-    """One top-level ``(bin set k)`` group of an FM card.
+    """One top-level ``(bin set k)`` group of an FM input.
 
     .. versionadded:: 1.6.0b2
 
@@ -3716,13 +3716,13 @@ def _as_bin_set(bin_set: MultiplierBin | MultiplierSet) -> MultiplierBin:
 
 
 def _parse_multiplier_bins(tally_numbers_node) -> list[MultiplierBin]:
-    """Parse a full FM card's ``tally numbers`` CST node into its bin sets."""
+    """Parse a full FM input's ``tally numbers`` CST node into its bin sets."""
     raw = list(tally_numbers_node)
     _mark_never_pad(raw)
     items = _non_padding(raw)
     top_groups = [n for n in items if _is_group(n)]
     if not top_groups or len(top_groups) != len(items):
-        # FM parenthesization rule 3: the whole card is one bin set with one
+        # FM parenthesization rule 3: the whole input is one bin set with one
         # term, written without outer parens. Any groups are its reaction
         # lists, e.g. ``FM4 1.0 5 (16) (102)``.
         return [MultiplierBin.from_items(items)]
@@ -3730,7 +3730,7 @@ def _parse_multiplier_bins(tally_numbers_node) -> list[MultiplierBin]:
 
 
 class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
-    """An ``FMn`` tally multiplier card.
+    """An ``FMn`` tally multiplier input.
 
     Multiplies tally ``n``'s flux/current by a cross-section-derived
     response function. Must be paired with a
@@ -3841,9 +3841,9 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @property
     @needs_full_ast
     def bins(self) -> list[MultiplierBin]:
-        """The bin sets (top-level parenthesized groups) of this FM card.
+        """The bin sets (top-level parenthesized groups) of this FM input.
 
-        This returns a copy; changing it doesn't change the card. To change
+        This returns a copy; changing it doesn't change the input. To change
         the bin sets, set this, or use :meth:`add_bin` and :meth:`remove_bin`.
         A :class:`MultiplierSet` is set as a bin set of that one set, so
         ``fm.bins = [mat & Reaction.N_2N]`` works.
@@ -3864,7 +3864,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @args_checked
     @needs_full_cst
     def add_bin(self, bin_set: MultiplierBin | MultiplierSet) -> None:
-        """Add a bin set to this FM card.
+        """Add a bin set to this FM input.
 
         A :class:`MultiplierSet` is added as a bin set of that one set, so
         ``fm.add_bin(mat & Reaction.N_2N)`` works.
@@ -3881,7 +3881,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     @args_checked
     @needs_full_cst
     def remove_bin(self, bin_set: MultiplierBin) -> None:
-        """Remove a bin set from this FM card.
+        """Remove a bin set from this FM input.
 
         Parameters
         ----------
@@ -3937,7 +3937,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
     def clone(
         self, tally: "montepy.data_inputs.tally.Tally" = None
     ) -> "TallyMultiplier":
-        """Create an independent copy of this ``FM`` card.
+        """Create an independent copy of this ``FM`` input.
 
         Unlike the generic :meth:`~montepy.numbered_mcnp_object.Numbered_MCNP_Object.clone`,
         a ``TallyMultiplier`` has no independent number or collection of its
@@ -3955,7 +3955,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
         Returns
         -------
         TallyMultiplier
-            The cloned ``FM`` card.
+            The cloned ``FM`` input.
         """
         ret = copy.deepcopy(self)
         ret._parent_tally = None
@@ -3974,7 +3974,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
 
     def __setstate__(self, crunchy_data):
         super().__setstate__(crunchy_data)
-        # The sets' weakrefs to this card aren't pickled or deep copied.
+        # The sets' weakrefs to this input aren't pickled or deep copied.
         for bin_set in getattr(self, "_bins", ()):
             bin_set._link_to_multiplier(self)
 
@@ -4019,7 +4019,7 @@ class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
             self._parsed_flag = self._flag
             self._end_rewritten = True
 
-    #: Whether MontePy rewrote the end of this card; see
+    #: Whether MontePy rewrote the end of this input; see
     #: :func:`~montepy.input_parser.tally_parser._strip_added_end_space`.
     _end_rewritten = False
 

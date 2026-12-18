@@ -518,9 +518,9 @@ An ``FMn`` input is linked to its tally purely by number, the same way an ``MTn`
 thermal scattering input gets linked to material ``n``.
 You can append the ``TallyMultiplier`` and its ``Tally`` to the problem in either
 order, and MontePy will connect them once both are present.
-Because that link is the whole point of an ``FMn`` card, MontePy keeps it
+Because that link is the whole point of an ``FMn`` input, MontePy keeps it
 consistent for you: deleting a tally that has a linked multiplier removes the
-now-orphaned ``FM`` card from the problem too (with a warning), and renumbering a
+now-orphaned ``FM`` input from the problem too (with a warning), and renumbering a
 tally renumbers its linked multiplier to match.
 Cloning a tally with :func:`~montepy.Tally.clone` clones its multiplier too,
 unless you pass ``clone_multiplier=False``.
@@ -667,7 +667,7 @@ rather than in the bare cells. That adds an attenuator after the term:
 
 These operators build and compare :class:`~montepy.MultiplierSet`/
 :class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` values.
-To put them on a card, use :func:`~montepy.TallyMultiplier.add_bin` (and
+To put them on an ``FM`` input, use :func:`~montepy.TallyMultiplier.add_bin` (and
 :func:`~montepy.TallyMultiplier.remove_bin` to take one back out), or set
 :attr:`~montepy.TallyMultiplier.bins` to a whole new list.
 Each ``MultiplierSet`` you add becomes its own bin.
