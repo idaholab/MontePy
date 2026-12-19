@@ -9,6 +9,7 @@ from typing import Union
 import montepy
 from montepy.data_inputs.data_input import DataInputAbstract
 from montepy.data_inputs.material import Material
+from montepy.data_inputs.tally_modifier import TallyModifier
 from montepy.data_inputs.tally_multiplier_type import (
     ReactionOperator,
     SpecialMultiplier,
@@ -3729,7 +3730,7 @@ def _parse_multiplier_bins(tally_numbers_node) -> list[MultiplierBin]:
     return [MultiplierBin.from_items(_group_body(g)) for g in top_groups]
 
 
-class TallyMultiplier(Numbered_MCNP_Object, DataInputAbstract):
+class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
     """An ``FMn`` tally multiplier input.
 
     Multiplies tally ``n``'s flux/current by a cross-section-derived

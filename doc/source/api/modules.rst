@@ -217,6 +217,7 @@ Tally Objects
    montepy.ChargeDepositionTally
    montepy.TallyType
    montepy.TallyUnits
+   montepy.TallyUnitsDimension
    montepy.Score
 
 Scoring Groups and Filters
@@ -322,10 +323,12 @@ Abstract Classes
    montepy.mcnp_object.MCNP_Object
    montepy._singleton.SingletonGroup
    montepy.data_inputs.cell_modifier.CellModifierInput
+   montepy.data_inputs.tally_modifier.TallyModifier
    montepy.data_inputs.data_input.DataInputAbstract
    montepy.data_inputs.data_input.ForbiddenDataInput
    montepy.numbered_mcnp_object.Numbered_MCNP_Object
    montepy.numbered_object_collection.NumberedDataObjectCollection
+   montepy.numbered_object_collection.NumberedDataWithLinksObjectCollection
    montepy.numbered_object_collection.NumberedObjectCollection
    montepy.mcnp_object._ExceptionContextAdder
    montepy.input_parser.parser_base.MetaBuilder

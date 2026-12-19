@@ -40,6 +40,29 @@ class _TallyKey(NamedTuple):
 
 
 @unique
+class TallyUnitsDimension(Enum):
+    """The physical dimension of a :class:`~montepy.TallyUnits` member.
+
+    Units that measure the same kind of quantity share a dimension, so
+    whether two units are equivalent can be checked, e.g.
+    ``TallyUnits.MEV_PER_G.dimension is TallyUnits.JERKS_PER_G.dimension``.
+
+    .. versionadded:: 1.6.0
+    """
+
+    COUNT = "count"
+    """A number of particles."""
+    COUNT_PER_AREA = "count/area"
+    """A number of particles per unit area, e.g. a fluence."""
+    ENERGY = "energy"
+    ENERGY_PER_AREA = "energy/area"
+    ENERGY_PER_MASS = "energy/mass"
+    PULSES = "pulses"
+    """A number of pulses created in a detector."""
+    CHARGE = "charge"
+
+
+@unique
 class TallyUnits(Enum):
     """The units of a :class:`~montepy.Tally`'s result, per MCNP tally type.
 
@@ -57,7 +80,36 @@ class TallyUnits(Enum):
     MEV_PER_G = "MeV/g"
     JERKS_PER_G = "jerks/g"
     PULSES = "pulses"
-    CHARGE = "charge"
+    ELEMENTARY_CHARGE = "e"
+    """The charge of a ``+F8`` tally.
+
+    The manual lists its units as "charge". The tally scores the negative
+    particle weight for electrons and the positive weight for positrons
+    (:manual63:`5.9.1`), so it counts elementary charges.
+    """
+
+    @property
+    def dimension(self) -> TallyUnitsDimension:
+        """The physical dimension of these units.
+
+        Units with the same dimension, such as ``MEV_PER_G`` and
+        ``JERKS_PER_G``, measure the same quantity in different units.
+
+        .. versionadded:: 1.6.0
+        """
+        return _DIMENSIONS[self]
+
+
+_DIMENSIONS = {
+    TallyUnits.PARTICLES: TallyUnitsDimension.COUNT,
+    TallyUnits.PARTICLES_PER_CM2: TallyUnitsDimension.COUNT_PER_AREA,
+    TallyUnits.MEV: TallyUnitsDimension.ENERGY,
+    TallyUnits.MEV_PER_CM2: TallyUnitsDimension.ENERGY_PER_AREA,
+    TallyUnits.MEV_PER_G: TallyUnitsDimension.ENERGY_PER_MASS,
+    TallyUnits.JERKS_PER_G: TallyUnitsDimension.ENERGY_PER_MASS,
+    TallyUnits.PULSES: TallyUnitsDimension.PULSES,
+    TallyUnits.ELEMENTARY_CHARGE: TallyUnitsDimension.CHARGE,
+}
 
 
 @unique
@@ -158,5 +210,5 @@ _UNITS = {
     TallyType.FISSION_ENERGY_DEPOSITION_JERKS: TallyUnits.JERKS_PER_G,
     TallyType.ENERGY_DETECTOR_PULSE: TallyUnits.PULSES,
     TallyType.DETECTOR_ENERGY_DEPOSITION: TallyUnits.MEV,
-    TallyType.CHARGE_DEPOSITION: TallyUnits.CHARGE,
+    TallyType.CHARGE_DEPOSITION: TallyUnits.ELEMENTARY_CHARGE,
 }

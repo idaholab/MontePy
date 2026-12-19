@@ -60,7 +60,12 @@ from montepy.data_inputs.tally_multiplier import (
     AttenuatorSet,
     SpecialMultiplierSet,
 )
-from montepy.data_inputs.tally_type import TallyType, TallyUnits, Score
+from montepy.data_inputs.tally_type import (
+    TallyType,
+    TallyUnits,
+    TallyUnitsDimension,
+    Score,
+)
 from montepy.data_inputs.tally_multiplier_type import SpecialMultiplier
 
 # geometry
