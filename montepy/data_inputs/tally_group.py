@@ -1241,6 +1241,42 @@ def _set_trailing_padding(node, padding) -> None:
         node.padding = padding
 
 
+def _get_trailing_padding(node) -> syntax_node.PaddingNode | None:
+    """The padding at the end of a tree entry, the inverse of :func:`_set_trailing_padding`.
+
+    For a parenthesized group this is what follows its ``)``. Lattice cells
+    and universe phrases are never the last entry of a tally's bins, so they
+    aren't handled.
+
+    Parameters
+    ----------
+    node : SyntaxNodeBase
+        A top-level entry of a tally's bins: a run of numbers, a group, or a
+        single value.
+
+    Returns
+    -------
+    PaddingNode | None
+        The padding, or ``None`` if the entry ends without any.
+    """
+    if tally_parser._is_run(node) and node.nodes:
+        last = node.nodes[-1]
+        if isinstance(last, syntax_node.ShortcutNode):
+            return last.end_padding
+        if isinstance(last, syntax_node.ValueNode):
+            return last.padding
+    elif _is_group_node(node):
+        end = node.nodes.get("end_pad")
+        if end is None or len(end.nodes) < 2:
+            return None
+        padding = syntax_node.PaddingNode()
+        padding.nodes.extend(end.nodes[1:])
+        return padding
+    elif isinstance(node, syntax_node.ValueNode):
+        return node.padding
+    return None
+
+
 def _is_lattice_cell(node) -> bool:
     return isinstance(node, syntax_node.SyntaxNode) and node.name == "lattice cell"
 

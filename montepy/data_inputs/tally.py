@@ -7,6 +7,7 @@ import warnings
 import montepy
 from montepy.cells import Cells
 from montepy.data_inputs import tally_multiplier
+from montepy.data_inputs import tally_group
 from montepy.data_inputs.data_input import DataInputAbstract
 from montepy.data_inputs.tally_group import (
     Filter,
@@ -820,6 +821,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
                     run = syntax_node.ListNode("tally number run")
                 used_runs.add(id(run))
                 entries.append([run, [value]])
+        old_last = next(reversed(bins.nodes.values()), None)
         bins.nodes.clear()
         for entry in entries:
             if isinstance(entry, list):
@@ -832,6 +834,16 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
                 bins.nodes[tally_parser._next_key(bins, "run")] = run
             else:
                 tally_parser._append_tally_item(bins, entry)
+        new_last = next(reversed(bins.nodes.values()), None)
+        if old_last is not None and new_last is not None and new_last is not old_last:
+            # The old last entry is gone or moved: the new last entry takes over
+            # the padding after it, so a comment at the end of the input isn't
+            # lost.
+            trailing = tally_group._get_trailing_padding(old_last)
+            if trailing is not None and any(
+                isinstance(n, syntax_node.CommentNode) for n in trailing.nodes
+            ):
+                tally_group._set_trailing_padding(new_last, trailing)
         self._groups_in_tree = list(self._groups)
 
     @staticmethod

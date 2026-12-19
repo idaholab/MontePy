@@ -1602,6 +1602,28 @@ class TestRemoveScored:
         assert cells[1] in t.cells
         assert cells[2] in t.cells
 
+    @pytest.mark.parametrize(
+        "line, removed, expected",
+        [
+            ("f24:n (1 3i 5) (6   7) $ c3", [6, 7], "f24:n (1 3i 5) $ c3"),
+            ("f24:n (1 2) 8 9 $ c3", [8, 9], "f24:n (1 2) $ c3"),
+            ("f24:n 1 2 (6 7) $ c3", [6, 7], "f24:n 1 2 $ c3"),
+            ("f24:n (1 2) (6 7) T $ c3", [6, 7], "f24:n (1 2) T $ c3"),
+        ],
+    )
+    def test_removing_last_bin_keeps_trailing_comment(self, line, removed, expected):
+        t = Tally.from_input(line, jit_parse=False)
+        for number in removed:
+            t.remove_cell(montepy.Cell(number=number))
+        assert t.mcnp_str().strip() == expected
+
+    def test_removing_last_group_keeps_trailing_comment(self):
+        t = Tally.from_input("f24:n (1 3i 5) (6   7) $ c3", jit_parse=False)
+        t.remove_group(t.groups[1])
+        assert t.mcnp_str().strip() == "f24:n (1 3i 5) $ c3"
+        reread = Tally.from_input(t.mcnp_str())
+        assert reread.groups[0].old_numbers == [1, 2, 3, 4, 5]
+
 
 class TestStarModifier:
     """The ``*`` tally modifier (review feedback, PR #1005). Where it changes
