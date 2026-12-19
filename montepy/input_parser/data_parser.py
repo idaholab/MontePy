@@ -284,7 +284,7 @@ class ParamOnlyDataParser(DataParser):
         if hasattr(p, "spec_data_prefix"):
             classifier.prefix = p.spec_data_prefix
         if hasattr(p, "NUMBER"):
-            classifier.number = syntax_node.ValueNode(p.NUMBER, int)
+            classifier.number = syntax_node.ValueNode(p.NUMBER, int, never_pad=True)
         return classifier
 
 
@@ -322,7 +322,7 @@ class JitDataParser:
                 try:
                     token = next(tokenizer)
                     if token.type in {"NUMBER", "NULL"}:
-                        number = syntax_node.ValueNode(token.value, int)
+                        number = syntax_node.ValueNode(token.value, int, never_pad=True)
                         token = next(tokenizer)
                     # handle particles
                     if token.type == ":":

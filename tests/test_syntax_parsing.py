@@ -10,7 +10,13 @@ from montepy.exceptions import *
 from montepy.input_parser import input_syntax_reader
 from montepy.input_parser.mcnp_input import Input, Jump, Message, ReadInput, Title
 from montepy.input_parser.block_type import BlockType
-from montepy.input_parser.tokens import CellLexer, DataLexer, MCNP_Lexer
+from montepy.input_parser.tokens import (
+    CellLexer,
+    DataLexer,
+    MCNP_Lexer,
+    SurfaceLexer,
+    TallyLexer,
+)
 from montepy.input_parser.input_file import MCNP_InputFile
 from montepy.input_parser.parser_base import MCNP_Parser
 from montepy.input_parser.shortcuts import Shortcuts
@@ -1183,6 +1189,182 @@ def test_decimal_multiply_lexes_as_shortcut(text):
     for lexer in [MCNP_Lexer, DataLexer, CellLexer]:
         tokens = [(t.type, t.value) for t in lexer().tokenize(f"2 {text}")]
         assert tokens[-1] == ("NUM_MULTIPLY", text)
+
+
+@pytest.mark.parametrize(
+    "lexer, text, expected",
+    [
+        # A C and a blank that isn't a comment used to take the rest of its line.
+        (
+            DataLexer,
+            "imp:c 1 1 0",
+            [
+                ("KEYWORD", "imp"),
+                (":", ":"),
+                ("PARTICLE", "c"),
+                ("NUMBER", "1"),
+                ("NUMBER", "1"),
+                ("NULL", "0"),
+            ],
+        ),
+        (
+            DataLexer,
+            "mode n c p",
+            [("TEXT", "mode"), ("PARTICLE", "n"), ("PARTICLE", "c"), ("PARTICLE", "p")],
+        ),
+        (
+            DataLexer,
+            "mode n c\n     p",
+            [("TEXT", "mode"), ("PARTICLE", "n"), ("PARTICLE", "c"), ("PARTICLE", "p")],
+        ),
+        (
+            DataLexer,
+            "mode n C $ comment",
+            [
+                ("TEXT", "mode"),
+                ("PARTICLE", "n"),
+                ("PARTICLE", "C"),
+                ("DOLLAR_COMMENT", "$ comment"),
+            ],
+        ),
+        (
+            CellLexer,
+            "1 0 -1 imp:c 1",
+            [
+                ("NUMBER", "1"),
+                ("NULL", "0"),
+                ("NUMBER", "-1"),
+                ("KEYWORD", "imp"),
+                (":", ":"),
+                ("PARTICLE", "c"),
+                ("NUMBER", "1"),
+            ],
+        ),
+        (
+            TallyLexer,
+            "fm4 (1 1 102) C $ cumulative",
+            [
+                ("TEXT", "fm"),
+                ("NUMBER", "4"),
+                ("(", "("),
+                ("NUMBER", "1"),
+                ("NUMBER", "1"),
+                ("NUMBER", "102"),
+                (")", ")"),
+                ("PARTICLE", "C"),
+                ("DOLLAR_COMMENT", "$ cumulative"),
+            ],
+        ),
+        (
+            MCNP_Lexer,
+            "kcode 1000 c 1",
+            [("TEXT", "kcode"), ("NUMBER", "1000"), ("TEXT", "c"), ("NUMBER", "1")],
+        ),
+        (
+            SurfaceLexer,
+            "1 so c 1",
+            [("NUMBER", "1"), ("SURFACE_TYPE", "so"), ("TEXT", "c"), ("NUMBER", "1")],
+        ),
+        # Real comments: a C in columns 1-5 with only blanks before it.
+        (
+            DataLexer,
+            "c a comment\nimp:n 1",
+            [
+                ("COMMENT", "c a comment"),
+                ("KEYWORD", "imp"),
+                (":", ":"),
+                ("PARTICLE", "n"),
+                ("NUMBER", "1"),
+            ],
+        ),
+        (
+            DataLexer,
+            "imp:n 1\n    C comment\n     1",
+            [
+                ("KEYWORD", "imp"),
+                (":", ":"),
+                ("PARTICLE", "n"),
+                ("NUMBER", "1"),
+                ("COMMENT", "C comment"),
+                ("NUMBER", "1"),
+            ],
+        ),
+        (
+            DataLexer,
+            "imp:n 1\nc\n     1",
+            [
+                ("KEYWORD", "imp"),
+                (":", ":"),
+                ("PARTICLE", "n"),
+                ("NUMBER", "1"),
+                ("COMMENT", "c\n"),
+                ("NUMBER", "1"),
+            ],
+        ),
+    ],
+)
+def test_c_lexes_as_comment_only_in_columns_1_to_5(lexer, text, expected):
+    tokens = [(t.type, t.value) for t in lexer().tokenize(text) if t.type != "SPACE"]
+    assert tokens == expected
+
+
+@pytest.mark.parametrize(
+    "text, attr, particles",
+    [
+        (
+            "mode n c p",
+            "particles",
+            {Particle.NEUTRON, Particle.ANTI_CASCADE, Particle.PHOTON},
+        ),
+        (
+            "mode n c\n     p",
+            "particles",
+            {Particle.NEUTRON, Particle.ANTI_CASCADE, Particle.PHOTON},
+        ),
+        ("imp:c 1 1 0", "particle_classifiers", {Particle.ANTI_CASCADE}),
+    ],
+)
+def test_c_particle_past_column_5_parses(text, attr, particles):
+    data = montepy.data_inputs.data_parser.parse_data(
+        Input(text.split("\n"), BlockType.DATA)
+    )
+    assert set(getattr(data, attr)) == particles
+    assert "\n".join(data.format_for_mcnp_input((6, 2, 0))) == text
+
+
+def test_c_particle_past_column_5_parses_in_cell():
+    cell = montepy.Cell("1 0 -1 imp:c 2")
+    assert cell.importance[Particle.ANTI_CASCADE] == 2.0
+
+
+@pytest.mark.parametrize("jit_parse", [True, False])
+@pytest.mark.parametrize(
+    "text, number, expected",
+    [
+        # The number right after a mnemonic must not be padded to its old width.
+        ("m14 1001.80c 1.0", 4, "m4 1001.80c 1.0"),
+        ("tr14 0 0 1", 4, "tr4 0 0 1"),
+        ("*tr14 0 0 1", 4, "*tr4 0 0 1"),
+        ("f14:n 1", 4, "f4:n 1"),
+        ("f14:n,p 1", 4, "f4:n,p 1"),
+        ("fm14 1", 4, "fm4 1"),
+        ("m4 1001.80c 1.0", 104, "m104 1001.80c 1.0"),
+        ("f4:n 1", 1004, "f1004:n 1"),
+        ("m4 1001.80c 1.0", 5, "m5 1001.80c 1.0"),
+    ],
+)
+def test_renumbered_classifier_not_padded(text, number, expected, jit_parse):
+    data = montepy.data_inputs.data_parser.parse_data(text, jit_parse=jit_parse)
+    data.number = number
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", montepy.exceptions.LineExpansionWarning)
+        output = data.format_for_mcnp_input((6, 2, 0))
+    assert output == [expected]
+    new_data = montepy.data_inputs.data_parser.parse_data(
+        "\n".join(output), jit_parse=False
+    )
+    assert type(new_data) is type(data)
+    assert new_data.number == number
 
 
 @given(

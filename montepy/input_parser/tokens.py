@@ -89,14 +89,31 @@ class MCNP_Lexer(Lexer):
         self.lineno += t.value.count("\n")
         return t
 
+    _COMMENT_PREFIX = re.compile(r"\s{0,4}")
+
     @_(r"C\n", r"C\s.*")
     def COMMENT(self, t):
-        """A ``c`` style comment."""
-        self.lineno += t.value.count("\n")
-        start = self.find_column(self.text, t)
-        if start > 5:
-            t.type = "TEXT"
-        return t
+        """A ``c`` style comment.
+
+        A ``C`` followed by a blank only starts a comment if it is in columns 1–5,
+        with only blanks before it on its line (:manual631:`4.4.3`).
+        Anywhere else only the ``C`` is taken, and it is lexed as :func:`TEXT` would
+        lex it (e.g., a ``PARTICLE`` in a :class:`ParticleLexer`).
+        The rest of the line is lexed again, so a comment after the ``C`` stays a
+        comment.
+
+        .. versionchanged:: 1.6.0
+
+            A ``C`` past column 5 no longer takes the rest of its line with it.
+        """
+        line_start = self.text.rfind("\n", 0, t.index) + 1
+        if self._COMMENT_PREFIX.fullmatch(self.text, line_start, t.index):
+            self.lineno += t.value.count("\n")
+            return t
+        t.type = "TEXT"
+        t.value = t.value[0]
+        self.index = t.end = t.index + 1
+        return self.TEXT(t)
 
     @_(r"SC\d+.*")
     def SOURCE_COMMENT(self, t):
@@ -489,21 +506,6 @@ class TallyLexer(DataLexer):
     tokens = DataLexer.tokens
     literals = DataLexer.literals | {"[", "]"}
     FILE_PATH = r"(?!)"
-
-    @_(r"C\n", r"C\s.*")
-    def COMMENT(self, t):
-        """A ``c`` style comment, or the ``C`` flag at the end of an ``FM`` input.
-
-        Past column 5, a ``C`` followed by a space isn't a comment. Only the
-        ``C`` is taken, as a ``PARTICLE`` like the ``T`` flag, and the rest of
-        the line is lexed again, so a comment after it stays a comment.
-        """
-        if self.find_column(self.text, t) <= 5:
-            return super().COMMENT(t)
-        t.type = "PARTICLE"
-        t.value = t.value[0]
-        self.index = t.end = t.index + 1
-        return t
 
 
 class SurfaceLexer(MCNP_Lexer):

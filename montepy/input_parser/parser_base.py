@@ -561,7 +561,7 @@ class MCNP_Parser(Parser, metaclass=MetaBuilder):
                 num = p.NUMBER
             else:
                 num = p.NULL
-            classifier.number = syntax_node.ValueNode(num, int)
+            classifier.number = syntax_node.ValueNode(num, int, never_pad=True)
         return classifier
 
     @_("classifier padding", "classifier")
