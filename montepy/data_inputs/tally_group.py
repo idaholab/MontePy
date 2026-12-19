@@ -1,4 +1,4 @@
-# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2026, Battelle Energy Alliance, LLC All Rights Reserved.
 """Tally scoring-group object model: :class:`LatticeIndex`, :class:`TallyGroup`
 and its concrete forms (:class:`FlatGroup`, :class:`PathGroup`), and the
 :class:`Filter` hierarchy.
@@ -10,25 +10,14 @@ subclasses build and consume, not the tally-parsing machinery itself.
 
 from __future__ import annotations
 from abc import ABC, abstractmethod
+import typing
 
 import montepy
 from montepy.exceptions import BrokenObjectLinkError, UnsupportedFeature
 from montepy.input_parser import syntax_node, tally_parser
+from montepy.mcnp_object import MCNP_Object
 import montepy.types as ty
 from montepy.utilities import *
-
-
-def _make_value_node(value_type, default, padding=" ", never_pad=False):
-    """Build a fresh :class:`~montepy.input_parser.syntax_node.ValueNode`.
-
-    Mirrors :func:`montepy.mcnp_object.MCNP_Object._generate_default_node`,
-    duplicated here since ``FlatGroup``/``PathGroup`` aren't ``MCNP_Object``
-    subclasses and so don't inherit that helper.
-    """
-    padding_node = syntax_node.PaddingNode(padding) if padding else None
-    if default is None:
-        return syntax_node.ValueNode(default, value_type, padding_node, never_pad)
-    return syntax_node.ValueNode(str(default), value_type, padding_node, never_pad)
 
 
 class LatticeIndex:
@@ -49,19 +38,6 @@ class LatticeIndex:
     :attr:`elements` holds one tuple per comma-separated element. Each entry
     in it is an ``int`` for a single index, or a :class:`range` for a range.
     ``i1:i2`` includes ``i2``, so it is ``range(i1, i2 + 1)``.
-
-    .. versionadded:: 1.6.0
-
-    Parameters
-    ----------
-    elements : list[list[ty.Integral | range]]
-        One list per comma-separated element. Each entry is either a single
-        lattice index, or a range of them (``i1:i2``) with a step of 1.
-
-    Raises
-    ------
-    ValueError
-        If a range is empty, or its step isn't 1, since MCNP can't write it.
 
     Examples
     --------
@@ -103,9 +79,22 @@ class LatticeIndex:
 
     To build a path with a lattice index, pass the indices as ``lattice`` to
     :meth:`~montepy.data_inputs.tally.PathGroup.inside`.
+
+    .. versionadded:: 1.6.0
+
+    Parameters
+    ----------
+    elements : list[list[ty.Integral | range]]
+        One list per comma-separated element. Each entry is either a single
+        lattice index, or a range of them (``i1:i2``) with a step of 1.
+
+    Raises
+    ------
+    ValueError
+        If a range is empty, or its step isn't 1, since MCNP can't write it.
     """
 
-    __slots__ = ("_elements",)
+    __slots__ = ("_elements", "_node")
 
     @args_checked
     def __init__(self, elements: list[list[ty.Integral | range]]):
@@ -116,6 +105,9 @@ class LatticeIndex:
                         f"A lattice range must be non-empty with a step of 1. {dim} given."
                     )
         self._elements = tuple(tuple(element) for element in elements)
+        # The "lattice phrase" node in the tally's tree. Built on first use
+        # for an index made from scratch.
+        self._node = None
 
     @property
     def elements(self) -> tuple[tuple[int | range, ...], ...]:
@@ -131,13 +123,27 @@ class LatticeIndex:
 
     @property
     def node(self) -> syntax_node.ListNode:
-        """Build a fresh ``ListNode("lattice phrase")`` from these elements.
+        """The ``ListNode("lattice phrase")`` for these elements, e.g. ``[0:1 0 0]``.
 
-        Inverse of :meth:`parse_input_node`. Indices within an element are
-        space-separated, and elements are separated by ``", "``.
+        A parsed index returns the node it was parsed from, which is part of
+        the tally's syntax tree, so its text, spacing, and comments are kept.
+        An index made from scratch has no node yet, so one is built the first
+        time this is accessed: indices within an element are space-separated,
+        and elements are separated by ``", "``. A :class:`LatticeIndex` can't
+        be changed, so the node never needs updating.
 
         .. versionadded:: 1.6.0
+
+        Returns
+        -------
+        ListNode
         """
+        if self._node is None:
+            self._node = self._build_node()
+        return self._node
+
+    def _build_node(self) -> syntax_node.ListNode:
+        """Build a new ``ListNode("lattice phrase")`` from :attr:`elements`."""
         node = syntax_node.ListNode("lattice phrase")
         node.append(syntax_node.PaddingNode("["))
         for i, element in enumerate(self._elements):
@@ -148,12 +154,20 @@ class LatticeIndex:
                     node.append(syntax_node.PaddingNode(" "))
                 if isinstance(dim, range):
                     item = syntax_node.ListNode("lattice range")
-                    item.append(_make_value_node(int, dim.start, padding=None))
+                    item.append(
+                        MCNP_Object._generate_default_node(int, dim.start, padding=None)
+                    )
                     item.append(syntax_node.PaddingNode(":"))
-                    item.append(_make_value_node(int, dim.stop - 1, padding=None))
+                    item.append(
+                        MCNP_Object._generate_default_node(
+                            int, dim.stop - 1, padding=None
+                        )
+                    )
                     node.append(item)
                 else:
-                    node.append(_make_value_node(int, dim, padding=None))
+                    node.append(
+                        MCNP_Object._generate_default_node(int, dim, padding=None)
+                    )
         node.append(syntax_node.PaddingNode("]"))
         return node
 
@@ -189,7 +203,9 @@ class LatticeIndex:
                 n.value, (int, float)
             ):
                 elements[-1].append(int(n.value))
-        return cls(elements)
+        index = cls(elements)
+        index._node = lattice_node
+        return index
 
     def __repr__(self):
         return f"LatticeIndex({self._elements})"
@@ -340,6 +356,24 @@ class FlatGroup(TallyGroup):
         ``False`` = separate bins.
     universe_spec : ty.Integral | montepy.Universe, optional
         The universe, or its number, if ``U=N`` syntax was used.
+    node : SyntaxNodeBase, optional
+        The node in the tally's syntax tree that holds this group's entries,
+        when it was parsed: a ``"tally group"`` :class:`~montepy.input_parser.syntax_node.SyntaxNode`
+        for a parenthesized union, a ``"tally level"`` one for a level of a
+        ``<`` path, or a ``"flat group body"``
+        :class:`~montepy.input_parser.syntax_node.ListNode` for a single
+        unparenthesized number. Edits to this group are made in this node, so
+        the rest of the input's text is kept. Leave it ``None`` for a group
+        made from scratch, and a node is built when it is first needed.
+    number_nodes : list[ValueNode | None], optional
+        Parallel to ``items``: the
+        :class:`~montepy.input_parser.syntax_node.ValueNode` in ``node`` that
+        holds each number, or ``None`` for a nested union. A value inside a
+        shortcut, e.g. the ``3`` in ``1 3i 5``, is that shortcut's expanded
+        node. Only given with ``node``.
+    universe_node : ValueNode, optional
+        The :class:`~montepy.input_parser.syntax_node.ValueNode` in ``node``
+        that holds the number of a ``U=N`` phrase. Only given with ``node``.
     """
 
     __slots__ = (
@@ -372,7 +406,9 @@ class FlatGroup(TallyGroup):
         # meaning "as originally read/added", not "as of right now". None for
         # a nested union.
         self._old_numbers = [self._number_of(item) for item in self._items]
-        self._lattice_indices = lattice_indices or [None] * len(self._items)
+        self._lattice_indices = (
+            list(lattice_indices) if lattice_indices else [None] * len(self._items)
+        )
         self._is_grouped = is_grouped
         self._universe_spec = universe_spec
         # The ValueNode holding the universe number. None until the tree is built.
@@ -499,41 +535,67 @@ class FlatGroup(TallyGroup):
             if not isinstance(entry, ty.Integral)
         ]
 
-    def _all_of(self, kind) -> list | None:
+    def _all_of(self, kind, collection_class):
+        """The objects this group covers, in a new ``collection_class``, if they are all ``kind``.
+
+        Parameters
+        ----------
+        kind : type[Cell] | type[Surface]
+            The class every entry must be.
+        collection_class : type[Cells] | type[Surfaces]
+            The collection to return them in.
+
+        Returns
+        -------
+        Cells | Surfaces | None
+            The objects, in order, each once even if it is in this group more
+            than once (e.g. ``1 2r``). ``None`` if the group is empty, has an
+            entry that isn't linked to its object yet, or has an entry that
+            isn't ``kind``.
+        """
         objs = self.cells_or_surfaces
         if not objs or len(objs) != len(self.old_numbers):
             return None
         if not all(isinstance(o, kind) for o in objs):
             return None
-        return objs
+        unique = list({id(o): o for o in objs}.values())
+        return collection_class(unique)
 
     @property
-    def cells(self) -> list[montepy.Cell] | None:
-        """The :class:`~montepy.Cell` objects this group covers, or ``None``
-        if this group isn't (fully resolved to be) cell-based.
+    def cells(self) -> montepy.Cells | None:
+        """The :class:`~montepy.Cell` objects this group covers, including
+        those in nested unions, or ``None`` if this group isn't (fully linked
+        to be) cell-based.
+
+        This is a new collection each time, so changing it doesn't change
+        this group.
 
         .. versionadded:: 1.6.0
 
         Returns
         -------
-        list[Cell] | None
-            The resolved cells, or ``None``.
+        Cells | None
+            The linked cells, each once, in order, or ``None``.
         """
-        return self._all_of(montepy.Cell)
+        return self._all_of(montepy.Cell, montepy.Cells)
 
     @property
-    def surfaces(self) -> list[montepy.Surface] | None:
-        """The :class:`~montepy.Surface` objects this group covers, or
-        ``None`` if this group isn't (fully resolved to be) surface-based.
+    def surfaces(self) -> montepy.Surfaces | None:
+        """The :class:`~montepy.Surface` objects this group covers, including
+        those in nested unions, or ``None`` if this group isn't (fully linked
+        to be) surface-based.
+
+        This is a new collection each time, so changing it doesn't change
+        this group.
 
         .. versionadded:: 1.6.0
 
         Returns
         -------
-        list[Surface] | None
-            The resolved surfaces, or ``None``.
+        Surfaces | None
+            The linked surfaces, each once, in order, or ``None``.
         """
-        return self._all_of(montepy.Surface)
+        return self._all_of(montepy.Surface, montepy.Surfaces)
 
     def update_pointers(
         self,
@@ -588,10 +650,24 @@ class FlatGroup(TallyGroup):
                     "Tally", tally.number, "Universe", self._universe_spec
                 )
 
-    def _remove_matching(self, matches) -> bool:
-        """Remove every entry, including in nested unions, for which ``matches(entry)``.
+    def _remove_matching(
+        self,
+        matches: typing.Callable[[ty.Integral | montepy.Cell | montepy.Surface], bool],
+    ) -> bool:
+        """Remove every entry that ``matches`` accepts, including in nested unions.
 
-        A nested union left empty is removed too.
+        This is how :meth:`~montepy.CellTally.remove_cell` and
+        :meth:`~montepy.SurfaceTally.remove_surface` take a cell or surface
+        out of a group. A nested union left empty is removed too, since
+        MCNP can't write ``()``.
+
+        Parameters
+        ----------
+        matches : Callable[[int | Cell | Surface], bool]
+            Called with each entry that isn't a nested union: the
+            :class:`~montepy.Cell` or :class:`~montepy.Surface`, or its number
+            if it isn't linked to a problem yet. Returns ``True`` if the entry
+            should be removed.
 
         Returns
         -------
@@ -612,11 +688,19 @@ class FlatGroup(TallyGroup):
         return found
 
     def _remove_item(self, index: int) -> None:
-        """Remove the member at ``index``, with its lattice index, from this group and its tree.
+        """Remove the member at ``index`` from this group and from its syntax tree.
 
-        A shortcut it was part of is re-zipped around the remaining values.
+        The member's number, old number, lattice index, and number node are
+        all removed, so the lists stay parallel. Only the member's own nodes
+        are taken out of the tree; every other node, and its padding and
+        comments, is kept. If the number was in a shortcut, e.g. the ``3`` in
+        ``1 3i 5``, only that shortcut is rewritten around the remaining
+        values. A group that has no tree yet has nothing more to change.
 
-        .. versionadded:: 1.6.0
+        Parameters
+        ----------
+        index : int
+            The position of the member in :attr:`members`.
         """
         item = self._items.pop(index)
         del self._old_numbers[index]
@@ -629,8 +713,19 @@ class FlatGroup(TallyGroup):
         else:
             self._remove_number_node(num_node)
 
-    def _remove_child(self, child) -> None:
-        """Remove ``child``, or the lattice cell holding it, from this group's tree."""
+    def _remove_child(self, child: syntax_node.SyntaxNodeBase) -> None:
+        """Remove ``child``, or the lattice cell holding it, from this group's tree.
+
+        A number with a lattice index, e.g. ``2[0 0 0]``, is a ``"lattice
+        cell"`` node, so removing the number removes the whole cell node with
+        its index.
+
+        Parameters
+        ----------
+        child : SyntaxNodeBase
+            The node to remove: a nested union's node, or a number's
+            :class:`~montepy.input_parser.syntax_node.ValueNode`.
+        """
         if isinstance(self._node, syntax_node.ListNode):
             nodes = self._node.nodes
             for i, node in enumerate(nodes):
@@ -648,11 +743,22 @@ class FlatGroup(TallyGroup):
                 self._drop_key(key, syntax_node.PaddingNode(space) if space else None)
                 return
 
-    def _drop_key(self, key, trailing) -> None:
-        """Delete the child at ``key`` from this group's tree.
+    def _drop_key(
+        self, key: str | tuple, trailing: syntax_node.PaddingNode | None
+    ) -> None:
+        """Delete the child at ``key`` from this group's tree, and keep the padding after it.
 
-        If it was the last entry, the entry before it takes over its trailing
-        padding, so ``(1 2[0 0 0])`` becomes ``(1)``, not ``(1 )``.
+        If the child was the last entry, the entry before it gets ``trailing``
+        as its padding, so ``(1 2[0 0 0])`` becomes ``(1)``, not ``(1 )``, and
+        a comment after the removed entry isn't lost.
+
+        Parameters
+        ----------
+        key : str | tuple
+            The key of the child in this group's
+            :class:`~montepy.input_parser.syntax_node.SyntaxNode`.
+        trailing : PaddingNode | None
+            The padding that came after the removed child.
         """
         keys = list(self._node.nodes)
         i = keys.index(key)
@@ -664,7 +770,20 @@ class FlatGroup(TallyGroup):
         if previous is not None:
             _set_trailing_padding(previous, trailing)
 
-    def _remove_number_node(self, num_node) -> None:
+    def _remove_number_node(self, num_node: syntax_node.ValueNode) -> None:
+        """Remove a number's node from the run it is in, in this group's tree.
+
+        Only that run is changed: it is rewritten with
+        :meth:`~montepy.input_parser.syntax_node.ListNode.update_with_new_values`
+        from its remaining value nodes, which re-zips only a shortcut that
+        held the number. A run left empty is removed, and the padding after
+        the removed number is kept.
+
+        Parameters
+        ----------
+        num_node : ValueNode
+            The node holding the number to remove.
+        """
         if isinstance(self._node, syntax_node.ListNode):
             self._remove_child(num_node)
             return
@@ -726,10 +845,11 @@ class FlatGroup(TallyGroup):
         entries = []
         if self._universe_spec is not None:
             universe = syntax_node.ListNode("universe phrase")
-            universe.append(_make_value_node(str, "u", padding=None))
+            universe.append(MCNP_Object._generate_default_node(str, "u", padding=None))
             universe.append(syntax_node.PaddingNode("="))
-            self._universe_node = _make_value_node(
-                int, self._universe_number(), padding=None
+            # Padded if entries follow, or "u=3" and "1" are glued: "(u=31)".
+            self._universe_node = MCNP_Object._generate_default_node(
+                int, self._universe_number(), padding=" " if self._items else None
             )
             universe.append(self._universe_node)
             entries.append(universe)
@@ -746,11 +866,18 @@ class FlatGroup(TallyGroup):
                 entries.append(item._node)
                 continue
             # MCNP requires the brackets to immediately follow the cell number.
-            num_node = _make_value_node(int, num, padding=" " if idx is None else None)
+            num_node = MCNP_Object._generate_default_node(
+                int, num, padding=" " if idx is None else None
+            )
             self._number_nodes.append(num_node)
             if idx is None:
                 entries.append(num_node)
                 continue
+            if idx._node is not None:
+                # The index is already in another tally's tree, and a node
+                # can only be in one, so this group gets its own copy.
+                idx = LatticeIndex([list(element) for element in idx.elements])
+                self._lattice_indices[i] = idx
             cell = syntax_node.SyntaxNode("lattice cell", {})
             tally_parser._append_tally_item(cell, num_node)
             lattice_node = idx.node
@@ -945,8 +1072,8 @@ class PathGroup(TallyGroup):
         )
         for i, level in enumerate(self._levels):
             if i != 0:
-                node.nodes[tally_parser._next_key(node, "sep")] = _make_value_node(
-                    str, "<", padding=" "
+                node.nodes[tally_parser._next_key(node, "sep")] = (
+                    MCNP_Object._generate_default_node(str, "<", padding=" ")
                 )
             node.nodes[tally_parser._next_key(node, "level")] = self._level_node(level)
         if self._levels:
@@ -979,8 +1106,8 @@ class PathGroup(TallyGroup):
         if not last_level.format()[-1:].isspace():
             # Keep the new "<" from being glued to the old outermost level.
             _set_trailing_padding(last_entry, syntax_node.PaddingNode(" "))
-        nodes[tally_parser._next_key(self._node, "sep")] = _make_value_node(
-            str, "<", padding=" "
+        nodes[tally_parser._next_key(self._node, "sep")] = (
+            MCNP_Object._generate_default_node(str, "<", padding=" ")
         )
         nodes[tally_parser._next_key(self._node, "level")] = self._level_node(level)
         _set_trailing_padding(_last_entry(self._node), None)
@@ -997,20 +1124,6 @@ class PathGroup(TallyGroup):
         lattice: list[ty.Integral | range] | None = None,
     ) -> PathGroup:
         """Append an outer level and return self for chaining.
-
-        Parameters
-        ----------
-        cells_or_surfaces : Cell | Surface
-            Objects at this level.
-        lattice : list[ty.Integral | range], optional
-            The indices of one lattice element (e.g. ``[0, 0, 0]``), or ranges
-            of them (e.g. ``[range(0, 2), 0, 0]`` for ``[0:1 0 0]``), for the
-            first object at this level.
-
-        Returns
-        -------
-        PathGroup
-            ``self``, for method chaining.
 
         Examples
         --------
@@ -1040,6 +1153,22 @@ class PathGroup(TallyGroup):
             PathGroup(levels=2)
             >>> print(tally.mcnp_str())  # doctest: +NORMALIZE_WHITESPACE
             F14 (1 < (2 3))
+
+        .. versionadded:: 1.6.0
+
+        Parameters
+        ----------
+        cells_or_surfaces : Cell | Surface
+            Objects at this level.
+        lattice : list[ty.Integral | range], optional
+            The indices of one lattice element (e.g. ``[0, 0, 0]``), or ranges
+            of them (e.g. ``[range(0, 2), 0, 0]`` for ``[0:1 0 0]``), for the
+            first object at this level.
+
+        Returns
+        -------
+        PathGroup
+            ``self``, for method chaining.
         """
         indices = [None] * len(cells_or_surfaces)
         if lattice is not None and cells_or_surfaces:

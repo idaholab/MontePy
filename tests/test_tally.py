@@ -1461,13 +1461,13 @@ class TestReprAndEquality:
         first_cell, second_cell = montepy.Cell(), montepy.Cell()
         first_cell.number, second_cell.number = 1, 2
         cell_group = FlatGroup([first_cell, second_cell], is_grouped=False)
-        assert cell_group.cells == [first_cell, second_cell]
+        assert list(cell_group.cells) == [first_cell, second_cell]
         assert cell_group.surfaces is None
 
         # Resolved to Surface objects: the reverse.
         s = montepy.SphereAtOrigin(number=1000)
         surface_group = FlatGroup([s], is_grouped=False)
-        assert surface_group.surfaces == [s]
+        assert list(surface_group.surfaces) == [s]
         assert surface_group.cells is None
 
     def test_path_group_levels_and_repr(self):
@@ -1943,7 +1943,7 @@ class TestScored:
         problem.tallies.append(tally)
         (path,) = tally.groups
         assert path.scored is path.levels[0]
-        assert path.scored.cells == [problem.cells[1], problem.cells[2]]
+        assert list(path.scored.cells) == [problem.cells[1], problem.cells[2]]
 
     def test_same_loop_for_every_group(self):
         problem = montepy.read_input("tests/inputs/test.imcnp")
