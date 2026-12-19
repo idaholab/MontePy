@@ -452,12 +452,16 @@ def _add_meta_descriptions(app, docname, source):
 
 
 def _builtin_type_refs(app, doctree):
-    """Resolve a ``type`` class reference to the builtin, not ``*.type`` attributes.
+    """Link a bare ``type`` reference to the builtin, not a ``*.type`` attribute.
 
-    Type annotations (e.g. ``type[Tally]``) give their references a
-    ``refspecific`` attribute, which makes Sphinx search for any object ending
-    in ``.type`` and find both ``ShortcutNode.type`` and ``ValueNode.type``.
-    Without it, the reference falls through to the builtin via intersphinx.
+    Sphinx marks every type in a ``:type:`` or ``:rtype:`` field (which
+    sphinx-autodoc-typehints writes from annotations such as ``type[Tally]``)
+    as ``refspecific``. That makes it match any documented name ending in
+    ``.type``, so ``type`` finds both ``ShortcutNode.type`` and
+    ``ValueNode.type``: Sphinx warns that it's ambiguous and links to the first.
+    Without the flag, the reference falls through to the builtin via
+    intersphinx. Sphinx has no option for this; sphinx-autodoc-typehints
+    removes the flag the same way for the types in attribute headers.
     """
     for node in doctree.findall(addnodes.pending_xref):
         if (

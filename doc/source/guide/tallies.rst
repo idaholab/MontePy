@@ -151,18 +151,10 @@ Repeated structures and lattices use the ``<``/``[...]``/``U=`` syntax instead, 
 produces :class:`~montepy.data_inputs.tally.PathGroup` entries; see
 `Universe and Lattice Paths`_ below.
 
-A group gives you the objects it covers through three attributes:
-
-* :attr:`~montepy.data_inputs.tally.FlatGroup.cells` is the list of
-  :class:`~montepy.Cell` objects, or ``None`` if the group isn't made of cells.
-* :attr:`~montepy.data_inputs.tally.FlatGroup.surfaces` is the list of
-  :class:`~montepy.Surface` objects, or ``None`` if the group isn't made of surfaces.
-* :attr:`~montepy.data_inputs.tally.FlatGroup.cells_or_surfaces` is whichever of the
-  two applies.
-
-Prefer ``cells`` and ``surfaces``: they say what you are getting, and a ``None`` tells
-you that you asked a surface tally for cells.
-``cells_or_surfaces`` is for code that handles both kinds of tally.
+A group gives you the objects it covers through
+:attr:`~montepy.data_inputs.tally.FlatGroup.cells`,
+:attr:`~montepy.data_inputs.tally.FlatGroup.surfaces`, and
+:attr:`~montepy.data_inputs.tally.FlatGroup.cells_or_surfaces`.
 All three need the tally to be part of a problem, so that its numbers can be
 resolved to objects; a tally that was only just parsed from a string, or
 built by hand, has to be appended to ``problem.tallies`` first.
@@ -497,31 +489,29 @@ flux tally into a reaction rate, a heating rate, or similar.
 MontePy represents this as a :class:`~montepy.TallyMultiplier`,
 linked to its tally through :attr:`~montepy.Tally.multiplier`.
 
-The examples in this section follow one story.
+The examples in this section follow one scenario.
 Tally 4 is a neutron flux tally.
 Suppose we want to know how much hydrogen and helium gas the iron (material 2) in those
 cells produces.
 That's the rate of the :math:`(n,p)` reaction (MT 103) plus the :math:`(n,\alpha)` reaction
 (MT 107), which is what ``FM4 (1.0 2 103:107)`` asks MCNP for.
+Say the problem has that ``FM4`` input; then the tally and its multiplier are:
+
+.. testcode::
+   :hide:
+
+   problem.tallies.append(montepy.TallyMultiplier("fm4 (1.0 2 103:107)"))
 
 .. testcode::
 
-   fm = montepy.TallyMultiplier("fm4 (1.0 2 103:107)")
-   problem.tallies.append(fm)
+   tally = problem.tallies[4]
+   fm = tally.multiplier
+   print(fm.mcnp_str())
 
-.. doctest::
+.. testoutput::
 
-   >>> tally.multiplier is fm
-   True
+   fm4 (1.0 2 103:107)
 
-An ``FMn`` input is linked to its tally purely by number, the same way an ``MTn``
-thermal scattering input gets linked to material ``n``.
-You can append the ``TallyMultiplier`` and its ``Tally`` to the problem in either
-order, and MontePy will connect them once both are present.
-Because that link is the whole point of an ``FMn`` input, MontePy keeps it
-consistent for you: deleting a tally that has a linked multiplier removes the
-now-orphaned ``FM`` input from the problem too (with a warning), and renumbering a
-tally renumbers its linked multiplier to match.
 Cloning a tally with :func:`~montepy.Tally.clone` clones its multiplier too,
 unless you pass ``clone_multiplier=False``.
 :func:`~montepy.Tally.clone_as` does the opposite: since a multiplier written for one
@@ -566,8 +556,6 @@ renumbered; the number that was read is ``old_mat_number``.
    1.0
    >>> term.material is problem.materials[2]
    True
-   >>> term.material.number
-   2
 
 Once a tally has a multiplier, its :attr:`~montepy.Tally.scores`
 switches from the generic default to a list of
@@ -621,31 +609,22 @@ we can keep adding to the expression:
    >>> bigger_expr.operator
    <ReactionOperator.ADD: ':'>
 
-Python's own operator precedence also does the right thing when you mix operators,
-exactly like the MCNP manual says a reaction list should work, so you don't need to
-write unnecessary parentheses to get the correct grouping.
+Python operator precedence is applied properly to the reactions.
 
 You can go one step further and build a whole
 :class:`~montepy.MultiplierSet` with ``&``, joining the iron
-:class:`~montepy.Material` from the problem to the reaction expression:
+:class:`~montepy.Material` from the problem to the reaction expression, and scale
+its constant with ``*``, for example to convert the result to a different unit:
 
 .. doctest::
 
    >>> iron = problem.materials[2]
+   >>> scaled = 1.5 * (iron & Reaction.N_P + Reaction.N_ALPHA)
+   >>> scaled
+   MultiplierSet(1.5, 2, [ReactionOperation(Reaction(103), ReactionOperator.ADD, Reaction(107))])
    >>> built = iron & expr
    >>> built == term
    True
-   >>> fm.mcnp_str()
-   'fm4 (1.0 2 103:107)'
-
-You can scale the constant afterward with ``*``, for example to convert the
-result to a different unit:
-
-.. doctest::
-
-   >>> scaled = 1.5 * built
-   >>> scaled.constant
-   1.5
 
 :class:`~montepy.AttenuatorSet` supports the same kind of
 chaining with ``&``, for building up multiple attenuating layers.
