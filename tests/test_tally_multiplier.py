@@ -1513,6 +1513,20 @@ class TestShortcuts:
         assert term.old_mat_number == 26
         assert term.reactions == [expected]
 
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "fm4 (1.0 26 2j)",
+            "fm4 (1.0 26 16 1j 102)",
+            "fm4 1.0 26 16 j 102",
+            "fm4 (1.0 26 102) (2j 26 102)",
+        ],
+    )
+    def test_jump_rejected(self, line):
+        # nJ takes an entry's default (6.3.1 4.4.5.1), and FM entries have none.
+        with pytest.raises(montepy.exceptions.MalformedInputError, match="nJ"):
+            TallyMultiplier(line, jit_parse=False)
+
     def test_interpolate_across_constant_and_material(self):
         fm = TallyMultiplier("fm4 1 2i 4")
         assert fm.bins[0].terms[0] == MultiplierSet(

@@ -20,6 +20,7 @@ from montepy.data_inputs.tally_modifier import TallyModifier
 from montepy.data_inputs.tally_multiplier_type import SpecialMultiplier
 from montepy.exceptions import MalformedInputWarning
 from montepy.input_parser import syntax_node, tally_parser
+from montepy.input_parser.shortcuts import Shortcuts
 from montepy.mcnp_object import MCNP_Object
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 import montepy.types as ty
@@ -1503,10 +1504,44 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         self._include_total = end_val == "T"
         self._cumulative = end_val == "C"
         self._parsed_flag = self._flag
+        if self._has_jump(tally_list["tally"]):
+            raise MalformedInputError(
+                self._input,
+                "An FM input can't use the nJ (jump) shortcut: its entries have no "
+                "default values to jump to.",
+            )
         self._bins = self._parse_bins(tally_list["tally"])
         self._parsed_bins = list(self._bins)
         for bin_set in self._bins:
             bin_set._link_to_multiplier(self)
+
+    @staticmethod
+    def _has_jump(node: syntax_node.SyntaxNodeBase) -> bool:
+        """Whether ``node`` or anything in it is an ``nJ`` shortcut.
+
+        :manual631sub:`4.4.5.1` defines ``nJ`` as taking an entry's default value,
+        and :manual631:`5.9.7` gives FM entries no defaults.
+
+        Parameters
+        ----------
+        node : SyntaxNodeBase
+            The node to search.
+
+        Returns
+        -------
+        bool
+            ``True`` if a jump is in ``node``.
+        """
+        if isinstance(node, syntax_node.ShortcutNode):
+            return node.type == Shortcuts.JUMP
+        if isinstance(node, (syntax_node.ValueNode, syntax_node.PaddingNode)):
+            return False
+        children = node.nodes.values() if isinstance(node.nodes, dict) else node.nodes
+        return any(
+            TallyMultiplier._has_jump(child)
+            for child in children
+            if isinstance(child, syntax_node.SyntaxNodeBase)
+        )
 
     @staticmethod
     def _parse_bins(tally_numbers_node: syntax_node.ListNode) -> list[MultiplierBin]:
