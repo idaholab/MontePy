@@ -3,7 +3,7 @@ import warnings
 
 import montepy
 import montepy.data_inputs.tally_modifier
-from montepy.exceptions import MalformedInputWarning
+from montepy.exceptions import *
 from montepy.numbered_object_collection import NumberedDataWithLinksObjectCollection
 import montepy.types as ty
 from montepy.utilities import *

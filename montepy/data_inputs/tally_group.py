@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 import typing
 
 import montepy
-from montepy.exceptions import BrokenObjectLinkError, UnsupportedFeature
+from montepy.exceptions import *
 from montepy.input_parser import syntax_node, tally_parser
 from montepy.mcnp_object import MCNP_Object
 import montepy.types as ty

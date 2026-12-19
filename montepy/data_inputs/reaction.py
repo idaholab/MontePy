@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 
 import montepy
 from montepy.data_inputs.tally_multiplier_type import ReactionOperator
-from montepy.exceptions import ReactionExpansionWarning
+from montepy.exceptions import *
 from montepy.input_parser import syntax_node
 from montepy.mcnp_object import MCNP_Object
 import montepy.types as ty

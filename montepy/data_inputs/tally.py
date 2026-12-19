@@ -21,14 +21,7 @@ from montepy.data_inputs.tally_group import (
     _parse_tally_numbers,
 )
 from montepy.data_inputs.tally_type import Score, TallyType, TallyUnits, _TallyKey
-from montepy.exceptions import (
-    IllegalState,
-    MalformedInputError,
-    NumberConflictError,
-    OnlyInPathError,
-    PathContainmentWarning,
-    UnsupportedFeature,
-)
+from montepy.exceptions import *
 from montepy.input_parser import syntax_node, tally_parser
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 from montepy.surface_collection import Surfaces

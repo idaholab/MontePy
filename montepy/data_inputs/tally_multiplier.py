@@ -18,7 +18,7 @@ from montepy.data_inputs.reaction import (
 )
 from montepy.data_inputs.tally_modifier import TallyModifier
 from montepy.data_inputs.tally_multiplier_type import SpecialMultiplier
-from montepy.exceptions import MalformedInputWarning
+from montepy.exceptions import *
 from montepy.input_parser import syntax_node, tally_parser
 from montepy.input_parser.shortcuts import Shortcuts
 from montepy.mcnp_object import MCNP_Object
