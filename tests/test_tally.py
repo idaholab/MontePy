@@ -12,14 +12,12 @@ from montepy.data_inputs.tally import (
     CollisionHeatingTally,
     EnergyDepositionTally,
     EnergyDetectorPulseTally,
-    F1Tally,
-    F4Tally,
-    F6Tally,
     FlatGroup,
     LatticeIndex,
     ParticleFilter,
     PathGroup,
     SpatialFilter,
+    SurfaceCurrentTally,
     Tally,
     TallyGroup,
 )
@@ -315,47 +313,42 @@ def tally_problem():
     return montepy.read_input("tests/inputs/test_tally.imcnp")
 
 
-@pytest.fixture
-def shortcut_problem():
-    return montepy.read_input("tests/inputs/test_tally_shortcuts.imcnp")
-
-
 class TestTallyObject:
     """Tests for the Tally object model: clone, clone_as, scores, filters."""
 
     def test_clone_same_type(self, tally_problem):
-        f4 = tally_problem.tallies[4]
-        clone = f4.clone()
-        assert clone.number != f4.number
+        flux_tally = tally_problem.tallies[4]
+        clone = flux_tally.clone()
+        assert clone.number != flux_tally.number
         assert clone.number % 10 == 4
         assert clone in tally_problem.tallies
-        assert list(clone.cells.numbers) == list(f4.cells.numbers)
+        assert list(clone.cells.numbers) == list(flux_tally.cells.numbers)
 
     def test_clone_as_class(self, tally_problem):
-        f4 = tally_problem.tallies[4]
-        new = f4.clone_as(F6Tally)
+        flux_tally = tally_problem.tallies[4]
+        new = flux_tally.clone_as(EnergyDepositionTally)
         assert isinstance(new, EnergyDepositionTally)
         assert new.number % 10 == 6
         assert new in tally_problem.tallies
-        assert list(new.cells.numbers) == list(f4.cells.numbers)
+        assert list(new.cells.numbers) == list(flux_tally.cells.numbers)
         assert new.scores == [Score.ENERGY_DEPOSITION]
 
     def test_clone_as_enum(self, tally_problem):
-        f4 = tally_problem.tallies[4]
-        new = f4.clone_as(TallyType.ENERGY_DEPOSITION)
+        flux_tally = tally_problem.tallies[4]
+        new = flux_tally.clone_as(TallyType.ENERGY_DEPOSITION)
         assert isinstance(new, EnergyDepositionTally)
         assert new.number % 10 == 6
         assert new in tally_problem.tallies
 
     def test_clone_as_incompatible_category(self, tally_problem):
-        f1 = tally_problem.tallies[1]
+        surface_tally = tally_problem.tallies[1]
         with pytest.raises(ValueError):
-            f1.clone_as(F4Tally)
+            surface_tally.clone_as(CellFluxTally)
 
     def test_clone_as_bad_type(self, tally_problem):
-        f4 = tally_problem.tallies[4]
+        flux_tally = tally_problem.tallies[4]
         with pytest.raises(TypeError):
-            f4.clone_as("f6")
+            flux_tally.clone_as("f6")
 
     @pytest.mark.parametrize(
         "number, expected",
@@ -373,25 +366,25 @@ class TestTallyObject:
         assert tally_problem.tallies[number].scores == expected
 
     def test_filters_default(self, tally_problem):
-        f1 = tally_problem.tallies[1]  # f1:n,p 1000
-        filters = f1.filters
+        surface_tally = tally_problem.tallies[1]  # f1:n,p 1000
+        filters = surface_tally.filters
         assert len(filters) == 2
         particle_filter, spatial_filter = filters
         assert isinstance(particle_filter, ParticleFilter)
         assert isinstance(spatial_filter, SpatialFilter)
-        assert set(particle_filter.particles) == set(f1.particle_classifiers)
-        assert spatial_filter.groups == f1.groups
+        assert set(particle_filter.particles) == set(surface_tally.particle_classifiers)
+        assert spatial_filter.groups == surface_tally.groups
 
     def test_add_cell_before_full_parse_preserves_existing_groups(self, tally_problem):
         # Regression test: add_cell/add_group/add_path_group must trigger a
         # full parse *before* mutating _groups, or the mutation is silently
         # lost the next time a @needs_full_ast getter forces a full parse.
-        f4 = tally_problem.tallies[4]  # f4:n 1 2 3
-        assert not f4.fully_parsed
+        flux_tally = tally_problem.tallies[4]  # f4:n 1 2 3
+        assert not flux_tally.fully_parsed
         new_cell = tally_problem.cells[1].clone()
-        f4.add_cell(new_cell)
-        assert f4.fully_parsed
-        numbers = list(f4.cells.numbers)
+        flux_tally.add_cell(new_cell)
+        assert flux_tally.fully_parsed
+        numbers = list(flux_tally.cells.numbers)
         assert {1, 2, 3}.issubset(set(numbers))
         assert new_cell.number in numbers
 
@@ -462,14 +455,14 @@ class TestTallyObject:
         assert Tally._dispatch_class("f4:n 1", 4, mnemonic="F") is CellFluxTally
 
     def test_jump_in_tally_numbers_is_skipped(self):
-        t = F4Tally(Input(["f4:n 1 J 3"], BlockType.DATA))
+        t = CellFluxTally(Input(["f4:n 1 J 3"], BlockType.DATA))
         assert [g.old_numbers[0] for g in t.groups] == [1, 3]
 
     def test_universe_spec_nested_in_bare_group(self):
         # A universe designator wrapped in its own parens, inside a group
         # with no `<` path separator at all, is a nested union: of any cell
         # in universe 2.
-        t = F4Tally(Input(["f4:n (5 (u=2) 7)"], BlockType.DATA))
+        t = CellFluxTally(Input(["f4:n (5 (u=2) 7)"], BlockType.DATA))
         nested = t.groups[0].members[1]
         assert nested.universe_spec == 2
         assert nested.is_grouped
@@ -513,9 +506,9 @@ class TestTallyObject:
             parse_data(Input(["f4:n:p 1"], BlockType.DATA))
 
     def test_clone_as_non_tally_type_raises_type_error(self, tally_problem):
-        f34 = tally_problem.tallies[34]
+        interpolated_tally = tally_problem.tallies[34]
         with pytest.raises(TypeError):
-            f34.clone_as(str)
+            interpolated_tally.clone_as(str)
 
     def test_clone_as_custom_subclass_outside_category_raises(self, tally_problem):
         from montepy.data_inputs.tally import Tally
@@ -523,9 +516,9 @@ class TestTallyObject:
         class CustomTally(Tally):
             _TALLY_TYPE = TallyType.CELL_FLUX
 
-        f34 = tally_problem.tallies[34]
+        interpolated_tally = tally_problem.tallies[34]
         with pytest.raises(ValueError):
-            f34.clone_as(CustomTally)
+            interpolated_tally.clone_as(CustomTally)
 
     def test_str_and_repr(self):
         from montepy.data_inputs.tally import Tally
@@ -550,24 +543,24 @@ class TestTallyObject:
         assert tally_problem.tallies[1].include_total is False
 
     def test_contains_linked_flat_group(self, tally_problem):
-        f34 = tally_problem.tallies[34]
-        assert tally_problem.cells[1] in f34
-        assert tally_problem.cells[99] not in f34
+        interpolated_tally = tally_problem.tallies[34]
+        assert tally_problem.cells[1] in interpolated_tally
+        assert tally_problem.cells[99] not in interpolated_tally
 
     def test_contains_linked_path_group(self, tally_problem):
-        f64 = tally_problem.tallies[64]
-        assert tally_problem.cells[1] in f64
+        path_tally = tally_problem.tallies[64]
+        assert tally_problem.cells[1] in path_tally
 
     def test_contains_forces_full_parse(self, tally_problem):
         # __contains__ is @needs_full_ast: membership must be checked
         # against real data, not silently read as False while still JIT.
-        f34 = tally_problem.tallies[34]
-        assert not f34.fully_parsed
-        assert tally_problem.cells[1] in f34
-        assert f34.fully_parsed
+        interpolated_tally = tally_problem.tallies[34]
+        assert not interpolated_tally.fully_parsed
+        assert tally_problem.cells[1] in interpolated_tally
+        assert interpolated_tally.fully_parsed
 
     def test_contains_unlinked_flat_group_by_number_only(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA))
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA))
 
         class FakeCellByNumber:
             number = 2
@@ -575,7 +568,7 @@ class TestTallyObject:
         assert FakeCellByNumber() in t
 
     def test_contains_unlinked_flat_group_by_old_number(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA))
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA))
 
         class FakeCellByOldNumber:
             old_number = 2
@@ -583,33 +576,33 @@ class TestTallyObject:
         assert FakeCellByOldNumber() in t
 
     def test_number_validator_rejects_wrong_digit(self, tally_problem):
-        f34 = tally_problem.tallies[34]
+        interpolated_tally = tally_problem.tallies[34]
         with pytest.raises(ValueError):
-            f34.number = 16
+            interpolated_tally.number = 16
 
     def test_clone_unlinked_tally(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA))
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA))
         clone = t.clone()
         assert clone.number != t.number
         assert clone.number % 10 == 4
 
     def test_clone_as_unlinked_tally(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA))
-        new = t.clone_as(F6Tally)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA))
+        new = t.clone_as(EnergyDepositionTally)
         assert isinstance(new, EnergyDepositionTally)
         assert new.number % 10 == 6
 
     def test_clone_as_same_type_delegates_to_clone(self, tally_problem):
-        f34 = tally_problem.tallies[34]
-        new = f34.clone_as(type(f34))
+        interpolated_tally = tally_problem.tallies[34]
+        new = interpolated_tally.clone_as(type(interpolated_tally))
         assert new.number % 10 == 4
         assert new in tally_problem.tallies
 
     def test_clone_starting_number_needs_alignment(self, tally_problem):
         # starting_number's digit (9) doesn't match the tally type's digit
         # (4), forcing _align_to_type's "aligned < start" +10 branch.
-        f34 = tally_problem.tallies[34]
-        new = f34.clone(starting_number=9)
+        interpolated_tally = tally_problem.tallies[34]
+        new = interpolated_tally.clone(starting_number=9)
         assert new.number % 10 == 4
         assert new.number >= 14
 
@@ -633,12 +626,12 @@ class TestTallyObject:
         # by 20, not 200. Every multiple-of-20 candidate from 14 up through
         # 254 is already taken in the fixture; 274 is the first free one.
         tally_problem.tallies.step = 20
-        f34 = tally_problem.tallies[34]
-        new = f34.clone(starting_number=14)
+        interpolated_tally = tally_problem.tallies[34]
+        new = interpolated_tally.clone(starting_number=14)
         assert new.number == 274
 
     def test_blank_tally_construction(self):
-        t = F4Tally()
+        t = CellFluxTally()
         assert t.groups == []
 
     def test_cell_tallies_skips_full_parse_of_non_referencing_tallies(
@@ -649,13 +642,13 @@ class TestTallyObject:
         # membership -- catastrophic for a problem with many still-JIT
         # tallies. It should now pre-filter with a cheap raw-text search
         # first, and only fully parse tallies that could plausibly match.
-        c1 = tally_problem.cells[1]
+        cell = tally_problem.cells[1]
         non_referencing = tally_problem.tallies[2]  # f2:p 1005 -- no cell 1
         referencing = tally_problem.tallies[4]  # f4:n 1 2 3
         assert not non_referencing.fully_parsed
         assert not referencing.fully_parsed
 
-        found = {t.number for t in c1.tallies}
+        found = {t.number for t in cell.tallies}
 
         assert not non_referencing.fully_parsed
         assert referencing.fully_parsed
@@ -701,55 +694,57 @@ class TestTallyBuilders:
         assert t.mcnp_str().startswith(f"{tally_type.modifier or ''}F{number} 5")
 
     def test_surface_tally_add_surface_and_group(self, tally_problem):
-        f1 = tally_problem.tallies[1]  # f1:n,p 1000 -- only surface 1000 so far
+        # f1:n,p 1000 -- only surface 1000 so far
+        surface_tally = tally_problem.tallies[1]
         s = tally_problem.surfaces[1005]
-        f1.add_surface(s)
-        assert s in f1.surfaces
-        assert f1.groups[-1].old_numbers == [s.number]
+        surface_tally.add_surface(s)
+        assert s in surface_tally.surfaces
+        assert surface_tally.groups[-1].old_numbers == [s.number]
 
         s_already_present = tally_problem.surfaces[1000]
         s_new = tally_problem.surfaces[1010]
-        f1.add_group(s_already_present, s_new)
-        assert f1.groups[-1].is_grouped
-        assert set(f1.groups[-1].old_numbers) == {
+        surface_tally.add_group(s_already_present, s_new)
+        assert surface_tally.groups[-1].is_grouped
+        assert set(surface_tally.groups[-1].old_numbers) == {
             s_already_present.number,
             s_new.number,
         }
-        assert s_new in f1.surfaces
+        assert s_new in surface_tally.surfaces
 
     def test_surface_tally_add_path_group_and_inside_chaining(self, tally_problem):
-        f1 = tally_problem.tallies[1]
-        s1, s2 = tally_problem.surfaces[1000], tally_problem.surfaces[1005]
-        pg = f1.add_path_group(s1)
+        surface_tally = tally_problem.tallies[1]
+        inner_surface = tally_problem.surfaces[1000]
+        outer_surface = tally_problem.surfaces[1005]
+        pg = surface_tally.add_path_group(inner_surface)
         assert isinstance(pg, PathGroup)
-        pg.inside(s2, lattice=[0, 0, 0])
-        assert pg in f1.groups
+        pg.inside(outer_surface, lattice=[0, 0, 0])
+        assert pg in surface_tally.groups
         assert len(pg.levels) == 2
 
         # Re-linking must resolve the newly added PathGroup too -- but only
         # its innermost (scored) level; s2 is a containment level (per the
         # MCNP manual's Si/Ci distinction), never itself "in" .surfaces.
-        f1.link_to_problem(tally_problem)
-        assert s1 in f1.surfaces
-        assert s2 not in f1.surfaces
+        surface_tally.link_to_problem(tally_problem)
+        assert inner_surface in surface_tally.surfaces
+        assert outer_surface not in surface_tally.surfaces
 
     def test_link_group_surfaces_raises_on_missing_surface(self, tally_problem):
         # Regression test: update_pointers used to silently skip a number
         # with no matching surface (continue past the KeyError). It should
         # now raise a clear BrokenObjectLinkError instead, matching
         # UnitHalfSpace.update_pointers' error handling.
-        f1 = tally_problem.tallies[1]
-        _ = f1.surfaces  # force full parse
-        f1._groups.append(FlatGroup([99999], is_grouped=False))
+        surface_tally = tally_problem.tallies[1]
+        _ = surface_tally.surfaces  # force full parse
+        surface_tally._groups.append(FlatGroup([99999], is_grouped=False))
         with pytest.raises(montepy.exceptions.BrokenObjectLinkError):
-            f1.link_to_problem(tally_problem)
+            surface_tally.link_to_problem(tally_problem)
 
     def test_link_group_cells_raises_on_missing_cell(self, tally_problem):
-        f34 = tally_problem.tallies[34]
-        _ = f34.cells  # force full parse
-        f34._groups.append(FlatGroup([99999], is_grouped=False))
+        interpolated_tally = tally_problem.tallies[34]
+        _ = interpolated_tally.cells  # force full parse
+        interpolated_tally._groups.append(FlatGroup([99999], is_grouped=False))
         with pytest.raises(montepy.exceptions.BrokenObjectLinkError):
-            f34.link_to_problem(tally_problem)
+            interpolated_tally.link_to_problem(tally_problem)
 
     def test_add_cell_adds_each_as_its_own_bin(self, tally_problem):
         tally = tally_problem.tallies[34]
@@ -769,7 +764,7 @@ class TestTallyBuilders:
 
     @pytest.mark.parametrize("method", ["add_cell", "add_group"])
     def test_cell_builders_need_a_cell(self, method):
-        tally = F4Tally()
+        tally = CellFluxTally()
         with pytest.raises(ValueError):
             getattr(tally, method)()
         assert tally.groups == []
@@ -807,24 +802,24 @@ class TestTallyBuilders:
             tally.particles = {montepy.Particle.NEUTRON}
 
     def test_cell_tally_add_group(self, tally_problem):
-        f34 = tally_problem.tallies[34]  # cells 1,2,3,5 -- 99 is new
+        interpolated_tally = tally_problem.tallies[34]  # cells 1,2,3,5 -- 99 is new
         c_already_present = tally_problem.cells[1]
         c_new = tally_problem.cells[99]
-        f34.add_group(c_already_present, c_new)
-        assert f34.groups[-1].is_grouped
-        assert set(f34.groups[-1].old_numbers) == {
+        interpolated_tally.add_group(c_already_present, c_new)
+        assert interpolated_tally.groups[-1].is_grouped
+        assert set(interpolated_tally.groups[-1].old_numbers) == {
             c_already_present.number,
             c_new.number,
         }
-        assert c_new in f34.cells
+        assert c_new in interpolated_tally.cells
 
     def test_cell_tally_add_path_group_and_inside_chaining(self, tally_problem):
-        f34 = tally_problem.tallies[34]
-        c1, c2 = tally_problem.cells[1], tally_problem.cells[2]
-        pg = f34.add_path_group(c1)
+        interpolated_tally = tally_problem.tallies[34]
+        inner_cell, outer_cell = tally_problem.cells[1], tally_problem.cells[2]
+        pg = interpolated_tally.add_path_group(inner_cell)
         assert isinstance(pg, PathGroup)
-        pg.inside(c2)
-        assert pg in f34.groups
+        pg.inside(outer_cell)
+        assert pg in interpolated_tally.groups
         assert len(pg.levels) == 2
 
 
@@ -897,7 +892,7 @@ class TestPlusModifierTallies:
         assert text.strip().startswith("+F16")
 
     def test_clone_as_adds_modifier(self):
-        flux = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        flux = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         heat = flux.clone_as(CollisionHeatingTally)
         assert isinstance(heat, CollisionHeatingTally)
         assert "+" in heat.mcnp_str()
@@ -910,7 +905,7 @@ class TestPlusModifierTallies:
         assert back.mcnp_str().startswith("F")
 
     @pytest.mark.parametrize(
-        "cls, prefix", [(F4Tally, "F"), (CollisionHeatingTally, "+F")]
+        "cls, prefix", [(CellFluxTally, "F"), (CollisionHeatingTally, "+F")]
     )
     @pytest.mark.parametrize("number", [None, 104, 12344])
     def test_from_scratch_number_formatting(self, cls, prefix, number):
@@ -938,7 +933,7 @@ class TestPlusModifierTallies:
         assert tally._classifier.modifier.value == (cls._TALLY_TYPE.modifier or "")
 
     def test_clone_as_bare_tally_type_works(self):
-        flux = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        flux = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         heat = flux.clone_as(TallyType.COLLISION_HEATING)
         assert isinstance(heat, CollisionHeatingTally)
 
@@ -961,7 +956,7 @@ class TestGroupRoundTrip:
             verify_export(tally)
 
     def test_add_cell_reflected_in_mcnp_str(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         cell = montepy.Cell()
         cell.number = 99
         t.add_cell(cell)
@@ -970,7 +965,7 @@ class TestGroupRoundTrip:
         verify_export(t)
 
     def test_blank_tally_add_cell_writes_valid_card(self):
-        t = F4Tally()
+        t = CellFluxTally()
         t.number = 4
         cell = montepy.Cell()
         cell.number = 1
@@ -981,18 +976,18 @@ class TestGroupRoundTrip:
         assert text.strip() != "F 4"
 
     def test_add_group_reflected_in_mcnp_str(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
-        c1, c2 = montepy.Cell(), montepy.Cell()
-        c1.number = 10
-        c2.number = 11
-        t.add_group(c1, c2)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        first_cell, second_cell = montepy.Cell(), montepy.Cell()
+        first_cell.number = 10
+        second_cell.number = 11
+        t.add_group(first_cell, second_cell)
         text = t.mcnp_str()
         assert "10" in text and "11" in text
         assert "(" in text and ")" in text
         verify_export(t)
 
     def test_renumbered_cell_reflected_in_mcnp_str(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         cell = montepy.Cell()
         cell.number = 99
         t.add_cell(cell)
@@ -1060,7 +1055,7 @@ class TestGroupRoundTrip:
         assert {34, 44, 54} <= found
 
     def test_include_total_settable(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         assert not t.include_total
         t.include_total = True
         assert t.include_total
@@ -1170,17 +1165,17 @@ class TestGroupRoundTrip:
     @pytest.mark.parametrize(
         "number, line",
         [
-            (4, "f4:n 1 3i 5"),
-            (14, "f14:n 1 2r"),
-            (24, "f24:n (1 3i 5) (6 7)"),
-            (34, "f34:n (1 2r 5)"),
+            (404, "f404:n 1 3i 5"),
+            (424, "f424:n 1 2r"),
+            (444, "f444:n (1 3i 5) (6 7)"),
+            (464, "f464:n (1 2r 5)"),
         ],
     )
-    def test_untouched_shortcut_round_trips(self, shortcut_problem, number, line):
-        t = shortcut_problem.tallies[number]
+    def test_untouched_shortcut_round_trips(self, tally_problem, number, line):
+        t = tally_problem.tallies[number]
         t.full_parse()
         assert t.mcnp_str() == line
-        shortcut_problem.cells[8].number = 80
+        tally_problem.cells[8].number = 80
         assert t.mcnp_str() == line
 
     @pytest.mark.parametrize(
@@ -1199,44 +1194,42 @@ class TestGroupRoundTrip:
     @pytest.mark.parametrize(
         "old, new, number, expected",
         [
-            (3, 30, 4, "f4:n 1 2 30 4 5"),
-            (3, 30, 24, "f24:n (1 2 30 4 5) (6 7)"),
-            (5, 50, 4, "f4:n 1 2i 4 50"),
-            (1, 100, 14, "f14:n 100 2r"),
-            (1, 100, 34, "f34:n (100 2r 5)"),
+            (3, 30, 404, "f404:n 1 2 30 4 5"),
+            (3, 30, 444, "f444:n (1 2 30 4 5) (6 7)"),
+            (5, 50, 404, "f404:n 1 2i 4 50"),
+            (1, 100, 424, "f424:n 100 2r"),
+            (1, 100, 464, "f464:n (100 2r 5)"),
             # Only the part of the shortcut that no longer fits changes.
-            (5, 50, 34, "f34:n (1 2r 50)"),
+            (5, 50, 464, "f464:n (1 2r 50)"),
         ],
     )
-    def test_renumber_inside_shortcut(
-        self, shortcut_problem, old, new, number, expected
-    ):
-        t = shortcut_problem.tallies[number]
-        shortcut_problem.cells[old].number = new
+    def test_renumber_inside_shortcut(self, tally_problem, old, new, number, expected):
+        t = tally_problem.tallies[number]
+        tally_problem.cells[old].number = new
         assert t.mcnp_str() == expected
 
-    def test_renumber_inside_shortcut_twice(self, shortcut_problem):
-        t = shortcut_problem.tallies[24]
-        shortcut_problem.cells[3].number = 30
-        assert t.mcnp_str() == "f24:n (1 2 30 4 5) (6 7)"
-        shortcut_problem.cells[30].number = 300
-        assert t.mcnp_str() == "f24:n (1 2 300 4 5) (6 7)"
+    def test_renumber_inside_shortcut_twice(self, tally_problem):
+        t = tally_problem.tallies[444]
+        tally_problem.cells[3].number = 30
+        assert t.mcnp_str() == "f444:n (1 2 30 4 5) (6 7)"
+        tally_problem.cells[30].number = 300
+        assert t.mcnp_str() == "f444:n (1 2 300 4 5) (6 7)"
 
-    def test_add_cell_after_top_level_shortcut_rezips(self, shortcut_problem):
-        t = shortcut_problem.tallies[4]
-        t.add_cell(shortcut_problem.cells[6])
-        assert t.mcnp_str().rstrip() == "f4:n 1 4i 6"
+    def test_add_cell_after_top_level_shortcut_rezips(self, tally_problem):
+        t = tally_problem.tallies[404]
+        t.add_cell(tally_problem.cells[6])
+        assert t.mcnp_str().rstrip() == "f404:n 1 4i 6"
 
-    def test_add_cell_keeps_grouped_shortcut(self, shortcut_problem):
-        t = shortcut_problem.tallies[24]
-        t.add_cell(shortcut_problem.cells[8])
-        assert t.mcnp_str().startswith("f24:n (1 3i 5) (6 7)")
+    def test_add_cell_keeps_grouped_shortcut(self, tally_problem):
+        t = tally_problem.tallies[444]
+        t.add_cell(tally_problem.cells[8])
+        assert t.mcnp_str().startswith("f444:n (1 3i 5) (6 7)")
 
-    def test_remove_from_top_level_shortcut_rezips(self, shortcut_problem):
-        t = shortcut_problem.tallies[4]
+    def test_remove_from_top_level_shortcut_rezips(self, tally_problem):
+        t = tally_problem.tallies[404]
         t.full_parse()
         t.remove_group(t.groups[-1])
-        assert t.mcnp_str() == "f4:n 1 2i 4"
+        assert t.mcnp_str() == "f404:n 1 2i 4"
 
     def test_remove_group_leaves_other_run_alone(self):
         t = Tally.from_input("f4:n 1 3i 5 6 (7 8)", jit_parse=False)
@@ -1285,7 +1278,7 @@ class TestGroupRoundTrip:
         ]
 
     def test_remove_cell_reflected_in_mcnp_str(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         cell = montepy.Cell()
         cell.number = 99
         t.add_cell(cell)
@@ -1298,7 +1291,7 @@ class TestGroupRoundTrip:
         # Review feedback (PR #1005): remove_cell used to only remove a
         # single-cell bin, leaving the cell in unions, so "cell in tally"
         # was still True afterwards.
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         cell = montepy.Cell()
         cell.number = 99
         other = montepy.Cell()
@@ -1318,32 +1311,32 @@ class TestGroupRoundTrip:
         ]
 
     def test_remove_cell_raises_if_not_in_tally(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
         cell = montepy.Cell()
         cell.number = 99
         with pytest.raises(ValueError):
             t.remove_cell(cell)
 
     def test_remove_group_reflected_in_mcnp_str(self):
-        t = F4Tally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
-        c1, c2 = montepy.Cell(), montepy.Cell()
-        c1.number = 10
-        c2.number = 11
-        t.add_group(c1, c2)
+        t = CellFluxTally(Input(["f4:n 1 2 3"], BlockType.DATA), jit_parse=False)
+        first_cell, second_cell = montepy.Cell(), montepy.Cell()
+        first_cell.number = 10
+        second_cell.number = 11
+        t.add_group(first_cell, second_cell)
         group = t.groups[-1]
         t.remove_group(group)
         text = t.mcnp_str()
         assert "10" not in text and "11" not in text
-        assert c1 not in t.cells and c2 not in t.cells
+        assert first_cell not in t.cells and second_cell not in t.cells
 
     def test_remove_surface_reflected_in_mcnp_str(self, tally_problem):
-        f1 = tally_problem.tallies[1]
+        surface_tally = tally_problem.tallies[1]
         s = tally_problem.surfaces[1005]
-        f1.add_surface(s)
-        assert "1005" in f1.mcnp_str()
-        f1.remove_surface(s)
-        assert "1005" not in f1.mcnp_str()
-        assert s not in f1.surfaces
+        surface_tally.add_surface(s)
+        assert "1005" in surface_tally.mcnp_str()
+        surface_tally.remove_surface(s)
+        assert "1005" not in surface_tally.mcnp_str()
+        assert s not in surface_tally.surfaces
 
     def test_path_group_contains_only_innermost_level(self, tally_problem):
         # Locks in a deliberate design decision (documented on
@@ -1377,7 +1370,7 @@ class TestGroupRoundTrip:
         # -- this test isolates just the containment-check fix).
         import time
 
-        t = F4Tally(Input(["f4:n 1"], BlockType.DATA), jit_parse=False)
+        t = CellFluxTally(Input(["f4:n 1"], BlockType.DATA), jit_parse=False)
         cells = []
         for i in range(2, 802):
             cell = montepy.Cell()
@@ -1465,10 +1458,10 @@ class TestReprAndEquality:
         assert unresolved.surfaces is None
 
         # Resolved to Cell objects: .cells returns them, .surfaces is None.
-        c1, c2 = montepy.Cell(), montepy.Cell()
-        c1.number, c2.number = 1, 2
-        cell_group = FlatGroup([c1, c2], is_grouped=False)
-        assert cell_group.cells == [c1, c2]
+        first_cell, second_cell = montepy.Cell(), montepy.Cell()
+        first_cell.number, second_cell.number = 1, 2
+        cell_group = FlatGroup([first_cell, second_cell], is_grouped=False)
+        assert cell_group.cells == [first_cell, second_cell]
         assert cell_group.surfaces is None
 
         # Resolved to Surface objects: the reverse.
@@ -1576,12 +1569,12 @@ class TestRemoveScored:
         with pytest.raises(montepy.exceptions.OnlyInPathError):
             t.remove_surface(montepy.surfaces.surface_builder.parse_surface("5 so 1"))
 
-    @pytest.mark.parametrize("tally_cls", [F4Tally, F1Tally])
+    @pytest.mark.parametrize("tally_cls", [CellFluxTally, SurfaceCurrentTally])
     def test_add_path_group_updates_scored_collection(self, tally_cls):
         # Regression test: add_path_group didn't add its innermost items to
         # cells/surfaces until link_to_problem rebuilt them, so an item
         # could be "in" the tally but not in tally.cells.
-        if tally_cls is F4Tally:
+        if tally_cls is CellFluxTally:
             items = [montepy.Cell(number=n) for n in (1, 2)]
         else:
             items = [
@@ -1591,7 +1584,7 @@ class TestRemoveScored:
         t = tally_cls()
         pg = t.add_path_group(items[0])
         pg.inside(items[1])
-        scored = t.cells if tally_cls is F4Tally else t.surfaces
+        scored = t.cells if tally_cls is CellFluxTally else t.surfaces
         assert items[0] in t
         assert items[0] in scored
         # The containment level isn't scored.
@@ -1601,7 +1594,7 @@ class TestRemoveScored:
 
     def test_remove_group_keeps_items_other_groups_score(self):
         cells = [montepy.Cell(number=n) for n in (1, 2, 3)]
-        t = F4Tally()
+        t = CellFluxTally()
         t.add_group(*cells[:2])
         t.add_path_group(cells[1], cells[2])
         t.remove_group(t.groups[0])
@@ -1846,7 +1839,7 @@ class TestNestedUnions:
 
     def test_add_group_with_nested_union(self):
         c1, c2, c3, c4, c5 = self._cells(1, 2, 3, 4, 5)
-        t = F4Tally()
+        t = CellFluxTally()
         t.add_group(c1, [c2, c3], (c4, [c5]))
         group = t.groups[0]
         assert group.old_numbers == [1, 2, 3, 4, 5]
@@ -1862,7 +1855,7 @@ class TestNestedUnions:
 
     def test_add_group_nested_union_is_not_glued(self):
         c1, c2, c3 = self._cells(1, 2, 3)
-        t = F4Tally()
+        t = CellFluxTally()
         t.add_group([c1, c2], c3)
         assert ") 3" in t.mcnp_str()
 
@@ -1879,7 +1872,7 @@ class TestNestedUnions:
 
     def test_remove_from_built_nested_union(self):
         c1, c2, c3 = self._cells(1, 2, 3)
-        t = F4Tally()
+        t = CellFluxTally()
         t.add_group(c1, [c2, c3])
         t.remove_cell(c2)
         t.remove_cell(c3)
@@ -1888,7 +1881,7 @@ class TestNestedUnions:
 
     @pytest.mark.parametrize("members", [[], [[]], ["a"], [1]])
     def test_add_group_rejects_bad_members(self, members):
-        t = F4Tally()
+        t = CellFluxTally()
         with pytest.raises((TypeError, ValueError)):
             t.add_group(*members)
         assert t.groups == []

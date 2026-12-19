@@ -21,10 +21,13 @@ c
 5 0
       #99
       imp:n,p=3 fill=1 (1 0.0 0.0)
-C cells 4, 7, 8, 9 exist only so tallies referencing them (e.g. f44's
+C cells 4, 6, 7, 8, 9 exist only so tallies referencing them (e.g. f44's
 C shortcut-expanded group and its "(7 8 9)" group) resolve to real
 C linked objects instead of silently-tolerated dangling numbers.
 4 0
+      1010
+     imp:n,p=0
+6 0
       1010
      imp:n,p=0
 7 0
@@ -107,6 +110,18 @@ f84:n (1[0 0 0]<2)
 C F4: lattice element in nested universe
 fc94 Lattice element nested universe tally
 f94:n (1[0 0 0]<2<3)
+C F4: cell flux with an interpolate shortcut outside any group
+fc404 Cell flux ungrouped interpolate
+f404:n 1 3i 5
+C F4: cell flux with a repeat shortcut outside any group
+fc424 Cell flux ungrouped repeat
+f424:n 1 2r
+C F4: cell flux with an interpolated group and a plain group, no total
+fc444 Cell flux interpolated group and plain group
+f444:n (1 3i 5) (6 7)
+C F4: cell flux with a repeat shortcut inside a group
+fc464 Cell flux grouped repeat
+f464:n (1 2r 5)
 C F6: energy deposition, photons
 fc6 Energy deposition photon
 f6:p 1 3
