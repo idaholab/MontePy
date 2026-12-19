@@ -47,34 +47,53 @@ def _strip_added_end_space(text: str, end_rewritten: bool) -> str:
     return text
 
 
-def _set_end_flag(tally_list: syntax_node.SyntaxNode, flag: str | None) -> None:
-    """Write ``flag`` (``"T"`` or ``"C"``, or ``None`` to remove it) after the bins.
+def _set_end_flag(
+    tally_list: syntax_node.SyntaxNode, flag: str | None, key: str = "end"
+) -> None:
+    """Write ``flag`` after the bins, or remove it with ``None``.
 
     ``tally_list`` is the ``"tally list"`` node, holding the bins under
-    ``"tally"`` and the flag under ``"end"``.
+    ``"tally"``, the ``T`` flag under ``"end"``, and for an FM input the ``C``
+    flag under ``"cumulative"``.
+
+    Parameters
+    ----------
+    tally_list : SyntaxNode
+        the ``"tally list"`` node.
+    flag : str | None
+        the flag to write, e.g. ``"T"``, or ``None`` to remove it.
+    key : str
+        the key of the flag's node in ``tally_list``.
     """
-    end_node = tally_list["end"]
+    flag_node = tally_list[key]
     if flag is None:
         # "" rather than None: a None value isn't written, and neither is
         # its padding, which can hold a trailing comment.
-        if end_node.value is not None:
-            end_node.value = ""
+        if flag_node.value is not None:
+            flag_node.value = ""
         return
-    text = tally_list["tally"].format()
-    comments = list(tally_list["tally"].comments)
+    keys = list(tally_list.nodes)
+    before = keys[: keys.index(key)]
+    text = "".join(tally_list.nodes[k].format() for k in before)
+    comments = [c for k in before for c in tally_list.nodes[k].comments]
     # After a trailing comment, the flag is already moved to a new line.
     ends_in_comment = bool(comments) and text.endswith(comments[-1].format())
+    padding_key = f"{key}_padding"
     if (
-        not text[-1:].isspace()
+        text
+        and not text[-1:].isspace()
         and not ends_in_comment
-        and "end_padding" not in tally_list.nodes
+        and padding_key not in tally_list.nodes
     ):
-        # The last bin has no trailing padding (e.g. "f4:n 1 2"), so the
+        # The entry before has no trailing padding (e.g. "f4:n 1 2"), so the
         # flag would be glued to it as "2T".
-        end = tally_list.nodes.pop("end")
-        tally_list.nodes["end_padding"] = syntax_node.PaddingNode(" ")
-        tally_list.nodes["end"] = end
-    end_node.value = flag
+        nodes = list(tally_list.nodes.items())
+        tally_list.nodes.clear()
+        for k, node in nodes:
+            if k == key:
+                tally_list.nodes[padding_key] = syntax_node.PaddingNode(" ")
+            tally_list.nodes[k] = node
+    flag_node.value = flag
 
 
 def _item_kind(item) -> str:
@@ -131,6 +150,16 @@ class TallyParser(DataParser):
     debugfile = None
     _lexer_class = TallyLexer
 
+    def parse(self, token_generator, input=None):
+        # The first token of some nodes, by id(), for errors that are only
+        # found once more of the input is parsed: the "[" of a lattice
+        # phrase, and the letter of an end flag.
+        self._node_tokens = {}
+        try:
+            return super().parse(token_generator, input)
+        finally:
+            self._node_tokens = {}
+
     @_("introduction tally_specification")
     def tally(self, p):
         ret = {}
@@ -145,7 +174,7 @@ class TallyParser(DataParser):
             text = p.end_phrase
         else:
             text = syntax_node.ValueNode(None, str)
-
+        self._check_lattice_levels(p.tally_numbers, after_sep=False)
         return syntax_node.SyntaxNode(
             "tally list", {"tally": p.tally_numbers, "end": text}
         )
@@ -170,7 +199,66 @@ class TallyParser(DataParser):
             self._reject_token(
                 p, 0, f"Only {allowed} may follow the bins of this input."
             )
-        return self._flush_phrase(p, str)
+        ret = self._flush_phrase(p, str)
+        self._node_tokens[id(ret)] = p._slice[0]
+        return ret
+
+    def _check_lattice_levels(
+        self, node: syntax_node.SyntaxNodeBase, after_sep: bool
+    ) -> None:
+        """Log a parse error for each lattice index not after a ``<``.
+
+        The "Brackets" part (5.9.1.5.2) of :manual631sub:`5.9.1.5` limits them
+        "to levels after the first '<' symbol in the tally specification", so
+        ``(3[0 0 0] < 5)``, ``(3[0 0 0])`` and ``3[0 0 0]`` are errors, but
+        ``(3 < 3[0 0 0])`` is not.
+
+        Parameters
+        ----------
+        node : SyntaxNodeBase
+            the node to check.
+        after_sep : bool
+            whether ``node`` is on a level after a ``<``.
+        """
+        if not isinstance(node, syntax_node.SyntaxNode):
+            return
+        if node.name == "lattice cell":
+            if not after_sep:
+                token = self._node_tokens.get(id(node["lattice"]))
+                self._log_token_error(
+                    token,
+                    "Lattice indices in brackets may only be used on the levels "
+                    "after the first < of a tally bin.",
+                )
+            return
+        is_path = any(isinstance(k, tuple) and k[0] == "sep" for k in node.nodes)
+        for key, child in node.nodes.items():
+            if is_path and key != ("level", 0):
+                self._check_lattice_levels(child, True)
+            else:
+                self._check_lattice_levels(child, after_sep)
+
+    def _log_token_error(self, token, message: str):
+        """Log a parse error for ``token``, which makes the parse fail.
+
+        Parameters
+        ----------
+        token : sly.lex.Token | None
+            the token to point at, if it is known.
+        message : str
+            the reason for the error.
+        """
+        if token is None:
+            self.log.parse_error(message)
+            return
+        # The lexer is gone once the input is used up, as it may be here.
+        text = self._input.input_text if self._input else ""
+        self.log.parse_error(
+            message,
+            token,
+            getattr(token, "lineno", 0),
+            TallyLexer.find_column(text, token),
+        )
 
     def _reject_token(self, p, i: int, message: str):
         """Log a parse error for the ``i``-th symbol of ``p``, a token.
@@ -188,15 +276,7 @@ class TallyParser(DataParser):
         message : str
             the reason it isn't allowed.
         """
-        token = p._slice[i]
-        # The lexer is gone once the input is used up, as it may be here.
-        text = self._input.input_text if self._input else ""
-        self.log.parse_error(
-            message,
-            token,
-            getattr(token, "lineno", 0),
-            TallyLexer.find_column(text, token),
-        )
+        self._log_token_error(p._slice[i], message)
 
     # tally_numbers uses fresh rules (no number_sequence) so that the inherited
     # `number_sequence → "(" number_sequence ")"` production is unreachable from
@@ -218,7 +298,14 @@ class TallyParser(DataParser):
         _append_tally_item(ret, item)
         return ret
 
-    @_("identifier_phrase", "null_ident_phrase", "tally_shortcut_phrase")
+    # lattice_cell is taken here only so that tally_specification can reject
+    # it with a clear error: brackets can't be on the first level.
+    @_(
+        "identifier_phrase",
+        "null_ident_phrase",
+        "tally_shortcut_phrase",
+        "lattice_cell",
+    )
     def tally_flat_item(self, p):
         return p[0]
 
@@ -326,13 +413,24 @@ class TallyParser(DataParser):
         "JUMP",
     )
     def tally_shortcut_sequence(self, p):
-        """A tally shortcut (repeat, multiply, interpolate, or jump).
+        """A tally shortcut (repeat, multiply, or interpolate).
+
+        A jump (``nJ``) logs a parse error. :manual631sub:`4.4.5.1` defines it
+        as taking an entry's default value, and a tally's cell or surface list
+        has no defaults. It is taken here only to give that error.
 
         Returns
         -------
         ShortcutNode
             the parsed shortcut, with ``int`` values.
         """
+        if len(p) == 1:
+            self._reject_token(
+                p,
+                0,
+                "A tally's cell or surface list can't use the nJ (jump) shortcut: "
+                "its entries have no default values to jump to.",
+            )
         if hasattr(p, "number_phrase"):
             # ShortcutNode reads the interpolate end point by this name.
             p.number_phrase.convert_to_int()
@@ -381,6 +479,7 @@ class TallyParser(DataParser):
     @_('"[" lattice_body "]"', '"[" lattice_body "]" padding')
     def lattice_phrase(self, p):
         ret = syntax_node.ListNode("lattice phrase")
+        self._node_tokens[id(ret)] = p._slice[0]
         ret.append(syntax_node.PaddingNode(p[0]))
         for node in p.lattice_body.nodes:
             ret.append(node)
@@ -472,8 +571,49 @@ class TallyMultiplierParser(TallyParser):
     start = "tally"
     #: ``T`` gives a total bin; ``C`` makes the bins cumulative.
     _END_FLAGS = ("T", "C")
+
+    @_(
+        "tally_numbers",
+        "tally_numbers end_phrase",
+        "tally_numbers end_phrase end_phrase",
+    )
+    def tally_specification(self, p):
+        """The bins, then ``T``, ``C``, or ``T C``.
+
+        :manual631:`5.9.7` gives the form ``FMn (bin set 1) (bin set 2) . . .
+        [T] [C]``: either flag may be left out, and ``T`` comes before ``C``.
+        Any other order, or a repeated flag, logs a parse error.
+
+        Returns
+        -------
+        SyntaxNode
+            a ``"tally list"`` node: the bins under ``"tally"``, the ``T``
+            flag under ``"end"``, and the ``C`` flag under ``"cumulative"``.
+            A flag that isn't there is a ``None`` ValueNode.
+        """
+        nodes = {
+            "tally": p.tally_numbers,
+            "end": syntax_node.ValueNode(None, str),
+            "cumulative": syntax_node.ValueNode(None, str),
+        }
+        flags = list(p)[1:]
+        letters = [str(flag.value).upper() for flag in flags]
+        if letters in ([], ["T"], ["C"], ["T", "C"]):
+            for flag, letter in zip(flags, letters):
+                nodes["end" if letter == "T" else "cumulative"] = flag
+        elif all(letter in self._END_FLAGS for letter in letters):
+            # Only a letter that is otherwise allowed: end_phrase already
+            # logged an error for any other.
+            self._log_token_error(
+                self._node_tokens.get(id(flags[-1])),
+                "The flags after the bins of an FM input must be T, C, or T C, "
+                "in that order.",
+            )
+        return syntax_node.SyntaxNode("tally list", nodes)
+
     # FM keeps a flat structure: its numbers aren't re-zipped like F's.
     dont_copy = {
+        "tally_specification",
         "tally_numbers",
         "tally_group",
         "tally_group_body",

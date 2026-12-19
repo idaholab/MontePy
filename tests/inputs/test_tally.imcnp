@@ -106,10 +106,10 @@ fc74 Cell nested two universes deep
 f74:n (1<1< 2)
 C F4: lattice element tally
 fc84 Lattice element tally
-f84:n (1[0 0 0]<2)
+f84:n (1<2[0 0 0])
 C F4: lattice element in nested universe
 fc94 Lattice element nested universe tally
-f94:n (1[0 0 0]<2<3)
+f94:n (1<2[0 0 0]<3)
 C F4: cell flux with an interpolate shortcut outside any group
 fc404 Cell flux ungrouped interpolate
 f404:n 1 3i 5

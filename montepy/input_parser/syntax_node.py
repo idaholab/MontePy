@@ -2491,6 +2491,15 @@ class ShortcutNode(ListNode):
                     self._full = True
                 return True
             if len(self.nodes) == 1 and not self._full:
+                start, end = (
+                    (self.nodes[0], node) if direction == 1 else (node, self.nodes[0])
+                )
+                if start.value == 0:
+                    return False
+                # An integer entry needs an integer factor, since integers must be
+                # entered where integer input is required (6.3.1 4.4.5.1).
+                if start.type is int and end.value % start.value != 0:
+                    return False
                 return True
         return False
 

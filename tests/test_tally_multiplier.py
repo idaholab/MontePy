@@ -652,6 +652,62 @@ class TestFlags:
         assert not fm.cumulative
         assert fm.mcnp_str().strip().endswith("T")
 
+    @pytest.mark.parametrize(
+        "line, include_total, cumulative",
+        [
+            ("fm4 (1 2 3) T C", True, True),
+            ("fm4 (1 2 3) t c $ both", True, True),
+            ("fm4 (1 2 3) T\n     C", True, True),
+            ("fm4 (1 2 3) T", True, False),
+            ("fm4 (1 2 3) C", False, True),
+            ("fm4 (1 2 3)", False, False),
+        ],
+    )
+    def test_parses_both_flags(self, line, include_total, cumulative):
+        # Regression test: "T C" used to be a parse error, as only one flag
+        # was allowed.
+        fm = TallyMultiplier(Input([line], BlockType.DATA), jit_parse=False)
+        assert fm.include_total is include_total
+        assert fm.cumulative is cumulative
+        assert fm.format_for_mcnp_input((6, 3, 0)) == line.split("\n")
+
+    @pytest.mark.parametrize("line", ["fm4 (1 2 3) C T", "fm4 (1 2 3) T T"])
+    def test_misordered_flags_raise(self, line):
+        with pytest.raises(montepy.exceptions.ParsingError, match="T C"):
+            TallyMultiplier(Input([line], BlockType.DATA), jit_parse=False)
+
+    @pytest.mark.parametrize(
+        "line, include_total, cumulative, expected",
+        [
+            ("fm4 (1 2 3)", True, True, "fm4 (1 2 3) T C"),
+            ("fm4 (1 2 3) C", True, True, "fm4 (1 2 3) T C"),
+            ("fm4 (1 2 3) T", True, True, "fm4 (1 2 3) T C"),
+            ("fm4 (1 2 3) T C", False, True, "fm4 (1 2 3)   C"),
+            ("fm4 (1 2 3) T C", True, False, "fm4 (1 2 3) T"),
+            ("fm4 (1 2 3) T C", False, False, "fm4 (1 2 3)"),
+            ("fm4 (1 2 3) t c $ hi", False, False, "fm4 (1 2 3)     $ hi"),
+            ("fm4 (1 2 3) t c $ hi", True, False, "fm4 (1 2 3) t   $ hi"),
+            ("fm4 (1 2 3)T C", True, False, "fm4 (1 2 3)T"),
+        ],
+    )
+    def test_set_flags_independently(self, line, include_total, cumulative, expected):
+        fm = TallyMultiplier(Input([line], BlockType.DATA), jit_parse=False)
+        fm.include_total = include_total
+        fm.cumulative = cumulative
+        assert fm.include_total is include_total
+        assert fm.cumulative is cumulative
+        assert fm.mcnp_str() == expected
+        reread = TallyMultiplier(Input([expected], BlockType.DATA), jit_parse=False)
+        assert reread.include_total is include_total
+        assert reread.cumulative is cumulative
+
+    def test_new_multiplier_writes_both_flags(self):
+        fm = TallyMultiplier()
+        fm.number = 4
+        fm.cumulative = True
+        fm.include_total = True
+        assert fm.mcnp_str() == "FM4 T C"
+
     def test_cumulative_settable(self):
         fm = TallyMultiplier(
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
@@ -682,7 +738,8 @@ class TestFlags:
         assert not TallyMultiplier(fm.mcnp_str()).include_total
 
     @pytest.mark.parametrize(
-        "line", ["fm4 (1 2 3) t", "fm4 (1 2 3) c", "fm4 (1 2 3) t $ hi"]
+        "line",
+        ["fm4 (1 2 3) t", "fm4 (1 2 3) c", "fm4 (1 2 3) t $ hi", "fm4 (1 2 3) t c"],
     )
     def test_untouched_lowercase_flag_round_trips_exactly(self, line):
         # Regression test: _update_values rewrote the flag on every write,
@@ -694,21 +751,24 @@ class TestFlags:
         assert fm.mcnp_str() == line
 
     def test_changed_flag_writes_uppercase(self):
+        # The untouched "t" keeps its case; the added flag is uppercase.
         fm = TallyMultiplier(Input(["fm4 (1 2 3) t"], BlockType.DATA), jit_parse=False)
         fm.cumulative = True
-        assert fm.mcnp_str().rstrip() == "fm4 (1 2 3) C"
+        assert fm.mcnp_str() == "fm4 (1 2 3) t C"
 
-    def test_include_total_and_cumulative_are_mutually_exclusive(self):
+    def test_include_total_and_cumulative_are_independent(self):
+        # Regression test: setting one used to clear the other, though
+        # 6.3.1 5.9.7 allows both ("FMn ... [T] [C]").
         fm = TallyMultiplier(
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
         )
         fm.include_total = True
         fm.cumulative = True
         assert fm.cumulative
-        assert not fm.include_total
-        fm.include_total = True
         assert fm.include_total
-        assert not fm.cumulative
+        fm.include_total = False
+        assert fm.cumulative
+        assert not fm.include_total
 
     def test_attenuator_only_bin_scores(self, tally_problem):
         fm = tally_problem.tallies[114].multiplier

@@ -1444,8 +1444,9 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         self._parsed_bins = []
         self._include_total = False
         self._cumulative = False
-        # The end flag ("T", "C", or None) as written in the tree.
-        self._parsed_flag = None
+        # The flags as written in the tree.
+        self._parsed_include_total = False
+        self._parsed_cumulative = False
         self._parent_tally = None
 
     def _jit_light_init(self, input):
@@ -1475,9 +1476,13 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         ret["classifier"].padding = syntax_node.PaddingNode(" ")
         ret["keyword"] = syntax_node.ValueNode(None, str, padding=None)
         tally_numbers = syntax_node.ListNode("tally numbers")
-        end_node = syntax_node.ValueNode(None, str)
         ret["data"] = syntax_node.SyntaxNode(
-            "tally list", {"tally": tally_numbers, "end": end_node}
+            "tally list",
+            {
+                "tally": tally_numbers,
+                "end": syntax_node.ValueNode(None, str),
+                "cumulative": syntax_node.ValueNode(None, str),
+            },
         )
         ret["parameters"] = syntax_node.ParametersNode()
         self._tree = syntax_node.SyntaxNode("blank data tree", ret)
@@ -1499,11 +1504,11 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         if self._input is None:
             return
         tally_list = self._tree["data"]
-        end_node = tally_list["end"]
-        end_val = str(end_node.value).upper() if end_node.value is not None else None
-        self._include_total = end_val == "T"
-        self._cumulative = end_val == "C"
-        self._parsed_flag = self._flag
+        # The parser puts T under "end" and C under "cumulative".
+        self._include_total = bool(tally_list["end"].value)
+        self._cumulative = bool(tally_list["cumulative"].value)
+        self._parsed_include_total = self._include_total
+        self._parsed_cumulative = self._cumulative
         if self._has_jump(tally_list["tally"]):
             raise MalformedInputError(
                 self._input,
@@ -1652,6 +1657,9 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
     def include_total(self) -> bool:
         """``True`` if a total bin (``T``) is appended.
 
+        Independent of :attr:`cumulative`: :manual631:`5.9.7` allows both, written
+        ``T C``.
+
         Returns
         -------
         bool
@@ -1663,13 +1671,14 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
     @needs_full_cst
     def include_total(self, value: bool):
         self._include_total = value
-        if value:
-            self._cumulative = False
 
     @property
     @needs_full_ast
     def cumulative(self) -> bool:
         """``True`` if the bins are cumulative (``C``), with the last being the total.
+
+        Independent of :attr:`include_total`: :manual631:`5.9.7` allows both,
+        written ``T C``.
 
         Returns
         -------
@@ -1682,8 +1691,6 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
     @needs_full_cst
     def cumulative(self, value: bool):
         self._cumulative = value
-        if value:
-            self._include_total = False
 
     @property
     def parent_tally(self) -> montepy.data_inputs.tally.Tally | None:
@@ -1784,11 +1791,19 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         else:
             for bin_ in self._bins:
                 bin_._update_material_nodes()
-        # Only rewrite the flag when it changed, so an untouched lowercase
+        # Only rewrite a flag when it changed, so an untouched lowercase
         # "t" or "c" is kept as written.
-        if self._flag != self._parsed_flag:
-            tally_parser._set_end_flag(self._tree["data"], self._flag)
-            self._parsed_flag = self._flag
+        if self._include_total != self._parsed_include_total:
+            tally_parser._set_end_flag(
+                self._tree["data"], "T" if self._include_total else None
+            )
+            self._parsed_include_total = self._include_total
+            self._end_rewritten = True
+        if self._cumulative != self._parsed_cumulative:
+            tally_parser._set_end_flag(
+                self._tree["data"], "C" if self._cumulative else None, "cumulative"
+            )
+            self._parsed_cumulative = self._cumulative
             self._end_rewritten = True
 
     #: Whether MontePy rewrote the end of this input; see
@@ -1799,12 +1814,3 @@ class TallyMultiplier(Numbered_MCNP_Object, TallyModifier):
         return tally_parser._strip_added_end_space(
             super()._format_tree(), self._end_rewritten
         )
-
-    @property
-    def _flag(self) -> str | None:
-        """The end flag for the current settings: ``"T"``, ``"C"``, or ``None``."""
-        if self._include_total:
-            return "T"
-        if self._cumulative:
-            return "C"
-        return None

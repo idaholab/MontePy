@@ -248,8 +248,8 @@ class TestTallyPathSyntax:
         [
             "f64:n (1<1)",
             "f74:n (1<1< 2)",
-            "f84:n (1[0 0 0]<2)",
-            "f94:n (1[0 0 0]<2<3)",
+            "f84:n (1<2[0 0 0])",
+            "f94:n (1<2[0 0 0]<3)",
             "F154:n,p  (1 < (2[0 0 0] 2[0 1 0]) < 5)",
             "F1464:n  (1 < 2[0:1 0:1 0:0] < 5)",
             "F174:n  (1 < (2[0:1 0:1 0:0]) < 5)",
@@ -454,9 +454,13 @@ class TestTallyObject:
             Tally._dispatch_class("f4:n 1", 4, mnemonic="G")
         assert Tally._dispatch_class("f4:n 1", 4, mnemonic="F") is CellFluxTally
 
-    def test_jump_in_tally_numbers_is_skipped(self):
-        t = CellFluxTally(Input(["f4:n 1 J 3"], BlockType.DATA))
-        assert [g.old_numbers[0] for g in t.groups] == [1, 3]
+    @pytest.mark.parametrize(
+        "line", ["f4:n 1 J 3", "f4:n 1 2j 3", "f4:n j", "f4:n (1 j 3)", "f4:n (1 < j)"]
+    )
+    def test_jump_in_tally_numbers_raises(self, line):
+        # A jump used to be dropped silently: "f4:n 1 J 3" read as cells 1 and 3.
+        with pytest.raises(montepy.exceptions.MalformedInputError, match="jump"):
+            CellFluxTally(Input([line], BlockType.DATA), jit_parse=False)
 
     def test_universe_spec_nested_in_bare_group(self):
         # A universe designator wrapped in its own parens, inside a group
@@ -1185,7 +1189,6 @@ class TestGroupRoundTrip:
             "f4:n 1 3i 5 6",
             "f4:n (1 3i 5 6)",
             "f4:n 1 2r 3i 5",
-            "f4:n 1 J 3",
         ],
     )
     def test_unchanged_run_keeps_its_text(self, line):
@@ -1207,6 +1210,67 @@ class TestGroupRoundTrip:
         t = tally_problem.tallies[number]
         tally_problem.cells[old].number = new
         assert t.mcnp_str() == expected
+
+    @staticmethod
+    def _levels(tally):
+        """Each group's numbers; a path's as a list per level."""
+        return [
+            (
+                [level.old_numbers for level in g.levels]
+                if hasattr(g, "levels")
+                else g.old_numbers
+            )
+            for g in tally.groups
+        ]
+
+    @pytest.mark.parametrize(
+        "line, numbers",
+        [
+            ("f994:n 1 2m", [[1], [2]]),
+            ("f994:n 2 2m 2m", [[2], [4], [8]]),
+            ("f994:n (1 2m) 5", [[1, 2], [5]]),
+            ("f994:n (1 2m < 5)", [[[1, 2], [5]]]),
+            ("f994:n (5 < 1 2m)", [[[5], [1, 2]]]),
+        ],
+    )
+    @pytest.mark.parametrize("jit_parse", [True, False])
+    def test_multiply_shortcut(self, line, numbers, jit_parse):
+        t = Tally.from_input(line, jit_parse=jit_parse)
+        assert self._levels(t) == numbers
+        assert t.mcnp_str() == line
+
+    @pytest.mark.parametrize(
+        "line, expected, numbers",
+        [
+            ("f994:n 1 2m", "f994:n 1 20m", [[1], [20]]),
+            ("f994:n (1 2m) 5", "f994:n (1 20m) 5", [[1, 20], [5]]),
+            ("f994:n (1 2m < 5)", "f994:n (1 20m < 5)", [[[1, 20], [5]]]),
+            ("f994:n (5 < 1 2m)", "f994:n (5 < 1 20m)", [[[5], [1, 20]]]),
+        ],
+    )
+    def test_renumber_cell_hidden_in_multiply(
+        self, tally_problem, line, expected, numbers
+    ):
+        # Cell 2 is only in the text as the result of "2m".
+        t = Tally.from_input(line, jit_parse=False)
+        tally_problem.tallies.append(t)
+        tally_problem.cells[2].number = 20
+        assert t.mcnp_str() == expected
+        assert self._levels(Tally.from_input(t.mcnp_str(), jit_parse=False)) == numbers
+
+    @pytest.mark.parametrize(
+        "line, numbers",
+        [("f994:n 1 2m", [[10], [2]]), ("f994:n (5 < 1 2m)", [[[5], [10, 2]]])],
+    )
+    def test_renumber_multiply_start(self, tally_problem, line, numbers):
+        t = Tally.from_input(line, jit_parse=False)
+        tally_problem.tallies.append(t)
+        tally_problem.cells[1].number = 10
+        # 2 isn't a whole multiple of 10, so it can't stay a multiply: MCNP
+        # needs integers for cell numbers, and "10 0.2m" isn't one.
+        assert "m" not in t.mcnp_str().split(":", 1)[1]
+        assert "." not in t.mcnp_str()
+        assert self._levels(Tally.from_input(t.mcnp_str(), jit_parse=False)) == numbers
 
     def test_renumber_inside_shortcut_twice(self, tally_problem):
         t = tally_problem.tallies[444]
@@ -1503,9 +1567,6 @@ class TestRemoveScored:
         "line, number, expected",
         [
             ("f4:n (1 2 3)", 2, "f4:n (1 3)"),
-            ("f4:n (1 2[0 0 0] 3)", 2, "f4:n (1 3)"),
-            ("f4:n (1 2[0 0 0])", 2, "f4:n (1)"),
-            ("f4:n (1[0 0 0] 2)", 1, "f4:n (2)"),
             ("f4:n (1 3i 5) 6", 5, "f4:n (1 2i 4) 6"),
             ("f4:n (1 2 3) 4", 3, "f4:n (1 2) 4"),
             # A union keeps its parens with one member left.
