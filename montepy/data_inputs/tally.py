@@ -22,6 +22,7 @@ from montepy.data_inputs.tally_group import (
 )
 from montepy.data_inputs.tally_type import Score, TallyType, TallyUnits, _TallyKey
 from montepy.exceptions import *
+from montepy.data_inputs import _tally_tree
 from montepy.input_parser import syntax_node, tally_parser
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 from montepy.surface_collection import Surfaces
@@ -792,25 +793,25 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         # Re-zip a run's shortcuts around its patched values. An unchanged run
         # is left alone, since re-zipping can also absorb neighboring values
         # (e.g. "1 3i 5 6" -> "1 4i 6"), changing the user's text.
-        for run in tally_parser._iter_runs(bins):
+        for run in _tally_tree._iter_runs(bins):
             if run._has_changed_values():
                 run.update_with_new_values(list(run))
         if self._include_total != self._parsed_include_total:
             # Only rewrite when this actually changed -- preserves the
             # original node (and its casing, e.g. a parsed lowercase "t")
             # untouched for a tally whose include_total was never set.
-            tally_parser._set_end_flag(
+            _tally_tree._set_end_flag(
                 self._tree["data"], "T" if self._include_total else None
             )
             self._parsed_include_total = self._include_total
             self._end_rewritten = True
 
     #: Whether MontePy rewrote the end of this input; see
-    #: :func:`~montepy.input_parser.tally_parser._strip_added_end_space`.
+    #: :func:`~montepy.data_inputs._tally_tree._strip_added_end_space`.
     _end_rewritten = False
 
     def _format_tree(self) -> str:
-        return tally_parser._strip_added_end_space(
+        return _tally_tree._strip_added_end_space(
             super()._format_tree(), self._end_rewritten
         )
 
