@@ -150,22 +150,53 @@ class TallyParser(DataParser):
             "tally list", {"tally": p.tally_numbers, "end": text}
         )
 
-    @_("PARTICLE", "PARTICLE padding", "TEXT", "TEXT padding")
+    #: The flags that may follow the bins, in upper case.
+    _END_FLAGS = ("T",)
+
+    @_("PARTICLE", "PARTICLE padding")
     def end_phrase(self, p):
-        """A non-zero number with or without padding.
+        """The flag after the bins, e.g. ``T`` for a total bin.
+
+        A single letter lexes as ``PARTICLE``, so this takes any particle
+        letter, and logs a parse error for one not in ``_END_FLAGS``.
 
         Returns
         -------
         ValueNode
-            a float ValueNode
-
-        Notes
-        -----
-        ``T`` (total) happens to lex as ``PARTICLE`` (the triton letter), but
-        ``C`` (cumulative, FM inputs only) isn't a particle letter and lexes
-        as ``TEXT`` instead -- both alternatives are needed here.
+            a str ValueNode holding the flag.
         """
+        if p.PARTICLE.upper() not in self._END_FLAGS:
+            allowed = " or ".join(self._END_FLAGS)
+            self._reject_token(
+                p, 0, f"Only {allowed} may follow the bins of this input."
+            )
         return self._flush_phrase(p, str)
+
+    def _reject_token(self, p, i: int, message: str):
+        """Log a parse error for the ``i``-th symbol of ``p``, a token.
+
+        For a token that the grammar takes but whose text isn't allowed, such
+        as a particle letter other than ``T`` after the bins. The parse then
+        fails as for a syntax error.
+
+        Parameters
+        ----------
+        p : sly.yacc.YaccProduction
+            the production being reduced.
+        i : int
+            the index in ``p`` of the token.
+        message : str
+            the reason it isn't allowed.
+        """
+        token = p._slice[i]
+        # The lexer is gone once the input is used up, as it may be here.
+        text = self._input.input_text if self._input else ""
+        self.log.parse_error(
+            message,
+            token,
+            getattr(token, "lineno", 0),
+            TallyLexer.find_column(text, token),
+        )
 
     # tally_numbers uses fresh rules (no number_sequence) so that the inherited
     # `number_sequence → "(" number_sequence ")"` production is unreachable from
@@ -332,6 +363,19 @@ class TallyParser(DataParser):
 
     @_("PARTICLE_SPECIAL", "PARTICLE_SPECIAL padding")
     def path_sep(self, p):
+        """The ``<`` between the levels of a repeated-structures path.
+
+        ``<`` lexes as ``PARTICLE_SPECIAL``, which also matches other
+        symbols and runs of them, such as ``>`` or ``<<``; those log a
+        parse error.
+
+        Returns
+        -------
+        ValueNode
+            a str ValueNode holding ``<``.
+        """
+        if p.PARTICLE_SPECIAL != "<":
+            self._reject_token(p, 0, "Only < may separate the levels of a path.")
         return self._flush_phrase(p, str)
 
     @_('"[" lattice_body "]"', '"[" lattice_body "]" padding')
@@ -386,13 +430,26 @@ class TallyParser(DataParser):
         return p[0]
 
     @_(
-        "KEYWORD equals_sign identifier_phrase",
         "PARTICLE equals_sign identifier_phrase",
+        "PARTICLE padding equals_sign identifier_phrase",
     )
     def universe_phrase(self, p):
-        token_val = p.KEYWORD if hasattr(p, "KEYWORD") else p.PARTICLE
+        """A ``U=N`` phrase: all cells filled by universe ``N``.
+
+        ``U`` lexes as ``PARTICLE``; any other letter logs a parse error.
+        Spaces may surround the ``=``, as in ``u = 1``.
+
+        Returns
+        -------
+        ListNode
+            a ``"universe phrase"`` node: the ``U``, the ``=``, and the
+            number.
+        """
+        if p.PARTICLE.upper() != "U":
+            self._reject_token(p, 0, f"Only U= may give a universe, not {p[0]}=.")
         ret = syntax_node.ListNode("universe phrase")
-        ret.append(syntax_node.ValueNode(token_val, str))
+        padding = p.padding if hasattr(p, "padding") else None
+        ret.append(syntax_node.ValueNode(p.PARTICLE, str, padding))
         ret.append(p.equals_sign)
         ret.append(p.identifier_phrase)
         return ret
@@ -413,6 +470,8 @@ class TallyMultiplierParser(TallyParser):
     """
 
     start = "tally"
+    #: ``T`` gives a total bin; ``C`` makes the bins cumulative.
+    _END_FLAGS = ("T", "C")
     # FM keeps a flat structure: its numbers aren't re-zipped like F's.
     dont_copy = {
         "tally_numbers",

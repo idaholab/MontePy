@@ -1439,6 +1439,9 @@ class TestShortcutListIntegration:
             # with the values that left the shortcut glued together.
             ("1 3i 5", {2: 9}, "1 2.0 9.0 4.0 5"),
             ("1 2r 5", {1: 7}, "1 7 1 5"),
+            # An interpolate with its own start, after a shortcut ending on
+            # the same value, used to be kept as "1 0i 2.0".
+            ("1 1r 1 2i 4", {4: 9}, "1 1r 1 2.0 9.0 4"),
             # An interpolate left ending on an expanded value needs padding.
             ("1 3i 5", {4: 9}, "1 2i 4.0 9"),
             ("1 3i 5 6", {4: 9}, "1 2i 4.0 9 6"),

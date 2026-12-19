@@ -490,6 +490,21 @@ class TallyLexer(DataLexer):
     literals = DataLexer.literals | {"[", "]"}
     FILE_PATH = r"(?!)"
 
+    @_(r"C\n", r"C\s.*")
+    def COMMENT(self, t):
+        """A ``c`` style comment, or the ``C`` flag at the end of an ``FM`` input.
+
+        Past column 5, a ``C`` followed by a space isn't a comment. Only the
+        ``C`` is taken, as a ``PARTICLE`` like the ``T`` flag, and the rest of
+        the line is lexed again, so a comment after it stays a comment.
+        """
+        if self.find_column(self.text, t) <= 5:
+            return super().COMMENT(t)
+        t.type = "PARTICLE"
+        t.value = t.value[0]
+        self.index = t.end = t.index + 1
+        return t
+
 
 class SurfaceLexer(MCNP_Lexer):
     """A lexer for Surface inputs.

@@ -1763,9 +1763,6 @@ class ListNode(SyntaxNodeBase):
             self._nodes = []
             return
         new_vals_cache = {id(v): v for v in new_vals}
-        # A shortcut's values are created never_pad; one that ends up on its
-        # own needs normal padding again.
-        shortcut_values = {id(n) for sc in self._shortcuts for n in sc.nodes}
         # bind shortcuts to single site in new values
         for shortcut in self._shortcuts:
             for node in shortcut.nodes:
@@ -1796,29 +1793,6 @@ class ListNode(SyntaxNodeBase):
             self._nodes.pop()
             self._shortcuts.pop()
         self._dissolve_degenerate_shortcuts()
-        for node in self._nodes:
-            if isinstance(node, ValueNode) and id(node) in shortcut_values:
-                node.never_pad = False
-        self._pad_shortcut_ends()
-
-    def _pad_shortcut_ends(self):
-        """Give a shortcut that now ends without whitespace an end padding.
-
-        A changed value can leave a shortcut ending on one of its expanded
-        values, which has no padding (e.g. ``1 3i 5`` becoming ``1 2i 4``
-        before a new ``9``), so it would be glued to the next value.
-        """
-        last = None
-        for node, following in zip(self._nodes, self._nodes[1:]):
-            leading = last if isinstance(last, ShortcutNode) else None
-            if (
-                isinstance(node, ShortcutNode)
-                and node.end_padding is None
-                and not isinstance(following, PaddingNode)
-                and not node.format(leading)[-1:].isspace()
-            ):
-                node.end_padding = PaddingNode(" ")
-            last = node
 
     def _has_changed_values(self) -> bool:
         """Whether any value in this list differs from what was parsed.
@@ -1834,19 +1808,17 @@ class ListNode(SyntaxNodeBase):
         expand, which would otherwise be written as e.g. ``1 0r`` or
         ``1 0i 2``.
         """
-        nodes = []
-        last = None
-        for node in self._nodes:
-            leading = last if isinstance(last, ShortcutNode) else None
+        i = 0
+        while i < len(self._nodes):
+            node = self._nodes[i]
+            previous = self._nodes[i - 1] if i > 0 else None
+            leading = previous if isinstance(previous, ShortcutNode) else None
             if isinstance(node, ShortcutNode) and node._is_degenerate(leading):
                 self._shortcuts.remove(node)
-                nodes.extend(node.nodes)
-                if node.nodes:
-                    last = node.nodes[-1]
+                self._nodes[i : i + 1] = node.nodes
+                i += len(node.nodes)
             else:
-                nodes.append(node)
-                last = node
-        self._nodes = nodes
+                i += 1
 
     def _expand_shortcuts(self, new_vals, new_vals_cache):
         """Expands the existing shortcuts, and tries to "zip out" and consume their neighbors.
@@ -2355,11 +2327,7 @@ class ShortcutNode(ListNode):
                 new_val = 10 ** (begin + spacing * (i + 1))
             else:
                 new_val = begin + spacing * (i + 1)
-            self.append(
-                ValueNode(
-                    str(self._to_data_type(new_val)), self._data_type, never_pad=True
-                )
-            )
+            self.append(ValueNode(str(self._to_data_type(new_val)), self._data_type))
         self._begin = begin
         self._end = end
         self._spacing = spacing
@@ -2391,12 +2359,11 @@ class ShortcutNode(ListNode):
             return rounded
         return self._data_type(value)
 
-    def _is_degenerate(self, leading_node=None) -> bool:
-        """Whether this shortcut, as currently filled, encodes no values.
+    def _shares_start(self, leading_node=None) -> bool:
+        """Whether this shortcut takes its start from the shortcut before it.
 
-        Mirrors the counts :meth:`format` computes, so ``leading_node`` is
-        the preceding node only when that is also a shortcut, as in
-        :meth:`ListNode.format`.
+        For example, the repeat in ``1 2i 4 2r`` repeats the ``4`` that ends
+        the interpolate, so it doesn't write a start value of its own.
 
         Parameters
         ----------
@@ -2406,26 +2373,69 @@ class ShortcutNode(ListNode):
         Returns
         -------
         bool
-            True if this would format as e.g. ``0r``, ``0i``, or a
-            multiply with nothing to multiply.
+            True if the start value isn't written by this shortcut.
         """
-        if len(self.nodes) == 0:
-            return True
         if self._type == Shortcuts.REPEAT:
-            num_extra = 0 if self._can_use_last_node(leading_node) else 1
-            return len(self.nodes) - num_extra < 1
+            return self._can_use_last_node(leading_node)
         if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
             begin = self._begin
             if self._type == Shortcuts.LOG_INTERPOLATE:
                 begin = 10**begin
-            if self._can_use_last_node(leading_node, begin):
+            # a start node of our own is a separate value, so it can't be
+            # shared with the previous shortcut
+            return not self._owns_start and self._can_use_last_node(leading_node, begin)
+        if self._type == Shortcuts.MULTIPLY:
+            return leading_node is not None and len(self) == 1
+        return False
+
+    def _num_counted(self, leading_node=None) -> int:
+        """How many values this shortcut writes as its count.
+
+        This is the ``n`` of ``nR``, ``nI``, ``nILOG`` and ``nJ``. A multiply
+        counts the one value it makes. Values written explicitly, such as an
+        interpolate's start and end, aren't counted.
+
+        Parameters
+        ----------
+        leading_node : ShortcutNode, optional
+            the shortcut immediately before this one, if any.
+
+        Returns
+        -------
+        int
+            the count; less than 1 if this shortcut encodes no values.
+        """
+        if len(self.nodes) == 0:
+            return 0
+        if self._type == Shortcuts.JUMP:
+            return len(self.nodes)
+        shares_start = self._shares_start(leading_node)
+        if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
+            # the end is always written; the start too, unless shared
+            if shares_start:
                 num_extra = 2 if hasattr(self, "_has_pseudo_start") else 1
             else:
                 num_extra = 2
-            return len(self.nodes) - num_extra < 1
-        if self._type == Shortcuts.MULTIPLY:
-            return len(self.nodes) == 1 and leading_node is None
-        return False
+        else:
+            num_extra = 0 if shares_start else 1
+        return len(self.nodes) - num_extra
+
+    def _is_degenerate(self, leading_node=None) -> bool:
+        """Whether this shortcut, as currently filled, encodes no values.
+
+        Parameters
+        ----------
+        leading_node : ShortcutNode, optional
+            the shortcut immediately before this one, if any, as in
+            :meth:`ListNode.format`.
+
+        Returns
+        -------
+        bool
+            True if this would format as e.g. ``0r``, ``0i``, or a
+            multiply with nothing to multiply.
+        """
+        return self._num_counted(leading_node) < 1
 
     def _can_consume_node(self, node, direction, last_edge_shortcut=False):
         """If it's possible to consume this node.
@@ -2615,14 +2625,11 @@ class ShortcutNode(ListNode):
         return math.isclose(start, value)
 
     def _format_repeat(self, leading_node=None):
-
-        if self._can_use_last_node(leading_node):
+        if self._shares_start(leading_node):
             first_val = ""
-            num_extra = 0
         else:
             first_val = self.nodes[0].format()
-            num_extra = 1
-        num_repeats = len(self.nodes) - num_extra
+        num_repeats = self._num_counted(leading_node)
         self._num_node.value = num_repeats
         if len(self._original) >= 2 and "r" in self._original[1]:
             r = "r"
@@ -2640,7 +2647,7 @@ class ShortcutNode(ListNode):
 
     def _format_multiply(self, leading_node=None):
         # Multiply doesn't usually consume other nodes
-        if leading_node is not None and len(self) == 1:
+        if self._shares_start(leading_node):
             first_val = leading_node.nodes[-1]
             first_val_str = ""
         else:
@@ -2654,20 +2661,12 @@ class ShortcutNode(ListNode):
         return f"{first_val_str.format()}{self._num_node.format()}{m}"
 
     def _format_interpolate(self, leading_node=None):
-        begin = self._begin
-        if self.type == Shortcuts.LOG_INTERPOLATE:
-            begin = 10**begin
-        # a start node of our own is a separate value, so it can't be shared with the previous shortcut
-        if not self._owns_start and self._can_use_last_node(leading_node, begin):
+        if self._shares_start(leading_node):
             start = ""
-            num_extra_nodes = 1
-            if hasattr(self, "_has_pseudo_start"):
-                num_extra_nodes += 1
         else:
             start = self.nodes[0]
-            num_extra_nodes = 2
         end = self.nodes[-1]
-        num_interp = len(self.nodes) - num_extra_nodes
+        num_interp = self._num_counted(leading_node)
         self._num_node.value = num_interp
         interp = "I"
         can_match = False
