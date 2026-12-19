@@ -57,7 +57,7 @@ def data_universe_problem(request):
 
 
 def test_original_input(simple_problem):
-    cell_order = [Message, Title] + [Input] * 68
+    cell_order = [Message, Title] + [Input] * 69
     for i, input_ob in enumerate(simple_problem.original_inputs):
         assert isinstance(input_ob, cell_order[i])
 
@@ -171,6 +171,7 @@ def test_data_card_parsing(simple_problem):
         "FC4  2-GROUP FLUX",
         "F4:N",
         "E4",
+        "FM4",
         "F6:P",
         "F7",
         "KSRC",

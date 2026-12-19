@@ -1641,7 +1641,7 @@ Output.o
         )
         mcnp_in = montepy.input_parser.mcnp_input
         input_order = [mcnp_in.Message, mcnp_in.Title]
-        input_order += [mcnp_in.Input] * 68
+        input_order += [mcnp_in.Input] * 69
         for i, input in enumerate(generator):
             print(input.input_lines)
             print(input_order[i])

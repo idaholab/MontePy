@@ -397,14 +397,14 @@ of this.
 
 .. doctest::
 
-   >>> tally.scores
+   >>> surface_tally.scores
    [<Score.FLUX: 2>]
 
 Every tally type has a default score:
 :class:`~montepy.Score` is an enum with entries like ``FLUX``,
 ``CURRENT``, and ``ENERGY_DEPOSITION``.
-This default is overridden if the tally has a tally multiplier attached; see
-`Tally Multipliers`_ below.
+This default is overridden if the tally has a tally multiplier attached, as tally 4
+does; see `Tally Multipliers`_ below.
 ``filters`` returns a list of :class:`~montepy.data_inputs.tally.ParticleFilter` and
 :class:`~montepy.data_inputs.tally.SpatialFilter` objects, whichever apply:
 
@@ -495,12 +495,7 @@ Suppose we want to know how much hydrogen and helium gas the iron (material 2) i
 cells produces.
 That's the rate of the :math:`(n,p)` reaction (MT 103) plus the :math:`(n,\alpha)` reaction
 (MT 107), which is what ``FM4 (1.0 2 103:107)`` asks MCNP for.
-Say the problem has that ``FM4`` input; then the tally and its multiplier are:
-
-.. testcode::
-   :hide:
-
-   problem.tallies.append(montepy.TallyMultiplier("fm4 (1.0 2 103:107)"))
+The example problem has that ``FM4`` input, so the tally and its multiplier are:
 
 .. testcode::
 
@@ -522,17 +517,19 @@ being independently assignable, it has its own
 :func:`~montepy.TallyMultiplier.clone`, separate from
 :func:`~montepy.Tally.clone`: pass the tally to attach the clone to (it takes that
 tally's number), or omit it for a detached, unregistered copy.
-Here we reuse the gas production recipe on the cloned tally 14:
+Here we copy tally 4 without its multiplier, then reuse the gas production recipe on
+the copy:
 
 .. testcode::
 
-   fm_clone = fm.clone(problem.tallies[14])
+   bare_copy = tally.clone(clone_multiplier=False)
+   fm_clone = fm.clone(bare_copy)
 
 .. doctest::
 
    >>> fm_clone.number
-   14
-   >>> problem.tallies[14].multiplier is fm_clone
+   24
+   >>> bare_copy.multiplier is fm_clone
    True
 
 The bulk of a tally multiplier input is its :attr:`~montepy.TallyMultiplier.bins`,

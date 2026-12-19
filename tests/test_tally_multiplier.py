@@ -1345,7 +1345,7 @@ class TestMaterialLinking:
     def test_appended_fm_links_material(self):
         # Regression test: an FM input appended to problem.tallies wasn't linked.
         problem = montepy.read_input("tests/inputs/test.imcnp")
-        fm = TallyMultiplier("fm4 (1.0 2 103:107)")
+        fm = TallyMultiplier("fm1 (1.0 2 103:107)")
         problem.tallies.append(fm)
         assert fm.bins[0].terms[0].material is problem.materials[2]
 
