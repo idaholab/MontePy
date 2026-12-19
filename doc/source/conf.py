@@ -369,6 +369,7 @@ nitpick_ignore = [
     # The private base class of the FM sets that name a material, shown by
     # :show-inheritance:.
     ("py:class", "montepy.data_inputs.tally_multiplier._MaterialPointer"),
+    ("py:class", "montepy.data_inputs.tally_multiplier._MultiplierItem"),
     # Shorthand aliases used in docstrings that are not registered Sphinx targets.
     ("py:class", "np.ndarray"),
     # Internal type aliases in nuclide.py not exported to the public API.

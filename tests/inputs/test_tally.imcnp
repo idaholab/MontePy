@@ -142,71 +142,83 @@ fm14 (1.0 1 -6)
 C tally multiplier with comment and multiple bins
 fm44 (1.0 1 444) $ reaction rate
 C tally multiplier with multiple reaction lists (separate bins) in one multiplier set
-fm54:n (1.0 26 (16) (103))
+fm54 (1.0 26 (16) (103))
 C tally multiplier with multiple multiplier sets (each parenthesized, whole set wrapped)
-fm64:n ((1.0 26 16) (2.0 27 102))
+fm64 ((1.0 26 16) (2.0 27 102))
 C tally multiplier reaction list: multiply (space) within one bin
-fm74:n (1.0 26 16 103)
+fm74 (1.0 26 16 103)
 C tally multiplier reaction list: add (colon) operator
-fm84:n (1.0 26 16:103)
+fm84 (1.0 26 16:103)
 C tally multiplier reaction list: subtract (pound) operator
-fm94:n (1.0 26 16#103)
+fm94 (1.0 26 16#103)
 C tally multiplier reaction list precedence: (16*103) + 104
-fm104:n (1.0 26 16 103 : 104)
+fm104 (1.0 26 16 103 : 104)
 C tally for fm204
 f204:n 1 2 3
 C tally multiplier reaction list precedence: 16 + (103*104)
-fm204:n (1.0 26 16 : 103 104)
+fm204 (1.0 26 16 : 103 104)
 C tally for fm214
 f214:n 1 2 3
 C tally multiplier reaction list precedence: (16*103) + (104*105)
-fm214:n (1.0 26 16 103 : 104 105)
+fm214 (1.0 26 16 103 : 104 105)
 C tally for fm224
 f224:n 1 2 3
 C tally multiplier reaction list precedence: 16 - (103*104)
-fm224:n (1.0 26 16 # 103 104)
+fm224 (1.0 26 16 # 103 104)
 C tally for fm234
 f234:n 1 2 3
 C tally multiplier reaction list precedence: (16*103) - 104
-fm234:n (1.0 26 16 103 # 104)
+fm234 (1.0 26 16 103 # 104)
 C tally for fm244
 f244:n 1 2 3
 C tally multiplier reaction list precedence: 16 + 103 - (104*105)
-fm244:n (1.0 26 16 : 103 # 104 105)
+fm244 (1.0 26 16 : 103 # 104 105)
 C tally for fm254
 f254:n 1 2 3
 C tally multiplier reaction list precedence: (16*103) + 104 - (105*106)
-fm254:n (1.0 26 16 103 : 104 # 105 106)
+fm254 (1.0 26 16 103 : 104 # 105 106)
 C tally for fm264
 f264:n 1 2 3
 C tally multiplier reaction list precedence: 16 - 103 + (104*105)
-fm264:n (1.0 26 16 # 103 : 104 105)
+fm264 (1.0 26 16 # 103 : 104 105)
 C tally multiplier single-layer attenuator
-fm114:n (1.0 -1 26 0.5)
+fm114 (1.0 -1 26 0.5)
 C tally for fm124
 f124:n 1 2 3
 C tally multiplier multi-layer attenuator
-fm124:n (1.0 -1 26 0.5 27 -0.3)
+fm124 (1.0 -1 26 0.5 27 -0.3)
 C tally for fm134
 f134:n 1 2 3
 C tally multiplier combining multiplier sets with an attenuator set
-fm134:n ((1.0 26 16) (2.0 27 102) (3.0 -1 28 0.1))
+fm134 ((1.0 26 16) (2.0 27 102) (3.0 -1 28 0.1))
 C tally for fm144
 f144:n 1 2 3
 C tally multiplier negative constant (type-4 atom density normalization)
-fm144:n (-1.0 26 103)
+fm144 (-1.0 26 103)
 C tally multiplier special option: 1/weight
-fm154:n 1 -1
+fm154 1 -1
 C tally for fm164
 f164:n 1 2 3
 C tally multiplier special option: 1/velocity
-fm164:n (1 -2)
+fm164 (1 -2)
 C tally multiplier special option: microscopic xs of first interaction
-fm174:n (1 -3)
+fm174 (1 -3)
 C tally multiplier with total flag
-fm184:n (1.0 26 16) (2.0 27 102) T
+fm184 (1.0 26 16) (2.0 27 102) T
 C tally multiplier with cumulative flag
-fm194:n (1.0 26 16) (2.0 27 102) C
+fm194 (1.0 26 16) (2.0 27 102) C
+C tally for fm314
+f314:n 1 2 3
+C tally multiplier with a repeat (nR) in a reaction list: 16 16 16
+fm314 (1.0 26 16 2r)
+C tally for fm324
+f324:n 1 2 3
+C tally multiplier with an interpolate (nI) in a reaction list: 101 102 103
+fm324 (1.0 26 101 1i 103)
+C tally for fm334
+f334:n 1 2 3
+C tally multiplier with a multiply (xM) in a reaction list: 51 102
+fm334 ((1.0 26 51 2m) (2.0 -1 3 0.5))
 C tally segment, single surface
 fs1 -1000
 C tally segment with total flag

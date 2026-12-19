@@ -655,18 +655,18 @@ rather than in the bare cells. That adds an attenuator after the term:
 .. doctest::
 
    >>> from montepy import AttenuatorSet, AttenuatorLayer
-   >>> attenuator = AttenuatorSet(1.0, [AttenuatorLayer(2, 0.5)])
-   >>> attenuator = attenuator & AttenuatorLayer(3, 0.3, is_atom_density=False)
+   >>> attenuator = AttenuatorSet(1.0, [AttenuatorLayer(problem.materials[2], 0.5)])
+   >>> attenuator = attenuator & AttenuatorLayer(problem.materials[3], 0.3, is_atom_density=False)
    >>> len(attenuator.layers)
    2
-   >>> fm2 = montepy.TallyMultiplier("fm104:n (1.0 -1 2 0.5 3 -0.3)")
+   >>> fm2 = montepy.TallyMultiplier("fm104 (1.0 -1 2 0.5 3 -0.3)")
    >>> attenuator == fm2.bins[0].attenuator
    True
    >>> fm2.mcnp_str()
-   'fm104:n (1.0 -1 2 0.5 3 -0.3)'
+   'fm104 (1.0 -1 2 0.5 3 -0.3)'
 
 These operators build and compare :class:`~montepy.MultiplierSet`/
-:class:`~montepy.data_inputs.tally_multiplier.ReactionExpression` values.
+:class:`~montepy.data_inputs.reaction.ReactionExpression` values.
 To put them on an ``FM`` input, use :func:`~montepy.TallyMultiplier.add_bin` (and
 :func:`~montepy.TallyMultiplier.remove_bin` to take one back out), or set
 :attr:`~montepy.TallyMultiplier.bins` to a whole new list.

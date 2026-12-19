@@ -31,6 +31,11 @@ from montepy.input_parser.block_type import BlockType
 from montepy.input_parser.mcnp_input import Input
 
 
+def _mat(number):
+    """A material with this number, for building FM sets."""
+    return montepy.Material(number=number)
+
+
 @pytest.fixture
 def tally_problem():
     return montepy.read_input("tests/inputs/test_tally.imcnp")
@@ -45,7 +50,8 @@ def problem_with_cells():
     cell), without pulling in the full test_tally.imcnp fixture's own
     pre-existing tallies/multipliers.
     """
-    return montepy.read_input("tests/inputs/test_tally_multiplier_cells.imcnp")
+    cells = "".join(f"{number} 0 -1\n" for number in range(1, 7))
+    return montepy.read_input(io.StringIO(f"cells 1-6\n{cells}\n1 SO 1\n\nmode n\n"))
 
 
 def verify_export(fm):
@@ -82,34 +88,38 @@ FM_FIXTURE_LINES = [
     "fm4 (1.0)",
     "fm14 (1.0 1 -6)",
     "fm44 (1.0 1 444)",
-    "fm54:n (1.0 26 (16) (103))",
-    "fm64:n ((1.0 26 16) (2.0 27 102))",
-    "fm74:n (1.0 26 16 103)",
-    "fm84:n (1.0 26 16:103)",
-    "fm94:n (1.0 26 16#103)",
-    "fm104:n (1.0 26 16 103 : 104)",
-    "fm204:n (1.0 26 16 : 103 104)",
-    "fm214:n (1.0 26 16 103 : 104 105)",
-    "fm224:n (1.0 26 16 # 103 104)",
-    "fm234:n (1.0 26 16 103 # 104)",
-    "fm244:n (1.0 26 16 : 103 # 104 105)",
-    "fm254:n (1.0 26 16 103 : 104 # 105 106)",
-    "fm264:n (1.0 26 16 # 103 : 104 105)",
-    "fm114:n (1.0 -1 26 0.5)",
-    "fm124:n (1.0 -1 26 0.5 27 -0.3)",
-    "fm134:n ((1.0 26 16) (2.0 27 102) (3.0 -1 28 0.1))",
-    "fm144:n (-1.0 26 103)",
-    "fm154:n 1 -1",
-    "fm164:n (1 -2)",
-    "fm174:n (1 -3)",
-    "fm184:n (1.0 26 16) (2.0 27 102) T",
-    "fm194:n (1.0 26 16) (2.0 27 102) C",
+    "fm54 (1.0 26 (16) (103))",
+    "fm64 ((1.0 26 16) (2.0 27 102))",
+    "fm74 (1.0 26 16 103)",
+    "fm84 (1.0 26 16:103)",
+    "fm94 (1.0 26 16#103)",
+    "fm104 (1.0 26 16 103 : 104)",
+    "fm204 (1.0 26 16 : 103 104)",
+    "fm214 (1.0 26 16 103 : 104 105)",
+    "fm224 (1.0 26 16 # 103 104)",
+    "fm234 (1.0 26 16 103 # 104)",
+    "fm244 (1.0 26 16 : 103 # 104 105)",
+    "fm254 (1.0 26 16 103 : 104 # 105 106)",
+    "fm264 (1.0 26 16 # 103 : 104 105)",
+    "fm114 (1.0 -1 26 0.5)",
+    "fm124 (1.0 -1 26 0.5 27 -0.3)",
+    "fm134 ((1.0 26 16) (2.0 27 102) (3.0 -1 28 0.1))",
+    "fm144 (-1.0 26 103)",
+    "fm154 1 -1",
+    "fm164 (1 -2)",
+    "fm174 (1 -3)",
+    "fm184 (1.0 26 16) (2.0 27 102) T",
+    "fm194 (1.0 26 16) (2.0 27 102) C",
+    # Shortcuts inside an FM input.
+    "fm314 (1.0 26 16 2r)",
+    "fm324 (1.0 26 101 1i 103)",
+    "fm334 ((1.0 26 51 2m) (2.0 -1 3 0.5))",
     # FM parenthesization rule 3: a single bin set of one term needs no
     # outer parens, even with operators or several reaction lists.
-    "fm274:n 1.0 26 (16) (103)",
-    "fm284:n 1.0 26 16:103",
-    "fm294:n 1.0 26 16 # 103 104",
-    "fm304:n 1.0 26 16 : 103 # 104 T",
+    "fm274 1.0 26 (16) (103)",
+    "fm284 1.0 26 16:103",
+    "fm294 1.0 26 16 # 103 104",
+    "fm304 1.0 26 16 : 103 # 104 T",
 ]
 
 
@@ -122,22 +132,29 @@ class TestUnparenthesizedSingleBin:
         [
             (
                 "fm4 1.0 5 (16)(102)",
-                MultiplierSet(1.0, 5, [Reaction(16), Reaction(102)]),
+                MultiplierSet(1.0, _mat(5), [Reaction(16), Reaction(102)]),
             ),
             (
                 "fm4 1.0 5 (16 103) (16 : 102)",
                 MultiplierSet(
-                    1.0, 5, [Reaction(16) * Reaction(103), Reaction(16) + Reaction(102)]
+                    1.0,
+                    _mat(5),
+                    [Reaction(16) * Reaction(103), Reaction(16) + Reaction(102)],
                 ),
             ),
             (
                 "fm4 1.0 5 16 # 102",
-                MultiplierSet(1.0, 5, [Reaction(16) - Reaction(102)]),
+                MultiplierSet(1.0, _mat(5), [Reaction(16) - Reaction(102)]),
             ),
-            ("fm4 1.0 5 16:102", MultiplierSet(1.0, 5, [Reaction(16) + Reaction(102)])),
+            (
+                "fm4 1.0 5 16:102",
+                MultiplierSet(1.0, _mat(5), [Reaction(16) + Reaction(102)]),
+            ),
             (
                 "fm4 1.0 5 16 103 : 102",
-                MultiplierSet(1.0, 5, [Reaction(16) * Reaction(103) + Reaction(102)]),
+                MultiplierSet(
+                    1.0, _mat(5), [Reaction(16) * Reaction(103) + Reaction(102)]
+                ),
             ),
         ],
     )
@@ -148,16 +165,16 @@ class TestUnparenthesizedSingleBin:
     def test_parenthesized_bins_still_split(self):
         fm = TallyMultiplier("fm4 (1.0 5 16) (2.0 6 102)")
         assert fm.bins == [
-            MultiplierBin([MultiplierSet(1.0, 5, [Reaction(16)])]),
-            MultiplierBin([MultiplierSet(2.0, 6, [Reaction(102)])]),
+            MultiplierBin([MultiplierSet(1.0, _mat(5), [Reaction(16)])]),
+            MultiplierBin([MultiplierSet(2.0, _mat(6), [Reaction(102)])]),
         ]
 
     @pytest.mark.parametrize(
         "multiplier_set",
         [
-            MultiplierSet(1.0, 5, [Reaction(16), Reaction(16) - Reaction(102)]),
-            MultiplierSet(1.0, 5, [Reaction(16) - Reaction(102)]),
-            MultiplierSet(1.0, 5, [Reaction(16) * Reaction(103) + Reaction(102)]),
+            MultiplierSet(1.0, _mat(5), [Reaction(16), Reaction(16) - Reaction(102)]),
+            MultiplierSet(1.0, _mat(5), [Reaction(16) - Reaction(102)]),
+            MultiplierSet(1.0, _mat(5), [Reaction(16) * Reaction(103) + Reaction(102)]),
         ],
     )
     def test_built_card_round_trips(self, multiplier_set):
@@ -179,13 +196,17 @@ class TestGrammar:
         data.full_parse()  # must not raise ParsingError
         assert isinstance(data, TallyMultiplier)
 
-    def test_mixed_particle_classifier(self):
-        # fm4 has no particle designator; fm54:n does. DataInputAbstract's
-        # __enforce_name rejects a classifier mismatch, so both must be
-        # legal -- regression test for _has_classifier() == 1, not 0.
-        for line in ["fm4 (1.0)", "fm54:n (1.0 26 (16) (103))"]:
-            data = parse_data(Input([line], BlockType.DATA))
-            data.full_parse()
+    def test_no_particle_designator(self):
+        # MCNP 6.3.1 section 5.9.7: the input is FMn; the particles are on the
+        # Fn tally.
+        data = parse_data(Input(["fm4 (1.0 26 (16) (103))"], BlockType.DATA))
+        data.full_parse()
+        assert isinstance(data, TallyMultiplier)
+
+    @pytest.mark.parametrize("line", ["fm4:n (1.0)", "fm54:p (1.0 26 (16) (103))"])
+    def test_particle_designator_rejected(self, line):
+        with pytest.raises(montepy.exceptions.MalformedInputError):
+            TallyMultiplier(line, jit_parse=False)
 
 
 class TestReactionExpressionPrecedence:
@@ -226,12 +247,12 @@ class TestReactionExpansion:
         [
             (
                 lambda a, b, c, d: a * (b + c),
-                "MT16 × MT103 + MT16 × MT104",
+                "MT16 * MT103 + MT16 * MT104",
                 "16 103 : 16 104",
             ),
             (
                 lambda a, b, c, d: (a + b) * c,
-                "MT16 × MT104 + MT103 × MT104",
+                "MT16 * MT104 + MT103 * MT104",
                 "16 104 : 103 104",
             ),
             (
@@ -246,17 +267,17 @@ class TestReactionExpansion:
             ),
             (
                 lambda a, b, c, d: (a - b) * (c - d),
-                "MT16 × MT104 - MT16 × MT105 - MT103 × MT104 + MT103 × MT105",
+                "MT16 * MT104 - MT16 * MT105 - MT103 * MT104 + MT103 * MT105",
                 "16 104 # 16 105 # 103 104 : 103 105",
             ),
             (
                 lambda a, b, c, d: a * (b * c + d),
-                "MT16 × MT103 × MT104 + MT16 × MT105",
+                "MT16 * MT103 * MT104 + MT16 * MT105",
                 "16 103 104 : 16 105",
             ),
             (
                 lambda a, b, c, d: 16 * (b + c),
-                "MT16 × MT103 + MT16 × MT104",
+                "MT16 * MT103 + MT16 * MT104",
                 "16 103 : 16 104",
             ),
         ],
@@ -265,7 +286,7 @@ class TestReactionExpansion:
         with pytest.warns(montepy.exceptions.ReactionExpansionWarning):
             expr = build(self.R16, self.R103, self.R104, self.R105)
         assert str(expr) == expected
-        ms = MultiplierSet(1.0, 5, [expr])
+        ms = MultiplierSet(1.0, _mat(5), [expr])
         assert ms.mcnp_str() == f"1.0 5 {mcnp}"
         assert TallyMultiplier(f"fm4 {ms.mcnp_str()}").bins[0].terms[0] == ms
 
@@ -286,7 +307,7 @@ class TestReactionExpansion:
         expr = self.R16 + (self.R103 - self.R104)
         assert expr == self.R16 + self.R103 - self.R104
         assert expr.left == self.R16 + self.R103
-        assert MultiplierSet(1.0, 5, [expr]).mcnp_str() == "1.0 5 16 : 103 # 104"
+        assert MultiplierSet(1.0, _mat(5), [expr]).mcnp_str() == "1.0 5 16 : 103 # 104"
 
     @pytest.mark.parametrize(
         "build",
@@ -325,7 +346,7 @@ class TestOperatorOverloading:
     )
     def test_and_material_builds_multiplier_set(self, reaction):
         mat = montepy.Material(number=26)
-        expected = MultiplierSet(1.0, 26, [reaction])
+        expected = MultiplierSet(1.0, _mat(26), [reaction])
         assert mat & reaction == expected
         assert reaction & mat == expected
         assert (reaction & mat)._material is mat
@@ -340,7 +361,7 @@ class TestOperatorOverloading:
     def test_rmul_scales_constant(self):
         mat = montepy.Material(number=26)
         built = 1.5 * (mat & Reaction.CAPTURE)
-        assert built == MultiplierSet(1.5, 26, [Reaction.CAPTURE])
+        assert built == MultiplierSet(1.5, _mat(26), [Reaction.CAPTURE])
 
     def test_named_reaction_constants_compose(self):
         expr = Reaction.TOTAL - Reaction.CAPTURE - Reaction.INELASTIC_SCATTER
@@ -399,30 +420,39 @@ class TestOperatorOverloading:
 
 class TestAttenuator:
     def test_and_chains_layers(self):
-        att = AttenuatorSet(1.0, [AttenuatorLayer(3, 0.05)])
-        att = att & AttenuatorLayer(4, 0.1, is_atom_density=False)
+        att = AttenuatorSet(1.0, [AttenuatorLayer(_mat(3), 0.05)])
+        att = att & AttenuatorLayer(_mat(4), 0.1, is_atom_density=False)
         assert att.layers == [
-            AttenuatorLayer(3, 0.05),
-            AttenuatorLayer(4, 0.1, is_atom_density=False),
+            AttenuatorLayer(_mat(3), 0.05),
+            AttenuatorLayer(_mat(4), 0.1, is_atom_density=False),
         ]
 
     def test_and_chains_attenuator_sets(self):
-        left = AttenuatorSet(1.0, [AttenuatorLayer(3, 0.05)])
-        right = AttenuatorSet(1.0, [AttenuatorLayer(4, 0.1)])
+        left = AttenuatorSet(1.0, [AttenuatorLayer(_mat(3), 0.05)])
+        right = AttenuatorSet(1.0, [AttenuatorLayer(_mat(4), 0.1)])
         combined = left & right
-        assert combined.layers == [AttenuatorLayer(3, 0.05), AttenuatorLayer(4, 0.1)]
+        assert combined.layers == [
+            AttenuatorLayer(_mat(3), 0.05),
+            AttenuatorLayer(_mat(4), 0.1),
+        ]
 
     def test_single_layer_from_fixture(self, tally_problem):
         fm = tally_problem.tallies[114].multiplier
-        assert fm.bins[0].attenuator == AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5)])
+        assert fm.bins[0].attenuator == AttenuatorSet(
+            1.0, [AttenuatorLayer(_mat(26), 0.5)]
+        )
 
     def test_multi_layer_from_fixture_normalizes_sign(self, tally_problem):
         fm = tally_problem.tallies[124].multiplier
         attenuator = fm.bins[0].attenuator
-        assert attenuator.layers[0] == AttenuatorLayer(26, 0.5, is_atom_density=True)
-        assert attenuator.layers[1] == AttenuatorLayer(27, 0.3, is_atom_density=False)
-        # sign is normalized away -- areal_density is always positive
-        assert attenuator.layers[1].areal_density == 0.3
+        assert attenuator.layers[0] == AttenuatorLayer(
+            _mat(26), 0.5, is_atom_density=True
+        )
+        assert attenuator.layers[1] == AttenuatorLayer(
+            _mat(27), 0.3, is_atom_density=False
+        )
+        # sign is normalized away -- area_density is always positive
+        assert attenuator.layers[1].area_density == 0.3
 
 
 class TestCompanionCardLinking:
@@ -691,9 +721,9 @@ class TestFlags:
 class TestParseTermEdgeCases:
     def test_material_with_no_reaction_list(self):
         fm = TallyMultiplier(Input(["fm999 (1.0 26)"], BlockType.DATA), jit_parse=False)
-        assert fm.bins[0].terms[0] == MultiplierSet(1.0, 26, [])
+        assert fm.bins[0].terms[0] == MultiplierSet(1.0, _mat(26), [])
 
-    def test_coerce_type_error(self):
+    def test_add_rejects_other_types(self):
         with pytest.raises(TypeError):
             Reaction(16) + "not a reaction"
 
@@ -881,15 +911,16 @@ class TestReprAndEquality:
         assert repr(r) == "Reaction(16)"
 
     def test_attenuator_layer_material_and_eq_wrong_type_and_repr(self):
-        layer = AttenuatorLayer(26, 0.5)
-        assert layer.material is None
+        material = _mat(26)
+        layer = AttenuatorLayer(material, 0.5)
+        assert layer.material is material
         assert layer.old_mat_number == 26
         assert layer.is_atom_density is True
         assert layer != "not a layer"
         assert repr(layer) == "AttenuatorLayer(26, 0.5, is_atom_density=True)"
 
     def test_attenuator_set_constant_and_eq_wrong_type_and_repr(self):
-        att = AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5)])
+        att = AttenuatorSet(1.0, [AttenuatorLayer(_mat(26), 0.5)])
         assert att.constant == 1.0
         assert att != "not an attenuator set"
         assert (
@@ -898,7 +929,7 @@ class TestReprAndEquality:
         )
 
     def test_multiplier_set_eq_wrong_type_and_repr(self):
-        ms = MultiplierSet(1.0, 26, [Reaction(16)])
+        ms = MultiplierSet(1.0, _mat(26), [Reaction(16)])
         assert ms != "not a multiplier set"
         assert repr(ms) == "MultiplierSet(1.0, 26, [Reaction(16)])"
 
@@ -911,7 +942,7 @@ class TestReprAndEquality:
         )
 
     def test_multiplier_score_properties_eq_wrong_type_and_repr(self):
-        attenuator = AttenuatorSet(1.0, [AttenuatorLayer(26, 0.5)])
+        attenuator = AttenuatorSet(1.0, [AttenuatorLayer(_mat(26), 0.5)])
         score = MultiplierScore(
             1.0, 26, Reaction(16), SpecialMultiplier.INVERSE_WEIGHT, attenuator
         )
@@ -927,8 +958,8 @@ class TestReprAndEquality:
         )
 
     def test_multiplier_bin_eq_wrong_type_and_repr(self):
-        mb = MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])])
-        assert mb == MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])])
+        mb = MultiplierBin([MultiplierSet(1.0, _mat(26), [Reaction(16)])])
+        assert mb == MultiplierBin([MultiplierSet(1.0, _mat(26), [Reaction(16)])])
         assert mb != "not a bin"
         assert (
             repr(mb)
@@ -941,7 +972,10 @@ class TestReprAndEquality:
 
 _ATTENUATOR = AttenuatorSet(
     1.0,
-    [AttenuatorLayer(3, 0.05), AttenuatorLayer(4, 0.1, is_atom_density=False)],
+    [
+        AttenuatorLayer(_mat(3), 0.05),
+        AttenuatorLayer(_mat(4), 0.1, is_atom_density=False),
+    ],
 )
 
 
@@ -953,54 +987,56 @@ class TestStr:
         [
             (Reaction(16), "MT16"),
             (Reaction(-6), "MT-6"),
-            (Reaction(16) * Reaction(103), "MT16 × MT103"),
+            (Reaction(16) * Reaction(103), "MT16 * MT103"),
             (Reaction(16) + Reaction(103), "MT16 + MT103"),
             (Reaction(16) - Reaction(103), "MT16 - MT103"),
-            (Reaction(16) * Reaction(103) + Reaction(104), "MT16 × MT103 + MT104"),
-            (AttenuatorLayer(26, 0.5), "σ(m26) × 0.5 (atom)"),
+            (Reaction(16) * Reaction(103) + Reaction(104), "MT16 * MT103 + MT104"),
+            (AttenuatorLayer(_mat(26), 0.5), "σ(m26) * 0.5 (atom)"),
             (
-                AttenuatorLayer(26, 0.5, is_atom_density=False),
-                "σ(m26) × 0.5 (mass)",
+                AttenuatorLayer(_mat(26), 0.5, is_atom_density=False),
+                "σ(m26) * 0.5 (mass)",
             ),
             (
                 _ATTENUATOR,
-                "1.0 × exp(-σ(m3) × 0.05 (atom) - σ(m4) × 0.1 (mass))",
+                "1.0 * exp(-σ(m3) * 0.05 (atom) - σ(m4) * 0.1 (mass))",
             ),
-            (MultiplierSet(1.0, 26, [Reaction(16)]), "1.0 × m26 × MT16"),
-            (MultiplierSet(2.5, None, [Reaction(16)]), "2.5 × MT16"),
+            (MultiplierSet(1.0, _mat(26), [Reaction(16)]), "1.0 * m26 * MT16"),
+            (MultiplierSet(2.5, None, [Reaction(16)]), "2.5 * MT16"),
             (MultiplierSet(2.5, None, []), "2.5"),
             (
-                MultiplierSet(1.0, 26, [Reaction(16), Reaction(16) + Reaction(102)]),
-                "1.0 × m26 × [MT16, MT16 + MT102]",
+                MultiplierSet(
+                    1.0, _mat(26), [Reaction(16), Reaction(16) + Reaction(102)]
+                ),
+                "1.0 * m26 * [MT16, MT16 + MT102]",
             ),
             (
                 SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT),
-                "1.0 × INVERSE_WEIGHT",
+                "1.0 * INVERSE_WEIGHT",
             ),
             (
-                MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])]),
-                "1.0 × m26 × MT16",
+                MultiplierBin([MultiplierSet(1.0, _mat(26), [Reaction(16)])]),
+                "1.0 * m26 * MT16",
             ),
             (MultiplierBin([], _ATTENUATOR), str(_ATTENUATOR)),
             (
                 MultiplierBin(
                     [
-                        MultiplierSet(1.0, 26, [Reaction(16)]),
+                        MultiplierSet(1.0, _mat(26), [Reaction(16)]),
                         SpecialMultiplierSet(1.0, SpecialMultiplier.INVERSE_WEIGHT),
                     ],
                     _ATTENUATOR,
                 ),
-                f"[1.0 × m26 × MT16, 1.0 × INVERSE_WEIGHT] × {_ATTENUATOR}",
+                f"[1.0 * m26 * MT16, 1.0 * INVERSE_WEIGHT] * {_ATTENUATOR}",
             ),
             (
                 MultiplierScore(2.0, 26, Reaction(16), None, _ATTENUATOR),
-                f"2.0 × m26 × MT16 × {_ATTENUATOR}",
+                f"2.0 * m26 * MT16 * {_ATTENUATOR}",
             ),
             (
                 MultiplierScore(
                     2.0, None, None, SpecialMultiplier.INVERSE_WEIGHT, None
                 ),
-                "2.0 × INVERSE_WEIGHT",
+                "2.0 * INVERSE_WEIGHT",
             ),
             (MultiplierScore(1.0, None, None, None, _ATTENUATOR), str(_ATTENUATOR)),
         ],
@@ -1011,25 +1047,25 @@ class TestStr:
     def test_scores_str(self):
         fm = TallyMultiplier("fm4 ((2.0 5 16 102) (1.0 -1 3 0.05))")
         assert [str(score) for score in fm.bins[0].scores] == [
-            "2.0 × m5 × MT16 × MT102 × 1.0 × exp(-σ(m3) × 0.05 (atom))"
+            "2.0 * m5 * MT16 * MT102 * 1.0 * exp(-σ(m3) * 0.05 (atom))"
         ]
 
     def test_multiplier_set_str_follows_material_renumber(self):
         mat = montepy.Material(number=5)
         ms = mat & Reaction.N_2N
         mat.number = 50
-        assert str(ms) == "1.0 × m50 × MT16"
+        assert str(ms) == "1.0 * m50 * MT16"
 
 
 class TestMultiplierSetMcnpStr:
     @pytest.mark.parametrize(
         "ms, expected",
         [
-            (MultiplierSet(1.0, 5, [Reaction(16)]), "1.0 5 16"),
+            (MultiplierSet(1.0, _mat(5), [Reaction(16)]), "1.0 5 16"),
             # Without the 0, MCNP would read 16 as the material.
             (MultiplierSet(1.0, None, [Reaction(16) * Reaction(102)]), "1.0 0 16 102"),
             (
-                MultiplierSet(1.0, 5, [Reaction(16) + Reaction(102)]),
+                MultiplierSet(1.0, _mat(5), [Reaction(16) + Reaction(102)]),
                 "1.0 5 16 : 102",
             ),
         ],
@@ -1038,7 +1074,7 @@ class TestMultiplierSetMcnpStr:
         assert ms.mcnp_str() == expected
 
     def test_round_trips(self):
-        ms = MultiplierSet(1.0, 5, [Reaction(16), Reaction(16) - Reaction(102)])
+        ms = MultiplierSet(1.0, _mat(5), [Reaction(16), Reaction(16) - Reaction(102)])
         fm = TallyMultiplier(f"fm4 {ms.mcnp_str()}")
         assert fm.bins[0].terms[0] == ms
 
@@ -1069,7 +1105,7 @@ class TestBinRoundTrip:
         fm = TallyMultiplier(
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
         )
-        fm.add_bin(MultiplierBin([MultiplierSet(2.0, 27, [Reaction(102)])]))
+        fm.add_bin(MultiplierBin([MultiplierSet(2.0, _mat(27), [Reaction(102)])]))
         text = fm.mcnp_str()
         assert "27" in text and "102" in text and "2.0" in text
         # two bins now -- MCNP requires each parenthesized separately.
@@ -1079,7 +1115,7 @@ class TestBinRoundTrip:
     def test_add_single_bin_from_scratch_has_no_extra_parens(self):
         fm = TallyMultiplier()
         fm.number = 4
-        fm.add_bin(MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])]))
+        fm.add_bin(MultiplierBin([MultiplierSet(1.0, _mat(26), [Reaction(16)])]))
         text = fm.mcnp_str()
         assert "(" not in text and ")" not in text
         verify_export(fm)
@@ -1089,7 +1125,7 @@ class TestBinRoundTrip:
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
         )
         att_bin = MultiplierBin(
-            [], attenuator=AttenuatorSet(1.0, [AttenuatorLayer(28, 0.2)])
+            [], attenuator=AttenuatorSet(1.0, [AttenuatorLayer(_mat(28), 0.2)])
         )
         fm.add_bin(att_bin)
         text = fm.mcnp_str()
@@ -1101,7 +1137,7 @@ class TestBinRoundTrip:
     def test_blank_fm_add_bin_writes_valid_card(self):
         fm = TallyMultiplier()
         fm.number = 4
-        fm.add_bin(MultiplierBin([MultiplierSet(1.0, 26, [Reaction(16)])]))
+        fm.add_bin(MultiplierBin([MultiplierSet(1.0, _mat(26), [Reaction(16)])]))
         text = fm.mcnp_str()
         assert "26" in text and "16" in text
         verify_export(fm)
@@ -1110,7 +1146,7 @@ class TestBinRoundTrip:
         fm = TallyMultiplier(
             Input(["fm4 (1.0 26 16)"], BlockType.DATA), jit_parse=False
         )
-        bin_set = MultiplierBin([MultiplierSet(2.0, 27, [Reaction(102)])])
+        bin_set = MultiplierBin([MultiplierSet(2.0, _mat(27), [Reaction(102)])])
         fm.add_bin(bin_set=bin_set)
         fm.remove_bin(bin_set=bin_set)
         assert bin_set not in fm.bins
@@ -1124,7 +1160,9 @@ class TestBinRoundTrip:
         )
         mat = montepy.Material(number=27)
         fm.add_bin(mat & Reaction.N_2N)
-        assert fm.bins[1] == MultiplierBin([MultiplierSet(1.0, 27, [Reaction(16)])])
+        assert fm.bins[1] == MultiplierBin(
+            [MultiplierSet(1.0, _mat(27), [Reaction(16)])]
+        )
         assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
         verify_export(fm)
 
@@ -1133,7 +1171,9 @@ class TestBinRoundTrip:
         fm.number = 4
         mat = montepy.Material(number=27)
         fm.add_bin(bin_set=mat & Reaction.N_2N)
-        assert fm.bins == [MultiplierBin([MultiplierSet(1.0, 27, [Reaction(16)])])]
+        assert fm.bins == [
+            MultiplierBin([MultiplierSet(1.0, _mat(27), [Reaction(16)])])
+        ]
         assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
 
     def test_add_bin_rejects_other_types(self):
@@ -1146,10 +1186,10 @@ class TestBinRoundTrip:
             Input(["fm4 (1.0 26 16) (2.0 27 102)"], BlockType.DATA), jit_parse=False
         )
         mat = montepy.Material(number=28)
-        new_bin = MultiplierBin([MultiplierSet(3.0, 29, [Reaction(103)])])
+        new_bin = MultiplierBin([MultiplierSet(3.0, _mat(29), [Reaction(103)])])
         fm.bins = [mat & Reaction.N_2N, new_bin]
         assert fm.bins == [
-            MultiplierBin([MultiplierSet(1.0, 28, [Reaction(16)])]),
+            MultiplierBin([MultiplierSet(1.0, _mat(28), [Reaction(16)])]),
             new_bin,
         ]
         assert TallyMultiplier(fm.mcnp_str()).bins == fm.bins
@@ -1157,14 +1197,14 @@ class TestBinRoundTrip:
 
     def test_set_bins_from_generator(self):
         fm = TallyMultiplier("fm4 (1.0 26 16)")
-        sets = [MultiplierSet(1.0, n, [Reaction(16)]) for n in (5, 6)]
+        sets = [MultiplierSet(1.0, _mat(n), [Reaction(16)]) for n in (5, 6)]
         fm.bins = (s for s in sets)
         assert fm.bins == [MultiplierBin([s]) for s in sets]
 
     def test_set_bins_returns_copy(self):
         fm = TallyMultiplier("fm4 (1.0 26 16)")
         bins = fm.bins
-        bins.append(MultiplierBin([MultiplierSet(1.0, 5, [Reaction(16)])]))
+        bins.append(MultiplierBin([MultiplierSet(1.0, _mat(5), [Reaction(16)])]))
         assert len(fm.bins) == 1
 
     @pytest.mark.parametrize("value", [[Reaction.N_2N], Reaction.N_2N, "fm4 1 2 3"])
@@ -1234,7 +1274,7 @@ class TestMaterialLinking:
         problem.materials[26].number = 260
         problem.materials[28].number = 280
         text = fm.mcnp_str().splitlines()[-1]
-        assert text == "fm134:n ((1.0 260 16) (2.0 27 102) (3.0 -1 280 0.1))"
+        assert text == "fm134 ((1.0 260 16) (2.0 27 102) (3.0 -1 280 0.1))"
         new_fm = TallyMultiplier(text)
         assert new_fm.bins[0].terms[0].old_mat_number == 260
         assert new_fm.bins[0].attenuator.layers[0].old_mat_number == 280
@@ -1256,7 +1296,7 @@ class TestMaterialLinking:
         term = fm.bins[0].terms[0]
         term.material = problem.materials[27]
         assert term.old_mat_number == 27
-        assert fm.mcnp_str().splitlines()[-1] == "fm54:n (1.0 27 (16) (103))"
+        assert fm.mcnp_str().splitlines()[-1] == "fm54 (1.0 27 (16) (103))"
         with pytest.raises(TypeError):
             term.material = 27
 
@@ -1299,8 +1339,8 @@ class TestMaterialLinking:
         problem = montepy.read_input("tests/inputs/test_tally.imcnp")
         term = problem.tallies[54].multiplier.bins[0].terms[0]
         built = problem.materials[26] & Reaction(16)
-        assert MultiplierSet(1.0, 26, [Reaction(16), Reaction(103)]) == term
-        assert built == MultiplierSet(1.0, 26, [Reaction(16)])
+        assert MultiplierSet(1.0, _mat(26), [Reaction(16), Reaction(103)]) == term
+        assert built == MultiplierSet(1.0, _mat(26), [Reaction(16)])
 
     def test_appended_fm_links_material(self):
         # Regression test: an FM input appended to problem.tallies wasn't linked.
@@ -1446,3 +1486,234 @@ class TestMultiplierBacklink:
         term = fm.bins[0].terms[0]
         assert term._multiplier is fm
         assert term.material is new.materials[26]
+
+
+class TestShortcuts:
+    """MCNP's data shortcuts (nR, nI, xM) can be used in an FM input."""
+
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            (
+                "fm4 (1.0 26 16 2r)",
+                Reaction(16) * Reaction(16) * Reaction(16),
+            ),
+            (
+                "fm4 (1.0 26 101 1i 103)",
+                Reaction(101) * Reaction(102) * Reaction(103),
+            ),
+            ("fm4 ((1.0 26 51 2m) (2.0 -1 3 0.5))", Reaction(51) * Reaction(102)),
+            ("fm4 1.0 26 16 2r", Reaction(16) * Reaction(16) * Reaction(16)),
+        ],
+    )
+    def test_reaction_list(self, line, expected):
+        fm = TallyMultiplier(line)
+        term = fm.bins[0].terms[0]
+        assert term.constant == 1.0
+        assert term.old_mat_number == 26
+        assert term.reactions == [expected]
+
+    def test_interpolate_across_constant_and_material(self):
+        fm = TallyMultiplier("fm4 1 2i 4")
+        assert fm.bins[0].terms[0] == MultiplierSet(
+            1.0, _mat(2), [Reaction(3) * Reaction(4)]
+        )
+
+    def test_kept_when_a_bin_is_added(self):
+        fm = TallyMultiplier("fm4 (1.0 26 16 2r)")
+        fm.add_bin(_mat(5) & Reaction.CAPTURE)
+        assert fm.mcnp_str() == "fm4 (1.0 26 16 2r) (1.0 5 102)"
+        new_fm = verify_export(fm)
+        assert new_fm.bins[0] == fm.bins[0]
+
+
+class TestReactionByNumber:
+    def test_named_number_gives_the_constant(self):
+        assert Reaction(102) is Reaction.CAPTURE
+        assert Reaction(-6) is Reaction.FISSION_MCNP
+        assert Reaction(51) is SpecialReaction.INELASTIC_SCATTER_L01
+
+    def test_numpy_int(self):
+        np = pytest.importorskip("numpy")
+        assert Reaction(np.int64(102)) is Reaction.CAPTURE
+
+    def test_unnamed_number(self):
+        reaction = Reaction(11102)
+        assert reaction.number == 11102
+        assert reaction == Reaction(11102)
+        assert repr(reaction) == "Reaction(11102)"
+
+    def test_parsed_reaction_is_the_constant(self):
+        fm = TallyMultiplier("fm4 (1.0 26 102)")
+        assert fm.bins[0].terms[0].reactions[0] is Reaction.CAPTURE
+
+    @pytest.mark.parametrize(
+        "copier",
+        [copy.copy, copy.deepcopy, lambda r: pickle.loads(pickle.dumps(r))],
+        ids=["copy", "deepcopy", "pickle"],
+    )
+    def test_copies_are_the_constant(self, copier):
+        assert copier(Reaction.CAPTURE) is Reaction.CAPTURE
+        assert copier(Reaction(11102)) == Reaction(11102)
+
+    def test_hashable(self):
+        assert {Reaction(102), Reaction.CAPTURE, Reaction(11102)} == {
+            Reaction.CAPTURE,
+            Reaction(11102),
+        }
+        assert hash(Reaction.N_2N + Reaction.N_P) == hash(Reaction(16) + Reaction(103))
+
+    @pytest.mark.parametrize("number", ["102", 102.0, None])
+    def test_not_an_integer(self, number):
+        with pytest.raises(TypeError):
+            Reaction(number)
+
+
+class TestTypeChecking:
+    @pytest.mark.parametrize("other", [1.5, "16", None, _mat(26)])
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            lambda r, o: r * o,
+            lambda r, o: r + o,
+            lambda r, o: r - o,
+            lambda r, o: o * r,
+            lambda r, o: o + r,
+            lambda r, o: o - r,
+        ],
+    )
+    def test_reaction_operators(self, operation, other):
+        with pytest.raises(TypeError):
+            operation(Reaction.N_2N, other)
+
+    def test_reaction_operation(self):
+        with pytest.raises(TypeError):
+            ReactionOperation(16, ReactionOperator.ADD, Reaction(103))
+        with pytest.raises(TypeError):
+            ReactionOperation(Reaction(16), ":", Reaction(103))
+
+    def test_product(self):
+        with pytest.raises(TypeError):
+            ReactionOperation._product([16, 103])
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("1.0", None, Reaction(16), None, None),
+            (1.0, "m26", Reaction(16), None, None),
+            (1.0, None, 16, None, None),
+            (1.0, None, None, -1, None),
+            (1.0, None, None, None, "attenuator"),
+        ],
+    )
+    def test_multiplier_score(self, args):
+        with pytest.raises(TypeError):
+            MultiplierScore(*args)
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            (["not a set"],),
+            ([_mat(26) & Reaction(16)], "not an attenuator"),
+            (_mat(26) & Reaction(16),),
+        ],
+    )
+    def test_multiplier_bin(self, args):
+        with pytest.raises(TypeError):
+            MultiplierBin(*args)
+
+    def test_rmul_constant(self):
+        with pytest.raises(TypeError):
+            "2" * (_mat(26) & Reaction(16))
+
+
+class TestMaterialIsAnObject:
+    """A material is only kept as a number while an FM input is read."""
+
+    @pytest.mark.parametrize(
+        "build",
+        [
+            lambda: MultiplierSet(1.0, 26, [Reaction(16)]),
+            lambda: AttenuatorLayer(26, 0.5),
+        ],
+    )
+    def test_number_rejected(self, build):
+        with pytest.raises(TypeError):
+            build()
+
+    @pytest.mark.parametrize("density", [0, -0.5])
+    def test_area_density_positive(self, density):
+        with pytest.raises(ValueError):
+            AttenuatorLayer(_mat(26), density)
+
+    def test_rmul_keeps_material_object(self):
+        material = _mat(26)
+        scaled = 2.0 * (material & Reaction(16))
+        assert scaled._material is material
+
+    def test_rmul_of_parsed_set_keeps_number(self):
+        term = TallyMultiplier("fm4 (1.0 26 16)").bins[0].terms[0]
+        scaled = 2.0 * term
+        assert scaled.material is None
+        assert scaled.old_mat_number == 26
+        assert scaled.mcnp_str() == "2.0 26 16"
+
+
+class TestNodes:
+    """Parsed FM sets keep the syntax nodes they were read from."""
+
+    def test_parsed_bins_link_to_tree_groups(self):
+        fm = TallyMultiplier(
+            "fm4 (1.0 26 16) ((2.0 27 102) (3.0 -1 28 0.1))", jit_parse=False
+        )
+        groups = fm._tree["data"]["tally"].nodes
+        assert fm.bins[0].node is groups[0]
+        assert fm.bins[1].node is groups[1]
+        inner = [n for n in groups[1].nodes if MultiplierBin._is_group(n)]
+        assert fm.bins[1].terms[0].node is inner[0]
+        assert fm.bins[1].attenuator.node is inner[1]
+
+    def test_node_is_the_same_every_call(self):
+        ms = _mat(26) & Reaction(16)
+        assert ms.node is ms.node
+        fm = TallyMultiplier("fm4 (1.0 26 16)")
+        bin_set = fm.bins[0]
+        assert bin_set.node is bin_set.node
+
+    def test_modified_input_keeps_comments_and_spacing(self):
+        line = (
+            "fm4 ( 1.0  26 16 $ capture\n     102 )  ((2.0 27 102) ( 3.0 -1 28 0.1 ))"
+        )
+        fm = TallyMultiplier(line, jit_parse=False)
+        fm.add_bin(_mat(5) & Reaction.N_2N)
+        text = fm.mcnp_str()
+        assert text.startswith(
+            "fm4 ( 1.0  26 16 $ capture\n     102 )  ((2.0 27 102) ( 3.0 -1 28 0.1 ))"
+        )
+        assert text.endswith("(1.0 5 16)")
+        new_fm = verify_export(fm)
+        assert new_fm.bins == fm.bins
+
+    def test_removed_bin_keeps_other_comments(self):
+        line = "fm4 (1.0 26 16 $ keep\n     102) (2.0 27 102)"
+        fm = TallyMultiplier(line, jit_parse=False)
+        fm.remove_bin(fm.bins[1])
+        assert fm.mcnp_str() == "fm4 1.0 26 16 $ keep\n     102"
+
+    def test_attenuator_renumber_keeps_constant_text(self):
+        problem = montepy.read_input(
+            io.StringIO(
+                "renumber\n1 0 -1\n\n1 SO 1\n\nm28 1001.80c 1\nf4:n 1\n"
+                "fm4 (1.000 -1 28 0.1)\n"
+            )
+        )
+        fm = problem.tallies[4].multiplier
+        problem.materials[28].number = 30
+        assert fm.mcnp_str() == "fm4 (1.000 -1 30 0.1)"
+
+    def test_built_bin_reuses_parsed_set_nodes(self):
+        fm = TallyMultiplier("fm4 (1.0 26 16 $ c\n     102)", jit_parse=False)
+        term = fm.bins[0].terms[0]
+        new_bin = MultiplierBin([term, _mat(5) & Reaction(16)])
+        text = "".join(n.format() for n in new_bin.node.nodes)
+        assert "$ c" in text

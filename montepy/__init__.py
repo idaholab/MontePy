@@ -51,10 +51,9 @@ from montepy.data_inputs.tally import (
     PlusF6Tally,
     PlusF8Tally,
 )
+from montepy.data_inputs.reaction import Reaction, SpecialReaction
 from montepy.data_inputs.tally_multiplier import (
     TallyMultiplier,
-    Reaction,
-    SpecialReaction,
     MultiplierSet,
     AttenuatorLayer,
     AttenuatorSet,
