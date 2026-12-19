@@ -726,3 +726,75 @@ def test_universe_renumber_updates_cell_universe_reference():
     uni.number = 8
     assert cell.universe is uni
     assert cell.universe.number == 8
+
+
+def _jit_problem(cells, data=""):
+    """A JIT-parsed problem with these cell lines, a sphere for each cell, and ``data``."""
+    surfaces = "".join(f"{n} SO {n}\n" for n in range(1, len(cells) + 1))
+    text = "title\n" + "\n".join(cells) + f"\n\n{surfaces}\nmode n\n{data}"
+    return montepy.read_input(io.StringIO(text))
+
+
+def _parsed_cells(problem):
+    return sorted(c.number for c in problem._cells._objects if c.fully_parsed)
+
+
+class TestUniverseFindsOnlyItsCells:
+    """Finding a universe's cells parses only cells whose U parameter can name it."""
+
+    # 1-20 have IMP:N=1, which a search for the bare text "1" matches.
+    CELLS = [f"{n} 0 -{n} imp:n=1" for n in range(1, 21)] + [
+        "21 0 -21 imp:n=1 u=1",
+        "22 0 -22 imp:n=1 U = 1",
+        "23 0 -23 imp:n=1 u=-1",
+        "24 0 -24 imp:n=1\n     u=1",
+        "25 0 -25 imp:n=1 u=10",
+        "26 0 -26 imp:n=1 u=11",
+        "27 0 -27 imp:n=1 fill=1",
+        "28 0 -28 imp:n=1 u=2",
+    ]
+
+    def test_lookup_parses_only_cells_naming_universe(self):
+        # Regression test: looking up universe 1 searched each unparsed cell
+        # for "1", so it fully parsed every cell with IMP:N=1.
+        problem = _jit_problem(self.CELLS)
+        universe = problem.universes[1]
+        assert _parsed_cells(problem) == [21, 22, 23, 24]
+        assert sorted(c.number for c in universe.cells) == [21, 22, 23, 24]
+        assert _parsed_cells(problem) == [21, 22, 23, 24]
+
+    def test_cells_from_data_block_universe(self):
+        # Regression test: Universe.cells skipped an unparsed cell whose
+        # universe came from a data-block U input, since the universe number
+        # isn't in the cell's own text.
+        problem = _jit_problem(
+            [f"{n} 0 -{n} imp:n=1" for n in range(1, 6)], "u 0 7 7 0 0\n"
+        )
+        assert sorted(c.number for c in problem.universes[7].cells) == [2, 3]
+        assert sorted(c.number for c in problem.universes[0].cells) == [1, 4, 5]
+        assert _parsed_cells(problem) == []
+
+    @pytest.mark.parametrize(
+        "line, number, expected",
+        [
+            ("1 0 -1 u=5", 5, True),
+            ("1 0 -1 U=5", 5, True),
+            ("1 0 -1 u = 5", 5, True),
+            ("1 0 -1 u 5", 5, True),
+            ("1 0 -1 u=-5", 5, True),
+            ("1 0 -1 u=05", 5, True),
+            ("1 0 -1 imp:n=1\n     u=5", 5, True),
+            ("1 0 -1 u= &\n     5", 5, True),
+            ("1 0 -1 imp:n=5", 5, False),
+            ("1 0 -1 u=50", 5, False),
+            ("1 0 -1 u=15", 5, False),
+            ("1 0 -1 fill=5", 5, False),
+            ("5 0 -5", 5, False),
+            ("1 0 -1 unc:n=5", 5, False),
+        ],
+    )
+    def test_cell_text_may_set_universe(self, line, number, expected):
+        from montepy.universe import _cell_text_may_set_universe
+
+        cell = Cell(Input(line.split("\n"), BlockType.CELL), jit_parse=True)
+        assert _cell_text_may_set_universe(cell, number) is expected

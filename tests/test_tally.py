@@ -733,7 +733,7 @@ class TestTallyBuilders:
         assert outer_surface not in surface_tally.surfaces
 
     def test_link_group_surfaces_raises_on_missing_surface(self, tally_problem):
-        # Regression test: update_pointers used to silently skip a number
+        # Regression test: linking groups used to silently skip a number
         # with no matching surface (continue past the KeyError). It should
         # now raise a clear BrokenObjectLinkError instead, matching
         # UnitHalfSpace.update_pointers' error handling.
@@ -2097,3 +2097,113 @@ class TestCardEnd:
         problem.tallies.append(new)
         assert [g.old_numbers for g in new.groups] == [[1, 2], [3]]
         assert new.include_total
+
+
+class TestDeferredLinks:
+    """A tally's U=N is only looked up when its groups are needed, and clones keep links."""
+
+    @staticmethod
+    def problem():
+        cells = [f"{n} 0 -{n} imp:n=1" for n in range(1, 21)]
+        cells += ["21 0 -21 imp:n=1 u=3", "22 0 -22 imp:n=1 u=3"]
+        surfaces = "".join(f"{n} SO {n}\n" for n in range(1, 23))
+        text = (
+            "title\n"
+            + "\n".join(cells)
+            + f"\n\n{surfaces}\nmode n\n"
+            + "f4:n 1 (u=3 < 2 < 4)\nf14:n 1 2 3\n"
+        )
+        return montepy.read_input(io.StringIO(text))
+
+    @staticmethod
+    def parsed_cells(problem):
+        return sorted(c.number for c in problem._cells._objects if c.fully_parsed)
+
+    def test_parsing_tally_does_not_find_universe(self):
+        # Regression test: linking a tally when it was parsed looked up its
+        # U=3, which searches the cells for the ones in universe 3.
+        problem = self.problem()
+        tally = problem.tallies[4]
+        assert problem.cells[1] in tally
+        assert tally.fully_parsed
+        assert problem._universes.get(3) is None
+        assert 21 not in self.parsed_cells(problem)
+        universe = tally.groups[1].levels[0].universe_spec
+        assert universe is problem.universes[3]
+        assert sorted(c.number for c in universe.cells) == [21, 22]
+
+    def test_found_universe_linked_when_parsed(self):
+        problem = self.problem()
+        universe = problem.universes[3]
+        tally = problem.tallies[4]
+        assert problem.cells[1] in tally
+        assert not tally._universes_unlinked
+        assert tally._groups[1].levels[0].universe_spec is universe
+
+    @pytest.mark.parametrize("access", ["contains", "include_total"])
+    def test_renumber_universe_after_tally_parsed(self, access):
+        problem = self.problem()
+        tally = problem.tallies[4]
+        if access == "contains":
+            assert problem.cells[1] in tally
+        else:
+            assert not tally.include_total
+        assert tally._universes_unlinked
+        problem.universes[3].number = 33
+        assert tally.mcnp_str() == "f4:n 1 (u=33 < 2 < 4)"
+
+    def test_renumber_universe_reaches_unparsed_tally(self):
+        problem = self.problem()
+        tally = problem.tallies[4]
+        assert not tally.fully_parsed
+        problem.universes[3].number = 33
+        assert tally.mcnp_str() == "f4:n 1 (u=33 < 2 < 4)"
+
+    @pytest.mark.parametrize("access", ["cells", "groups", "filters", "mcnp_str"])
+    def test_universe_linked_on_access(self, access):
+        problem = self.problem()
+        tally = problem.tallies[4]
+        assert problem.cells[1] in tally
+        getattr(tally, access)
+        if access == "mcnp_str":
+            tally.mcnp_str()
+        assert not tally._universes_unlinked
+        assert tally._groups[1].levels[0].universe_spec is problem.universes[3]
+
+    def test_link_without_finding_universe(self):
+        problem = self.problem()
+        group = FlatGroup([2], is_grouped=True, universe_spec=3)
+        tally = problem.tallies[14]
+        assert group._link(problem, is_cell=True, tally=tally, find_universe=False)
+        assert group.universe_spec == 3
+        assert group.members == [problem.cells[2]]
+        assert not group._link(problem, is_cell=True, tally=tally)
+        assert group.universe_spec is problem.universes[3]
+
+    def test_link_missing_universe_raises(self):
+        problem = self.problem()
+        group = FlatGroup([2], is_grouped=True, universe_spec=99)
+        with pytest.raises(montepy.exceptions.BrokenObjectLinkError):
+            group._link(problem, is_cell=True, tally=problem.tallies[14])
+
+    @pytest.mark.parametrize("method", ["clone", "clone_as"])
+    def test_clone_keeps_live_cells(self, method):
+        # Regression test: clone deep copied the cells it scores, so after a
+        # scored cell was renumbered the clone still wrote the old number.
+        problem = self.problem()
+        tally = problem.tallies[4]
+        if method == "clone":
+            new = tally.clone()
+        else:
+            new = tally.clone_as(EnergyDepositionTally)
+        for cell in new.cells:
+            assert cell is problem.cells[cell.number]
+        path = new.groups[1]
+        assert path.levels[1].members[0] is problem.cells[2]
+        assert path.levels[2].members[0] is problem.cells[4]
+        assert path.levels[0].universe_spec is problem.universes[3]
+        problem.cells[1].number = 100
+        problem.cells[4].number = 400
+        problem.universes[3].number = 33
+        for t in (tally, new):
+            assert t.mcnp_str().split(None, 1)[1] == "100 (u=33 < 2 < 400)"

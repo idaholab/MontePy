@@ -221,6 +221,8 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         self._parsed_include_total = False
         self._multiplier = None
         self._tally_type = type(self)._TALLY_TYPE
+        # Whether a U=N in the groups is still a number; see _ensure_linked.
+        self._universes_unlinked = False
 
     def _jit_light_init(self, input):
         super()._jit_light_init(input)
@@ -356,6 +358,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
     @needs_full_ast
     def groups(self) -> list[TallyGroup]:
         """The list of :class:`~montepy.data_inputs.tally.TallyGroup` objects defining what is scored."""
+        self._ensure_linked()
         return list(self._groups)
 
     @make_prop_pointer("_include_total", bool)
@@ -447,6 +450,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         :class:`~montepy.data_inputs.tally.SpatialFilter` (from :attr:`groups`),
         whichever are present.
         """
+        self._ensure_linked()
         filters = []
         if self.particle_classifiers:
             filters.append(ParticleFilter(self._classifier.particles))
@@ -633,9 +637,12 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
     def link_to_problem(self, problem, *, deepcopy=False):
         """Links the tally to the parent problem, and its groups to the problem's objects.
 
-        Every number in the groups, including in a path's outer levels and a
-        ``U=N`` universe, is resolved to the live object, so it follows
-        renumbering.
+        Every cell or surface number in the groups, including in a path's outer
+        levels, is resolved to the live object, so it follows renumbering.
+        A ``U=N`` universe is resolved now only if the problem has already
+        found it. Otherwise finding it would mean searching the cells for the
+        ones in it, so that is left until the groups are needed, e.g. by
+        :attr:`groups` or :attr:`filters`, or the tally is written.
 
         Parameters
         ----------
@@ -648,17 +655,40 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         attr = self._SCORED_COLLECTION_ATTR
         if problem is None or attr is None or hasattr(self, "_not_parsed"):
             return
-        # Rebuild from scratch: a deepcopy (e.g. from clone()) carries stale
-        # copied objects that must be discarded, not merged with the live
-        # ones from `problem`.
+        # Rebuilt from the groups, so it holds exactly the live objects they score.
         collection = type(getattr(self, attr))()
         setattr(self, attr, collection)
         is_cell = isinstance(collection, Cells)
+        unlinked = False
         for group in self._groups:
-            group.update_pointers(problem, is_cell=is_cell, tally=self)
+            unlinked |= group._link(
+                problem, is_cell=is_cell, tally=self, find_universe=False
+            )
             for obj in self._scored_entries(group):
                 if obj not in collection:
                     collection.append(obj)
+        self._universes_unlinked = unlinked
+
+    def _ensure_linked(self) -> None:
+        """Resolve each ``U=N`` universe left as a number by :meth:`link_to_problem`.
+
+        This is called by everything that gives out or writes the groups, so
+        a universe is only looked for when it's needed, as
+        :attr:`~montepy.Cell.surfaces` links a cell's surfaces when they are
+        first needed. Looking up a universe that the problem hasn't found yet
+        searches the cells for the ones in it.
+
+        Raises
+        ------
+        BrokenObjectLinkError
+            If a universe isn't in the problem.
+        """
+        if not self._universes_unlinked or self._problem is None:
+            return
+        is_cell = self._SCORED_COLLECTION_ATTR == "_cells"
+        for group in self._groups:
+            group._link(self._problem, is_cell=is_cell, tally=self)
+        self._universes_unlinked = False
 
     @staticmethod
     def _dispatch_class(
@@ -751,6 +781,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
         return subclass(input, jit_parse=jit_parse)
 
     def _update_values(self):
+        self._ensure_linked()
         tally_type = self._tally_type
         self._classifier.modifier.value = (
             tally_type.modifier
@@ -899,6 +930,50 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
                 return candidate
             candidate += step
 
+    def _copy_keeping_links(self) -> Tally:
+        """Deep copy this tally, but keep the objects it refers to, for :meth:`clone`.
+
+        The copy's groups hold the same :class:`~montepy.Cell`,
+        :class:`~montepy.Surface` and :class:`~montepy.Universe` objects as
+        this tally's, so they follow renumbering, as :meth:`~montepy.Cell.clone`
+        keeps a cell's surfaces. The copy has no multiplier.
+
+        Returns
+        -------
+        Tally
+            The copy, not linked to a problem or a collection.
+        """
+        self._ensure_linked()
+        # Objects in this memo are used as they are, not copied.
+        memo = {id(self._multiplier): None}
+        for obj in self._linked_objects():
+            memo[id(obj)] = obj
+        return copy.deepcopy(self, memo)
+
+    def _linked_objects(
+        self,
+    ) -> Generator[montepy.Cell | montepy.Surface | montepy.Universe, None, None]:
+        """Every cell, surface, and universe object the groups refer to, at every level.
+
+        Yields
+        ------
+        Cell | Surface | Universe
+        """
+
+        def walk(level: FlatGroup):
+            if isinstance(level._universe_spec, montepy.Universe):
+                yield level._universe_spec
+            for item in level._items:
+                if isinstance(item, FlatGroup):
+                    yield from walk(item)
+                elif not isinstance(item, ty.Integral):
+                    yield item
+
+        for group in self._groups:
+            for level in group._levels if isinstance(group, PathGroup) else [group]:
+                yield from walk(level)
+        yield from getattr(self, self._SCORED_COLLECTION_ATTR or "", ())
+
     @staticmethod
     def _tally_category(cls: type[Tally]) -> type[Tally] | None:
         """Which of {SurfaceTally, CellTally} ``cls`` belongs to."""
@@ -938,8 +1013,7 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             A new tally of the same type, with the same scoring groups.
         """
         multiplier = self.multiplier
-        ret = copy.deepcopy(self)
-        ret._multiplier = None
+        ret = self._copy_keeping_links()
         new_number = self._next_number_for_type(self.tally_type, starting_number, step)
         if self._problem:
             ret.link_to_problem(self._problem)
@@ -1027,10 +1101,9 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             return ret
 
         multiplier = self.multiplier
-        ret = copy.deepcopy(self)
+        ret = self._copy_keeping_links()
         ret.__class__ = target_cls
         ret._tally_type = target_type
-        ret._multiplier = None
         new_number = self._next_number_for_type(target_type, starting_number, step)
         if self._problem:
             ret.link_to_problem(self._problem)
@@ -1067,10 +1140,16 @@ class SurfaceTally(Tally):
         super()._init_blank()
         self._surfaces = Surfaces()
 
-    @property
+    @make_prop_pointer("_surfaces")
     @needs_full_ast
     def surfaces(self) -> Surfaces:
-        """The surfaces this tally scores over."""
+        """The surfaces this tally scores over.
+
+        Returns
+        -------
+        Surfaces
+        """
+        self._ensure_linked()
         return self._surfaces
 
     @property
@@ -1226,10 +1305,16 @@ class CellTally(Tally):
         super()._init_blank()
         self._cells = Cells()
 
-    @property
+    @make_prop_pointer("_cells")
     @needs_full_ast
     def cells(self) -> Cells:
-        """The cells this tally scores in."""
+        """The cells this tally scores in.
+
+        Returns
+        -------
+        Cells
+        """
+        self._ensure_linked()
         return self._cells
 
     @property

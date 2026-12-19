@@ -13,7 +13,7 @@ from montepy.constants import DEFAULT_VERSION
 from montepy.input_parser.mcnp_input import Jump
 from montepy.input_parser import syntax_node
 from montepy.mcnp_object import MCNP_Object
-from montepy.universe import Universe
+from montepy.universe import Universe, _cell_text_may_set_universe
 import montepy.types as ty
 from montepy.utilities import *
 
@@ -120,7 +120,7 @@ class UniverseInput(CellModifierInput):
                         found = True
                         break
                 else:
-                    if cell.search(str(number)):
+                    if _cell_text_may_set_universe(cell, number):
                         cell.full_parse()
                         if cell._universe.old_number == number:
                             found = True

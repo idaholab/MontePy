@@ -45,9 +45,8 @@ def tally_problem():
 def problem_with_cells():
     """A minimal problem with cells 1-6 defined, but no tallies/multipliers
     of its own -- for tests that construct a CellTally referencing one or
-    more of those cells and need it to resolve/link correctly (FlatGroup's
-    update_pointers raises BrokenObjectLinkError for a genuinely missing
-    cell), without pulling in the full test_tally.imcnp fixture's own
+    more of those cells and need it to resolve/link correctly (linking a FlatGroup
+    raises BrokenObjectLinkError for a genuinely missing cell), without pulling in the full test_tally.imcnp fixture's own
     pre-existing tallies/multipliers.
     """
     cells = "".join(f"{number} 0 -1\n" for number in range(1, 7))

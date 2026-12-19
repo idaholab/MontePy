@@ -401,7 +401,7 @@ class FlatGroup(TallyGroup):
     ):
         self._items = list(items)
         # A frozen snapshot of the numbers as given here -- deliberately
-        # never updated even after update_pointers() resolves an entry, or
+        # never updated even after _link() resolves an entry, or
         # after a resolved object is later renumbered, so old_numbers keeps
         # meaning "as originally read/added", not "as of right now". None for
         # a nested union.
@@ -597,20 +597,22 @@ class FlatGroup(TallyGroup):
         """
         return self._all_of(montepy.Surface, montepy.Surfaces)
 
-    def update_pointers(
+    def _link(
         self,
         problem: montepy.MCNP_Problem,
         *,
         is_cell: bool,
         tally: montepy.data_inputs.tally.Tally,
-    ) -> None:
+        find_universe: bool = True,
+    ) -> bool:
         """Resolve any still-raw numbers into live :class:`~montepy.Cell`/
         :class:`~montepy.Surface` objects, and a ``U=N`` universe into the live
         :class:`~montepy.Universe`, so they follow renumbering.
 
-        Mirrors :meth:`~montepy.UnitHalfSpace.update_pointers`.
-
-        .. versionadded:: 1.6.0
+        Finding a universe that isn't in :attr:`~montepy.MCNP_Problem.universes`
+        yet means searching the cells for the ones in it. So with
+        ``find_universe=False`` a universe is only resolved if it's there
+        already, and is otherwise left as its number for a later call.
 
         Parameters
         ----------
@@ -622,6 +624,15 @@ class FlatGroup(TallyGroup):
         tally : Tally
             The tally this group belongs to, used only to give a clear error
             if a number can't be resolved.
+        find_universe : bool
+            Whether to find a universe that isn't in the problem's universes
+            yet.
+
+        Returns
+        -------
+        bool
+            ``True`` if a universe is still a number, and needs a call with
+            ``find_universe=True``.
 
         Raises
         ------
@@ -632,23 +643,34 @@ class FlatGroup(TallyGroup):
         # the properties.
         container = problem._cells if is_cell else problem._surfaces
         kind = "Cell" if is_cell else "Surface"
+        pending = False
         for i, item in enumerate(self._items):
             if isinstance(item, FlatGroup):
-                item.update_pointers(problem, is_cell=is_cell, tally=tally)
+                pending |= item._link(
+                    problem, is_cell=is_cell, tally=tally, find_universe=find_universe
+                )
             elif isinstance(item, ty.Integral):
                 try:
                     self._items[i] = container[item]
                 except KeyError:
                     raise BrokenObjectLinkError("Tally", tally.number, kind, item)
-        if isinstance(self._universe_spec, ty.Integral):
-            try:
-                # Universes are created when first looked up, so this can't
-                # use problem._universes directly.
-                self._universe_spec = problem.universes[self._universe_spec]
-            except KeyError:
-                raise BrokenObjectLinkError(
-                    "Tally", tally.number, "Universe", self._universe_spec
-                )
+        number = self._universe_spec
+        if isinstance(number, ty.Integral):
+            # Only a lookup in the universes already found; no search.
+            universe = problem._universes.get(number)
+            if universe is None and find_universe:
+                try:
+                    # Finds the cells in the universe, and adds it.
+                    universe = problem.universes[number]
+                except KeyError:
+                    raise BrokenObjectLinkError(
+                        "Tally", tally.number, "Universe", number
+                    )
+            if universe is None:
+                pending = True
+            else:
+                self._universe_spec = universe
+        return pending
 
     def _remove_matching(
         self,
@@ -1019,19 +1041,18 @@ class PathGroup(TallyGroup):
             return []
         return self._levels[0].cells_or_surfaces
 
-    def update_pointers(
+    def _link(
         self,
         problem: montepy.MCNP_Problem,
         *,
         is_cell: bool,
         tally: montepy.data_inputs.tally.Tally,
-    ) -> None:
+        find_universe: bool = True,
+    ) -> bool:
         """Resolve every level's numbers into live objects, so they follow renumbering.
 
         The innermost level is cells or surfaces, by ``is_cell``. The outer
-        levels are always cells.
-
-        .. versionadded:: 1.6.0
+        levels are always cells. See :meth:`FlatGroup._link`.
 
         Parameters
         ----------
@@ -1043,14 +1064,30 @@ class PathGroup(TallyGroup):
         tally : Tally
             The tally this path belongs to, used only to give a clear error
             if a number can't be resolved.
+        find_universe : bool
+            Whether to find a universe that isn't in the problem's universes
+            yet.
+
+        Returns
+        -------
+        bool
+            ``True`` if a universe is still a number, and needs a call with
+            ``find_universe=True``.
 
         Raises
         ------
         BrokenObjectLinkError
             If a number isn't in the problem.
         """
+        pending = False
         for i, level in enumerate(self._levels):
-            level.update_pointers(problem, is_cell=is_cell or i > 0, tally=tally)
+            pending |= level._link(
+                problem,
+                is_cell=is_cell or i > 0,
+                tally=tally,
+                find_universe=find_universe,
+            )
+        return pending
 
     @property
     def node(self):

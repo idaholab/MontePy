@@ -274,27 +274,58 @@ class NumberedObjectCollection(ABC):
             )
 
     def search_parent_objs_by_child(self, child, parent_prop, prop_container=False):
-        """Searches the parent collection (e.g., cells for surfaces) that may has this child object, and parse it."""
-        search_str = str(child.number)
-        for obj in self:
-            # possible candidate without full parsing
-            # treat no input as a negative find since it will already be parsed
-            if obj.search(search_str) or obj.search(_NUMBER_MAKING_SHORTCUT):
-                # trigger full parse
-                if isinstance(parent_prop, tuple):
-                    parent_obj = obj
-                    for prop in parent_prop:
-                        # go through multiple levels of getattr
-                        parent_obj = getattr(parent_obj, prop)
-                else:
-                    parent_obj = getattr(obj, parent_prop)
-                if prop_container:
-                    if child in parent_obj:
-                        # already parsed and linked by this point, nothing further to do.
-                        pass
-                else:
-                    if child is parent_obj:
-                        pass
+        """Fully parse and link the objects of this collection that may refer to ``child``.
+
+        This is called before ``child`` is renumbered, so that every object that
+        refers to it holds the object itself, and follows the new number,
+        rather than the old number in its text.
+
+        The unparsed candidates are found as for reverse lookups, such as
+        :attr:`montepy.Surface.cells`, so one is only parsed if ``child``'s old number is a whole word in its
+        text, or its text has a shortcut that makes numbers. A parsed object
+        may not have linked its references yet, e.g. :attr:`~montepy.Cell.surfaces`
+        are linked when first needed, so a parsed candidate whose text passes
+        the same test is linked too.
+
+        .. versionchanged:: 1.6.0
+            Only objects with ``child``'s old number as a whole word, or a
+            shortcut that makes numbers, are parsed, not every object with its
+            digits anywhere in its text.
+
+        Parameters
+        ----------
+        child : Numbered_MCNP_Object
+            The object about to be renumbered.
+        parent_prop : str | tuple[str, ...]
+            The property of a parent that refers to ``child``, or a chain of
+            properties to follow, e.g. ``("fill", "transform")``. Getting it
+            links the parent.
+        prop_container : bool
+            Whether the property is a container of such objects.
+        """
+        props = parent_prop if isinstance(parent_prop, tuple) else (parent_prop,)
+        old_number = child.old_number
+        if old_number is None or old_number < 0:
+            pattern = None
+        else:
+            pattern = re.compile(rf"\b{old_number}\b")
+
+        def may_refer(obj):
+            if not obj.fully_parsed:
+                # Left to _possible_referrers.
+                return True
+            return pattern is not None and bool(
+                obj.search(pattern) or obj.search(_NUMBER_MAKING_SHORTCUT)
+            )
+
+        candidates = (obj for obj in self if may_refer(obj))
+        for obj in child._possible_referrers(candidates):
+            # Getting the property links the parent to the live objects.
+            parent_obj = obj
+            for prop in props:
+                parent_obj = getattr(parent_obj, prop)
+                if parent_obj is None:
+                    break
 
     def get_by_comment(
         self, searcher: str | re.Pattern
