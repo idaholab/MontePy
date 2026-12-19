@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from montepy import constants
 from montepy.utilities import fortran_float
 import re
@@ -469,6 +469,40 @@ class DataLexer(ParticleLexer):
             t.type = "MODIFIER"
         elif t.value.lower() in self._PARTICLES:
             t.type = "PARTICLE"
+        return t
+
+
+class TallyLexer(DataLexer):
+    """A lexer for tally inputs.
+
+    Adds ``[`` and ``]`` as literals so lattice index syntax like
+    ``[0 0 0]`` tokenizes correctly instead of being consumed by FILE_PATH.
+    Tally inputs never legitimately contain a ``READ``-style file path, and the
+    tally grammar never references the ``file_atom``/``file_name`` productions
+    that are the only consumers of a FILE_PATH token, so FILE_PATH is disabled
+    outright here (rather than merely narrowed) with a regex that can never
+    match, ``(?!)``. This is stricter than necessary for lattice brackets alone,
+    but safer: it guarantees no tally input can ever be silently misread as a
+    file path.
+    """
+
+    tokens = DataLexer.tokens
+    literals = DataLexer.literals | {"[", "]"}
+    FILE_PATH = r"(?!)"
+
+    @_(r"C\n", r"C\s.*")
+    def COMMENT(self, t):
+        """A ``c`` style comment, or the ``C`` flag at the end of an ``FM`` input.
+
+        Past column 5, a ``C`` followed by a space isn't a comment. Only the
+        ``C`` is taken, as a ``PARTICLE`` like the ``T`` flag, and the rest of
+        the line is lexed again, so a comment after it stays a comment.
+        """
+        if self.find_column(self.text, t) <= 5:
+            return super().COMMENT(t)
+        t.type = "PARTICLE"
+        t.value = t.value[0]
+        self.index = t.end = t.index + 1
         return t
 
 

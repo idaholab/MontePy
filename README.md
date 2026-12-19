@@ -106,7 +106,6 @@ Here a few of the known bugs and limitations:
 
 	
 * Cannot handle vertical input mode.
-* Does not support editing tallies in a user-friendly way.
 * Does not support editing source definition in a user-friendly way.
 * Cannot parse all valid material definitions. There is a known bug ([#182](https://github.com/idaholab/MontePy/issues/182)) that MontePy can only parse materials where all
     keyword-value pairs show up after the nuclide definitions. For example:
@@ -118,7 +117,6 @@ Here a few of the known bugs and limitations:
 Here are the rough development priorities for adding new features to MontePy:
 
 1. Improve performance for the intial loading of models.
-2. Implement support for tallies.
 1. Implement support for source definitions.
 
 If you have a specific feature priority that you would be willing to collaborate on you can open an issue or email us at [mgale@montepy.org](mailto:mgale@montepy.org). 

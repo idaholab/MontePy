@@ -124,8 +124,8 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         The class (not instance) of the parser for this class.
 
         Returns
-        ------
-        type
+        -------
+        type[MCNP_Parser]
         """
         pass
 
@@ -293,7 +293,12 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
 
     @staticmethod
     def _generate_default_node(
-        value_type: Type, default: str, padding: str = " ", never_pad: bool = False
+        value_type: Type,
+        default: str,
+        padding: str = " ",
+        never_pad: bool = False,
+        *,
+        placeholder: bool = False,
     ):
         """Generates a "default" or blank ValueNode.
 
@@ -301,6 +306,9 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
 
         .. versionchanged:: 1.0.0
             Added ``never_pad`` argument.
+
+        .. versionchanged:: 1.6.0
+            Added ``placeholder`` argument.
 
         Parameters
         ----------
@@ -314,6 +322,11 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
             PaddingNode will be added.
         never_pad: bool
             Whether to never add trailing padding. True means extra padding is suppressed.
+        placeholder: bool
+            Whether ``default`` only holds the place of a value that will be set
+            later. If True, no formatting is inferred from ``default``: e.g. a ``-1``
+            placeholder number doesn't reserve a sign column, and setting a longer
+            number isn't a line expansion.
 
         Returns
         -------
@@ -326,6 +339,11 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
             padding_node = None
         if default is None or isinstance(default, montepy.input_parser.mcnp_input.Jump):
             return ValueNode(default, value_type, padding_node, never_pad)
+        if placeholder:
+            # No token, so no formatting is inferred from the placeholder.
+            node = ValueNode(None, value_type, padding_node, never_pad)
+            node.value = value_type(default)
+            return node
         return ValueNode(str(default), value_type, padding_node, never_pad)
 
     @property
@@ -380,9 +398,22 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         self._update_values()
         self._tree.check_for_graveyard_comments()
         with warnings.catch_warnings(record=True) as ws:
-            lines = self.wrap_string_for_mcnp(self._tree.format(), mcnp_version, True)
+            lines = self.wrap_string_for_mcnp(self._format_tree(), mcnp_version, True)
         self._flush_line_expansion_warning(lines, ws)
         return lines
+
+    def _format_tree(self) -> str:
+        """Formats the syntax tree for printing in an input file.
+
+        By default this runs ``self._tree.format()``.
+
+        Returns
+        -------
+        str
+            a string of the text to write out to the input file (not
+            wrapped yet for MCNP).
+        """
+        return self._tree.format()
 
     @args_checked
     def mcnp_str(self, mcnp_version: ty.VersionType = None) -> str:
@@ -652,8 +683,8 @@ The new input was:\n\n"""
 
         Returns
         -------
-        type(self)
-            a new instance identical to this object.
+        MCNP_Object
+            a new instance identical to this object, of the same class.
         """
         return copy.deepcopy(self)
 
