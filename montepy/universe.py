@@ -48,7 +48,11 @@ class Universe(Numbered_MCNP_Object):
 
     @staticmethod
     def _parent_collections():
-        return (("cells", "universe", False),)
+        return (
+            ("cells", "universe", False),
+            ("cells", ("fill", "universe"), False),
+            ("cells", ("fill", "universes"), False),
+        )
 
     @args_checked
     def __init__(self, number: ty.NonNegativeInt, *, jit_parse: bool = False):

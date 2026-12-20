@@ -23,6 +23,7 @@ MontePy Changelog
 **Bugs Fixed**
 
 * Fix issue where setting one periodic surface type prevented setting any others (:issue:`1069`).
+* Fixed renumbering a universe writing an invalid ``FILL`` when it came from an interpolate shortcut such as ``1 2I 4`` (:issue:`1078`).
 
 **Performance Improvement**
 
