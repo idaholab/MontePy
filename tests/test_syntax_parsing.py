@@ -805,6 +805,13 @@ class TestListNode:
         list_node.append(syntax_node.ValueNode("1.0", float))
         assert len(list_node) == 1
 
+    def test_list_convert_to_int_skips_padding(self):
+        list_node = syntax_node.ListNode("list")
+        list_node.append(syntax_node.ValueNode("1", float))
+        list_node.append(syntax_node.PaddingNode(" "))
+        list_node.convert_to_int()
+        assert list_node[0].type is int
+
     def test_list_str(self):
         list_node = syntax_node.ListNode("list")
         list_node.append(syntax_node.ValueNode("1.0", float))
