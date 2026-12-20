@@ -1763,13 +1763,13 @@ class ListNode(SyntaxNodeBase):
             self._nodes = []
             return
         new_vals_cache = {id(v): v for v in new_vals}
-        # interpolated and multiplied nodes are generated, so have no padding or token of their own
-        shortcut_nodes = [
-            n
-            for sc in self._shortcuts
-            if sc._type != Shortcuts.JUMP and sc._type != Shortcuts.REPEAT
-            for n in sc.nodes
-        ]
+        # Interpolated and multiplied nodes are generated,
+        # so they have no padding or token of their own.
+        shortcut_nodes = []
+        for shortcut in self._shortcuts:
+            if shortcut._type in {Shortcuts.JUMP, Shortcuts.REPEAT}:
+                continue
+            shortcut_nodes.extend(shortcut.nodes)
         # bind shortcuts to single site in new values
         for shortcut in self._shortcuts:
             for node in shortcut.nodes:
