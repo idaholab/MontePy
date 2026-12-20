@@ -1685,6 +1685,27 @@ class TestRemoveScored:
         reread = Tally.from_input(t.mcnp_str())
         assert reread.groups[0].old_numbers == [1, 2, 3, 4, 5]
 
+    @pytest.mark.parametrize(
+        "line, expected",
+        [
+            ("f24:n 1 2", "f24:n 1 2 (6 7) 8"),
+            ("f24:n 1 1r", "f24:n 1 1r (6 7) 8"),
+            ("f24:n (1 2)", "f24:n (1 2) (6 7) 8"),
+            ("f24:n 1 2 $ c3", "f24:n 1 2 (6 7) 8 $ c3"),
+            ("f24:n (1 2) $ c3", "f24:n (1 2) (6 7) 8 $ c3"),
+        ],
+    )
+    def test_bins_added_after_parsed_last_bin(self, line, expected):
+        # Regression test: the parsed last bin has no padding after it, so a
+        # bin added after it was glued on ("2(6 7)"), and a comment after it
+        # was kept there too, hiding the new bins in the comment.
+        t = Tally.from_input(line, jit_parse=False)
+        t.add_group(montepy.Cell(number=6), montepy.Cell(number=7))
+        t.add_cell(montepy.Cell(number=8))
+        assert t.mcnp_str() == expected
+        reread = Tally.from_input(t.mcnp_str())
+        assert [g.old_numbers for g in reread.groups][-2:] == [[6, 7], [8]]
+
 
 class TestStarModifier:
     """The ``*`` tally modifier (review feedback, PR #1005). Where it changes

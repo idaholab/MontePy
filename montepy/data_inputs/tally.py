@@ -859,16 +859,27 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
                 bins.nodes[tally_parser._next_key(bins, "run")] = run
             else:
                 tally_parser._append_tally_item(bins, entry)
-        new_last = next(reversed(bins.nodes.values()), None)
+        nodes = list(bins.nodes.values())
+        new_last = nodes[-1] if nodes else None
         if old_last is not None and new_last is not None and new_last is not old_last:
             # The old last entry is gone or moved: the new last entry takes over
             # the padding after it, so a comment at the end of the input isn't
-            # lost.
+            # lost, or written twice, or followed by bins on its line.
             trailing = tally_group._get_trailing_padding(old_last)
             if trailing is not None and any(
                 isinstance(n, syntax_node.CommentNode) for n in trailing.nodes
             ):
                 tally_group._set_trailing_padding(new_last, trailing)
+                if any(node is old_last for node in nodes):
+                    tally_group._set_trailing_padding(
+                        old_last, syntax_node.PaddingNode(" ")
+                    )
+        # An entry that ended the input may have no padding after it, so give it
+        # a space now that another entry follows it.
+        for node in nodes[:-1]:
+            padding = tally_group._get_trailing_padding(node)
+            if padding is None or not padding.format():
+                tally_group._set_trailing_padding(node, syntax_node.PaddingNode(" "))
         self._groups_in_tree = list(self._groups)
 
     @staticmethod
