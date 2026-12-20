@@ -581,7 +581,14 @@ class TallyMultiplierParser(TallyParser):
             ret = p.tally_group_body
         else:
             ret = syntax_node.ListNode("tally group body")
-        ret.append(p.tally_group_item)
+        item = p.tally_group_item
+        # Adjacent shortcuts (e.g. "1r 1r") come as one plain ListNode, which
+        # is flattened, as in tally_numbers.
+        if type(item) is syntax_node.ListNode and item.name != "tally group":
+            for node in item.nodes:
+                ret.append(node)
+        else:
+            ret.append(item)
         return ret
 
     @_("lparen_phrase tally_group_body rparen_phrase")

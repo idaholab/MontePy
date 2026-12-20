@@ -1563,6 +1563,10 @@ class TestShortcuts:
             ),
             ("fm4 ((1.0 26 51 2m) (2.0 -1 3 0.5))", Reaction(51) * Reaction(102)),
             ("fm4 1.0 26 16 2r", Reaction(16) * Reaction(16) * Reaction(16)),
+            # Regression test: two shortcuts in a row in parentheses were kept
+            # as one node, and reading the set raised AttributeError.
+            ("fm4 (1.0 26 16 1r 1r)", Reaction(16) * Reaction(16) * Reaction(16)),
+            ("fm4 1.0 26 16 1r 1r", Reaction(16) * Reaction(16) * Reaction(16)),
         ],
     )
     def test_reaction_list(self, line, expected):
