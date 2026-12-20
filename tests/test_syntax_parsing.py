@@ -1646,6 +1646,17 @@ class TestShortcutListIntegration:
         assert [v.value for v in list_node] == pytest.approx(expected)
         assert list_node.format() == answer
 
+    @pytest.mark.parametrize("in_str, product", [("1 2m", 2), ("3 2m", 6)])
+    def test_shortcut_list_multiply_of_zero_dissolves(_, parser, in_str, product):
+        # A multiply can't start from 0, since its factor would be the product
+        # divided by 0.
+        list_node = parser.parse(Input([in_str], BlockType.DATA).tokenize())
+        values = list(list_node)
+        values[0].value = 0
+        list_node.update_with_new_values(values)
+        assert [v.value for v in list_node] == pytest.approx([0, product])
+        assert list_node.format().split() == ["0", str(product)]
+
     def test_shortcut_list_interpolate(_, parser):
         # try with log interpolate
         input = Input(["1.0 0.01 2ILOG 10"], BlockType.DATA)

@@ -2384,9 +2384,12 @@ class ShortcutNode(ListNode):
             # a start node of our own is a separate value, so it can't be
             # shared with the previous shortcut
             return not self._owns_start and self._can_use_last_node(leading_node, begin)
-        if self._type == Shortcuts.MULTIPLY:
-            return leading_node is not None and len(self) == 1
-        return False
+        # A multiply with only its product shares its start; a jump never does.
+        return (
+            self._type == Shortcuts.MULTIPLY
+            and leading_node is not None
+            and len(self) == 1
+        )
 
     def _num_counted(self, leading_node=None) -> int:
         """How many values this shortcut writes as its count.
@@ -2405,8 +2408,6 @@ class ShortcutNode(ListNode):
         int
             the count; less than 1 if this shortcut encodes no values.
         """
-        if len(self.nodes) == 0:
-            return 0
         if self._type == Shortcuts.JUMP:
             return len(self.nodes)
         shares_start = self._shares_start(leading_node)
