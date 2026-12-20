@@ -90,6 +90,88 @@ class Tallies(NumberedDataWithLinksObjectCollection):
     ):
         super().append(obj, insert_in_data=insert_in_data, **kwargs)
 
+    @args_checked
+    def append_renumber(
+        self,
+        obj: "montepy.data_inputs.tally.Tally",
+        step: ty.PositiveInt = None,
+    ) -> int:
+        """Appends the tally, but renumbers it if its number is in use.
+
+        Unlike :meth:`~montepy.numbered_object_collection.NumberedObjectCollection.append_renumber`,
+        the number goes up by ``step`` until it is free, and ``step`` must be a
+        multiple of 10, so that the tally keeps the trailing digit of its
+        number, which is its tally type. The new number is set with
+        :attr:`~montepy.numbered_mcnp_object.Numbered_MCNP_Object.number`, so the tally is
+        written with it, and its multiplier follows it.
+
+        .. versionadded:: 1.6.0
+
+        Parameters
+        ----------
+        obj : Tally
+            The tally to add.
+        step : ty.PositiveInt, optional
+            The step between the numbers tried. Defaults to :attr:`step`.
+
+        Returns
+        -------
+        int
+            The tally's number.
+
+        Raises
+        ------
+        TypeError
+            If ``obj`` isn't a tally.
+        ValueError
+            If ``step`` isn't a positive multiple of 10.
+        """
+        step = self._step if step is None else step
+        _check_step(self, step)
+        if obj in self:
+            return obj.number
+        obj._unlink_from_collection()
+        number = obj.number
+        while True:
+            try:
+                self.check_number(number)
+                break
+            except NumberConflictError:
+                number += step
+        if number != obj.number:
+            obj.number = number
+        self.append(obj)
+        return number
+
+    @args_checked
+    def extend_renumber(
+        self,
+        other_list: ty.Iterable["montepy.data_inputs.tally.Tally"],
+        step: ty.PositiveInt = None,
+    ):
+        """Extends the collection with the given tallies, renumbering those whose numbers are in use.
+
+        Each tally is added as by :meth:`append_renumber`.
+
+        .. versionadded:: 1.6.0
+
+        Parameters
+        ----------
+        other_list : Iterable[Tally]
+            The tallies to add.
+        step : ty.PositiveInt, optional
+            The step between the numbers tried. Defaults to :attr:`step`.
+
+        Raises
+        ------
+        ValueError
+            If ``step`` isn't a positive multiple of 10.
+        """
+        step = self._step if step is None else step
+        _check_step(self, step)
+        for obj in other_list:
+            self.append_renumber(obj, step)
+
     def _append_linked_hook(self, modifier, insert_in_data=True, **kwargs):
         if modifier not in self._modifiers:
             self._modifiers.append(modifier)

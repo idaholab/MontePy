@@ -77,6 +77,75 @@ class TestTalliesLinking:
             Tallies().append(montepy.Material(number=1))
 
 
+class TestTalliesAppendRenumber:
+    @pytest.fixture
+    def problem(self):
+        # test.imcnp has tallies 1, 2, 4, 6, and 7.
+        return montepy.read_input("tests/inputs/test.imcnp")
+
+    def test_renumbered_tally_is_written_with_new_number(self, problem):
+        # Regression test: append_renumber set the number node directly, so a
+        # tally not yet fully parsed kept its old number in the output, and
+        # the default step of 1 changed its tally type (f4 -> 5).
+        tally = montepy.parse_data("f4:n 1 2 3 5")
+        assert problem.tallies.append_renumber(tally) == 14
+        assert tally.number == 14
+        assert tally.mcnp_str() == "f14:n 1 2 3 5"
+        assert montepy.parse_data(tally.mcnp_str()).number == 14
+        assert tally in problem.tallies
+        assert list(problem.tallies.numbers).count(4) == 1
+
+    def test_explicit_step(self, problem):
+        tally = montepy.parse_data("f4:n 1")
+        assert problem.tallies.append_renumber(tally, 20) == 24
+        assert tally.mcnp_str() == "f24:n 1"
+
+    def test_collection_step(self, problem):
+        problem.tallies.step = 30
+        tally = montepy.parse_data("f4:n 1")
+        assert problem.tallies.append_renumber(tally) == 34
+
+    @pytest.mark.parametrize("step", [1, 5, 15])
+    def test_rejects_step_not_multiple_of_10(self, problem, step):
+        tally = montepy.parse_data("f4:n 1")
+        with pytest.raises(ValueError):
+            problem.tallies.append_renumber(tally, step)
+        assert tally not in problem.tallies
+        assert tally.number == 4
+
+    def test_free_number_kept(self, problem):
+        tally = montepy.parse_data("f14:n 1")
+        assert problem.tallies.append_renumber(tally) == 14
+        assert tally.mcnp_str() == "f14:n 1"
+
+    def test_already_appended(self, problem):
+        tally = problem.tallies[4]
+        assert problem.tallies.append_renumber(tally) == 4
+        assert list(problem.tallies.numbers).count(4) == 1
+
+    def test_multiplier_follows(self, problem):
+        tally = montepy.CellFluxTally()
+        tally.add_cell(problem.cells[1])
+        tally.multiplier = TallyMultiplier()
+        tally.multiplier.add_bin(problem.materials[1] & montepy.Reaction.FISSION)
+        assert problem.tallies.append_renumber(tally) == 14
+        assert tally.multiplier.number == 14
+        assert tally.multiplier.mcnp_str().startswith("FM14 ")
+
+    def test_rejects_non_tally(self, problem):
+        with pytest.raises(TypeError):
+            problem.tallies.append_renumber(montepy.Material(number=1))
+
+    def test_extend_renumber(self, problem):
+        tallies = [montepy.parse_data("f4:n 1"), montepy.parse_data("f6:p 1")]
+        problem.tallies.extend_renumber(tallies)
+        assert [t.mcnp_str() for t in tallies] == ["f14:n 1", "f16:p 1"]
+
+    def test_extend_renumber_rejects_step(self, problem):
+        with pytest.raises(ValueError):
+            problem.tallies.extend_renumber([montepy.parse_data("f4:n 1")], 5)
+
+
 class _Links(NumberedDataWithLinksObjectCollection):
     """Links two kinds of input to tallies, as Tallies will for E, T, FM, etc."""
 
