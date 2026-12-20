@@ -2228,3 +2228,16 @@ class TestDeferredLinks:
         problem.universes[3].number = 33
         for t in (tally, new):
             assert t.mcnp_str().split(None, 1)[1] == "100 (u=33 < 2 < 400)"
+
+    def test_clone_of_unlinked_tally_takes_its_cells_again(self):
+        # Regression test: cloning a tally that wasn't in a problem deep copied
+        # the cells it scored, so adding one of those cells to the clone again
+        # raised NumberConflictError.
+        problem = self.problem()
+        tally = CellFluxTally()
+        tally.add_cell(problem.cells[1], problem.cells[2])
+        new = tally.clone()
+        assert all(cell is problem.cells[cell.number] for cell in new.cells)
+        new.add_cell(problem.cells[1])
+        new.add_group(problem.cells[1], problem.cells[2])
+        assert new.mcnp_str() == "F14 1 2 1 (1 2)"
