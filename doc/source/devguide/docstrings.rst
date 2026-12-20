@@ -7,7 +7,10 @@ Doc Strings
 
 All public (not ``_private``) classes and functions *must* have doc strings.
 Most ``_private`` classes and functions should still be documented for other developers.
-`NumPy's style guide is the standard <https://numpydoc.readthedocs.io/en/latest/format.html>`_ used for MontePy doc strings.
+This includes class attributes, which are documented with a ``#:`` comment before them, even
+when they are private.
+`NumPy's style guide is the standard <https://numpydoc.readthedocs.io/en/latest/format.html>`_ used for MontePy doc strings,
+except for the order of the sections (see `Order of Sections`_).
 
 Mandatory Elements
 ------------------
@@ -18,6 +21,9 @@ Mandatory Elements
 #. Description of return values (can be skipped for None).
 #. ``.. versionadded::``/ ``.. versionchanged::`` information for all new functions and classes. This information can
    be dropped with major releases.
+   The version is the next release, e.g. ``1.6.0`` while ``1.5.x`` is the latest release.
+   Use a pre-release version, e.g. ``1.6.0a1``, only when that pre-release is planned.
+   Don't add a ``versionchanged`` for a change to something that hasn't been released yet.
 #. Example code for showing how to use objects that implement atypical ``__dunders__``, e.g., for ``__setitem__``, ``__iter__``, etc.
 #. `Type hints <https://docs.python.org/3/library/typing.html>`_ on all new or modified functions.
 
@@ -40,7 +46,38 @@ Highly Recommended
 #. A class level "MCNP Manual references" section referencing the user manuals, using the ``.. mcnp-manuals::`` directive (see below).
 
 
-#. An examples code block. These should start with a section header: "Exampes". All code blocks should use `sphinx doctest <https://www.sphinx-doc.org/en/master/usage/extensions/doctest.html>`_.
+#. An examples code block. These should start with a section header: "Examples". All code blocks should use `sphinx doctest <https://www.sphinx-doc.org/en/master/usage/extensions/doctest.html>`_.
+   Any class a user works with directly, and any behavior that isn't obvious from a name,
+   such as what ``in`` checks for a container, should have one.
+   Put it in the class docstring, where users will see it, not only in the docstring of a
+   ``__dunder__`` method.
+
+Order of Sections
+-----------------
+
+The descriptive sections come first, and the reference sections last:
+
+#. The one line description, and any longer description.
+#. ``Examples``.
+#. ``Notes``, and ``See Also``.
+#. ``MCNP Manual references``.
+#. ``.. versionadded::`` and ``.. versionchanged::``.
+#. ``Parameters``.
+#. ``Returns`` or ``Yields``.
+#. ``Raises``.
+
+This differs from NumPy's order, which puts ``Parameters`` first.
+See the `Example`_ below.
+
+Other Conventions
+-----------------
+
+#. Put MCNP names and syntax in code formatting: ````F4````, ````M5````, ````imp:n````.
+#. Don't repeat the docstring of a method a parent class documents, unless it behaves
+   differently. A subclass that only implements it can leave it out, and the documentation
+   uses the parent's.
+#. In the ``Parameters`` and ``Returns`` sections, give the types the signature allows,
+   written the same way, e.g. ``Input | str``.
 
 How to Link to the MCNP Manuals
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -116,6 +153,12 @@ When citing:
 * Check that the link goes to the right place in the PDF.
 * Prefer citing the latest manual version (currently MCNP 6.3.2, ``:manual632:``) that contains the information.
   Where practical also cite the 6.3.1, 6.3.0, and 6.2 manuals. Older manuals are optional.
+* Every statement about how MCNP works, in a docstring, comment, error message, or test, needs a
+  manual that says it.
+  If you can't find it in a manual, don't write it, and don't guess from how another input
+  works.
+* Code that parses an input should accept every form of it the manual allows, including
+  shortcuts, and the tests should cover each one.
 
 The PDF URLs are defined once in ``doc/source/conf.py`` (``MCNP_MANUAL_PDFS``) and listed in ``index.rst``.
 
@@ -191,12 +234,18 @@ Here is the docstrings for :class:`~montepy.cell.Cell`.
 
             Added number parameter
 
+        .. versionchanged:: 1.6.0
+
+            Added ``jit_parse`` parameter
+
         Parameters
         ----------
-        input : Union[Input, str]
+        input : Input | str
             The Input syntax object this will wrap and parse.
         number : int
             The number to set for this object.
+        jit_parse : bool
+            Parse the object just-in-time, when the information is actually needed, if True.
         """
 
         # snip
@@ -204,8 +253,29 @@ Here is the docstrings for :class:`~montepy.cell.Cell`.
         def __init__(
             self,
             input: InitInput = None,
-            number: int = None,
+            number: ty.PositiveInt = None,
+            *,
+            jit_parse: bool = True,
         ):
+
+Writing Docstrings and Guides
+-----------------------------
+
+These apply to docstrings, the user guide (``doc/source/guide/``), and comments.
+
+#. Be short and plain. Say what something is or does, and why when it isn't obvious.
+   Don't restate what the name already says, and don't pad a description with words that say
+   nothing.
+#. MontePy exists so that users don't have to know MCNP's syntax by heart.
+   Examples should use MontePy's objects and names, not raw MCNP numbers or syntax the user
+   would have to look up.
+   Where MontePy has a name for something, such as ``montepy.Particle.NEUTRON``, use it.
+#. In the user guide, load objects from a problem, e.g. ``problem.cells[2]``, rather than making
+   up numbers for new ones.
+   Don't build an example around a specific number when the number doesn't matter.
+#. Use the full class names, not shorthand aliases.
+#. Every example is a doctest, so that it runs in CI and can't silently go wrong.
+#. Show each thing once. The guide shouldn't explain again what an earlier section already showed.
 
 Adding New Objects to the Website
 -----------------------------------

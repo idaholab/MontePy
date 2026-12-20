@@ -111,6 +111,45 @@ You can specify a ``format_type``, which specifies what the data should be treat
 For example :class:`~montepy.SurfaceType` (e.g., ``PZ``) uses ``str`` as its format type,
 whereas :class:`~montepy.data_inputs.lattice.LatticeType` (e.g., ``1`` or ``2``) uses ``int`` is its format type.
 
+Editing the Syntax Tree
+-----------------------
+
+MontePy writes an input back the way the user wrote it: their spacing, comments, capitalization,
+and shortcuts.
+That only works if the tree read from the input is kept and edited, not replaced.
+
+* Change a value by setting the ``value`` of its existing ``ValueNode``.
+  Don't build a new tree, or new nodes, for a part of the input that was read.
+  A rebuilt part loses the user's formatting.
+* Make new nodes only for what is new: an object made from scratch, or an entry the user added.
+  Make them once, store them, and edit them after that.
+  A property that builds a new node every time it is read throws away every edit made to the
+  last one.
+* When only part of a list changes, change those nodes, or the run of values they are in.
+  Don't regenerate the whole list.
+* Something that stands for a part of an input, such as a
+  :class:`~montepy.HalfSpace` for a cell's geometry, is an object built from
+  that part's node, and keeps it.
+  Give it a way to be made from the node, like
+  :meth:`~montepy.HalfSpace.parse_input_node`, as well as from scratch.
+  Made from scratch, it builds its node the first time it is needed.
+  Don't store it as plain numbers or tuples and rebuild the node from them.
+* A ``ValueNode`` made with ``never_pad=True`` gets no space added after it, and isn't padded to
+  the width of the value it replaces.
+  Use it for a value that must touch the text after it, such as the number in ``M4`` or
+  ``F4:n``.
+
+Parse with the Grammar
+^^^^^^^^^^^^^^^^^^^^^^
+
+The structure of an input belongs in its parser (see :ref:`syntax-trees`).
+If the tree doesn't have the structure you need, change the grammar so that it does.
+Don't fix it up afterwards by regrouping tokens, matching brackets by hand, or searching the
+text with regular expressions.
+The parser handles comments, line continuations, and shortcuts that such code misses.
+An input that isn't valid should fail in the parser, with a
+:class:`~montepy.exceptions.ParsingError` that points at the token.
+
 How to ``__str__`` vs ``__repr__``
 ------------------------------------
 All objects must implement ``__str__`` (called by ``str()``),

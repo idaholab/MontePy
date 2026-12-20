@@ -21,32 +21,38 @@ Setting up and Typical Development Workflow
    The easiest way to make this branch is to "create pull request" from github.
    This will create a new branch (though with an unwieldy name) that you can checkout and work on.
 
-#. Run the test cases. MontePy relies heavily on its over 380 tests for the development process.
+#. Run the test cases. MontePy relies heavily on its over 1,500 tests for the development process.
    These are configured so if you run: ``pytest`` from the root of the git repository 
    all tests will be found and ran.
 
 #. Develop test cases. This is especially important if you are working on a bug fix.
    A merge request will not be accepted until it can be shown that a test case can replicate the 
    bug and does in deed fail without the bug fix in place.
-   To achieve this, it is recommended that you commit the test first, and push it to gitlab.
+   To achieve this, it is recommended that you commit the test first, and push it to GitHub.
    This way there will be a record of the CI pipeline failing that can be quickly reviewed as part of the merge request.
 
    MontePy is currently working on migrating from ``unittest`` to ``pytest`` for test fixtures.
    All new tests should use a ``pytest`` architecture.
    Generally unit tests of new features go in the test file with the closest class name. 
-   Integration tests have all been dumped in ``tests/test_integration.py``. 
-   For integration tests you can likely use the ``tests/inputs/test.imcnp`` input file.
-   This is pre-loaded as an :class:`~montepy.mcnp_problem.MCNP_Problem` stored as: ``self.simple_problem``.
-   If you need to mutate it at all you must first make a ``copy.deepcopy`` of it.
+   Integration tests go in ``tests/test_*integration.py``.
+   For integration tests you can likely use the ``tests/inputs/test.imcnp`` input file,
+   loaded in a fixture, and copied with :meth:`~montepy.MCNP_Problem.clone` before a test changes it.
+   See :doc:`devguide/testing_standards`.
 
-#. Write the code.
+#. Write the code. Read the :doc:`developing` pages for the parts you're changing first,
+   and use the machinery they describe.
 
-#. Document all new classes and functions. MontePy uses `Sphinx docstrings <https://sphinx-rtd-tutorial.readthedocs.io/en/latest/docstrings.html>`_.
+#. Document all new classes and functions, following :doc:`devguide/docstrings`,
+   with ``.. versionadded::`` for the next release.
+
+#. Update the copyright year at the top of each file you changed (see :doc:`devguide/contributing`).
 
 #. Format the code with ``black``. You can simply run ``black montepy tests``
 
-#. Add more test cases as necessary. The merge request should show you the code coverage.
-   The general goal is near 100\% coverage.
+#. Add more test cases as necessary. Coveralls reports the coverage on the pull request.
+   The rule is 100\% patch coverage, with no newly uncovered code:
+   every line the pull request adds or changes must be covered,
+   and no line that was covered on ``develop`` may become uncovered.
 
 #. Update the documentation. Read the "Getting Started" guide and the "Developer's Guide", and see if any information there should be updated.
    If you expect the feature to be commonly used it should be mentioned in the getting started guide.
@@ -80,6 +86,8 @@ Merge Checklist
 Here are some common issues to check before approving a merge request.
 
 #. If this is a bug fix did the new testing fail without the fix?
+#. Is the patch coverage 100\%, with no newly uncovered code?
+#. Do the new and changed public APIs have ``.. versionadded::`` or ``.. versionchanged::`` for the next release?
 #. Were the authors and credits properly updated?
 #. Check also the authors in ``pyproject.toml``
 #. Is this merge request tied to an issue?

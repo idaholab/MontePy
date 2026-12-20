@@ -4,6 +4,14 @@ Read `.github/copilot-instructions.md` first. It is the shared guide for all
 coding agents. Keep it up to date rather than repeating it here. The developer guides are
 `doc/source/dev_standards.rst` and `doc/source/dev_checklist.rst`.
 
+Before writing code, read the guide (`doc/source/devguide/`) for the part you're changing.
+MontePy already has machinery for most common jobs. Use it rather than writing your own:
+
+- Links between objects, renumbering, and finding the objects that refer to another:
+  `devguide/linking.rst`.
+- Editing an input's syntax tree, and new `MCNP_Object` subclasses: `devguide/mcnp_object.rst`.
+- Collections: `devguide/collections_dev.rst`.
+
 ## Pull requests and issues
 
 **Do not create pull requests or issues through the API or CLI** (`gh pr create`,
@@ -39,6 +47,13 @@ templates will be summarily closed.
 ## Testing
 
 - A bug fix needs a regression test that fails without the fix. Confirm that it does.
+- 100% patch coverage, with no newly uncovered code: every line a change adds or modifies
+  must be run by a test, and no line the tests ran on `develop` may become uncovered,
+  e.g. because a test stopped reaching it. Check with `coverage run -m pytest` and
+  `coverage report`. Don't add fallbacks for states the code can't reach to get there:
+  delete them.
+- Follow `doc/source/devguide/testing_standards.rst`: load problems from `tests/inputs/`
+  in fixtures, check the written MCNP text, and cover every form of the syntax.
 - `cd doc && make doctest` writes `doc/bar.imcnp` and `doc/foo_bar.imcnp`.
   Delete them; don't commit them.
 
@@ -52,3 +67,14 @@ templates will be summarily closed.
   padding.
 - A newly built `ValueNode` gets padding after it. Watch for values being
   glued together or split apart where MCNP needs them adjacent.
+- Edit the nodes that were read; don't rebuild a tree or regenerate a list. Rebuilding
+  loses the user's spacing, comments, and shortcuts.
+- Give the parser the structure you need by changing the grammar. Don't regroup tokens
+  or search the text afterwards.
+
+## Docs and releases
+
+- `.. versionadded::` and `.. versionchanged::` use the next release, not a pre-release,
+  unless the maintainers say one is planned.
+- Copyright headers list only the years a file was written to: add the current year when
+  you change a file. See `doc/source/devguide/contributing.rst`.

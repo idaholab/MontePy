@@ -67,6 +67,7 @@ Nearly all classes that are necessary are now implemented.
    devguide/syntax_trees
    devguide/mcnp_object
    devguide/collections_dev
+   devguide/linking
    devguide/cell_modifier
    devguide/pointers_generators
 
