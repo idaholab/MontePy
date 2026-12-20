@@ -691,6 +691,13 @@ def test_object_comments_are_collection(simple_problem):
     assert len(cell.comments.search(re.compile(r"(?i)HIDDEN"))) == 1
 
 
+def test_object_search(simple_problem):
+    assert simple_problem.cells[3].search("1005")
+    assert not simple_problem.cells[3].search("9999")
+    # An object made from scratch has no input text to search.
+    assert not montepy.Cell(number=1).search("1")
+
+
 def test_problem_linker():
     cell = montepy.Cell()
     with pytest.raises(TypeError):
