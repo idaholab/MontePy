@@ -84,19 +84,20 @@ class Fill(CellModifierInput):
     def _parse_data_tree(self):
         self._old_numbers = []
         values = self.data
+        try:
+            values.convert_to_int()
+        except ValueError as e:
+            raise MalformedInputError(
+                input,
+                f"Cell fill must be set to a valid universe, {values.format()} was given",
+            ) from e
         for value in values:
-            try:
-                value.convert_to_int()
-                if value.value is not None:
-                    assert value.value >= 0
-                    self._old_numbers.append(value)
-                else:
-                    self._old_numbers.append(value)
-            except (ValueError, AssertionError) as e:
+            if value.value is not None and value.value < 0:
                 raise MalformedInputError(
                     input,
                     f"Cell fill must be set to a valid universe, {value} was given",
                 )
+            self._old_numbers.append(value)
 
     def _generate_default_cell_tree(self):
         classifier = syntax_node.ClassifierNode()
@@ -226,6 +227,12 @@ class Fill(CellModifierInput):
                     f"Min: {min_val}, Max: {max_val}, Input: {value.format()}"
                 )
         self._old_numbers = np.zeros(self._sizes, dtype=np.dtype(int))
+        try:
+            value["data"]["universes"].convert_to_int()
+        except ValueError as e:
+            raise ValueError(
+                f"Values provided must be valid universes. {value['data']['universes'].format()} given."
+            ) from e
         words = iter(value["data"]["universes"])
         new_nodes = []
         for k in self._axis_range(2):
@@ -242,7 +249,6 @@ class Fill(CellModifierInput):
                             val = self._generate_default_node(int, None)
                             new_nodes.append(val)
                         else:
-                            val.convert_to_int()
                             assert val.value >= 0
                         self._old_numbers[i][j][k] = val.value if val.value else 0
                     except (ValueError, AssertionError) as e:

@@ -739,7 +739,8 @@ def test_universe_renumber_interpolate_fill():
     problem = _read_interpolate_fill_problem()
     problem.cells[5].fill.universes  # link the lattice fill before renumbering
     problem.universes[2].number = 20
-    output = problem.cells[5].format_for_mcnp_input(problem.mcnp_version)
+    with pytest.warns(LineExpansionWarning):
+        output = problem.cells[5].format_for_mcnp_input(problem.mcnp_version)
     assert "20" in "".join(output)
     assert "3.0" not in "".join(output)
     assert "2I" not in "".join(output)
@@ -805,3 +806,24 @@ def test_universe_renumber_fill_shortcuts_round_trip(fill, size, old_number, exp
         new_problem = montepy.read_input(fh)
     unis = new_problem.cells[5].fill.universes
     assert [u.number for u in unis[:, 0, 0]] == expected
+
+
+@pytest.mark.parametrize("in_str", ["fill 1 1.5 2", "fill 1 -3"])
+def test_fill_data_block_bad_universe(in_str):
+    with pytest.raises(MalformedInputError):
+        Fill(Input([in_str], BlockType.DATA), jit_parse=False)
+
+
+@pytest.mark.parametrize("universes", ["1.5 2", "-1 2"])
+def test_fill_matrix_bad_universe(universes):
+    in_str = f"""fill bad universes
+1 0 -1 lat=1 fill=0:1 0:0 0:0 {universes} imp:n=1
+
+1 so 5
+
+mode n
+"""
+    with io.StringIO(in_str) as fh:
+        problem = montepy.read_input(fh)
+    with pytest.raises(ValueError):
+        problem.cells[1].fill.universes

@@ -1440,6 +1440,81 @@ class TestShortcutListIntegration:
         assert list(list_node) == values
         assert len(list_node._shortcuts[0].nodes) == 5
 
+    @pytest.mark.parametrize(
+        "input_str, index, new_value, expected",
+        [
+            # interpolate
+            ("1 2I 4 0", 0, 20, [20, 2, 3, 4, 0]),
+            ("1 2I 4 0", 1, 20, [1, 20, 3, 4, 0]),
+            ("1 2I 4 0", 2, 20, [1, 2, 20, 4, 0]),
+            ("1 2I 4 0", 3, 20, [1, 2, 3, 20, 0]),
+            ("1 2I 4 0", 4, 20, [1, 2, 3, 4, 20]),
+            # multiply is only valid with a whole multiplier
+            ("1 2M 4", 0, 20, [20, 2, 4]),
+            ("1 2M 4", 1, 20, [1, 20, 4]),
+            ("2 2M 2", 0, 3, [3, 4, 2]),
+            # repeat
+            ("1 2R 4", 0, 20, [20, 1, 1, 4]),
+            ("1 2R 4", 3, 20, [1, 1, 1, 20]),
+        ],
+    )
+    def test_shortcut_list_update_changed_value(
+        _, parser, input_str, index, new_value, expected
+    ):
+        # ints so that fractional multipliers, and floats are invalid
+        list_node = parser.parse(Input([input_str], BlockType.DATA).tokenize())
+        list_node.convert_to_int()
+        values = list(list_node)
+        values[index].value = new_value
+        list_node.update_with_new_values(values)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", LineExpansionWarning)
+            output = list_node.format()
+        assert "." not in output
+        assert not re.search(r"(^|\s)(-\d+|0)I", output)
+        assert [v.value for v in list_node] == expected
+        # must be valid input that means the same thing
+        new_node = parser.parse(Input([output], BlockType.DATA).tokenize())
+        assert [v.value for v in new_node] == pytest.approx(expected)
+
+    def test_shortcut_list_update_changed_value_float(_, parser):
+        # a float list can't be told to write ints, but must stay valid
+        list_node = parser.parse(Input(["1 2I 4 0"], BlockType.DATA).tokenize())
+        values = list(list_node)
+        values[2].value = 9.5
+        list_node.update_with_new_values(values)
+        new_node = parser.parse(Input([list_node.format()], BlockType.DATA).tokenize())
+        assert [v.value for v in new_node] == pytest.approx([1, 2, 9.5, 4, 0])
+
+    def test_shortcut_list_convert_to_int(_, parser):
+        list_node = parser.parse(Input(["1 2I 4 3R 2 2M"], BlockType.DATA).tokenize())
+        list_node.convert_to_int()
+        for node in list_node:
+            assert node.type is int
+        interp = list_node._shortcuts[0]
+        assert [n.token for n in interp._generated] == ["2", "3"]
+        assert interp._data_type is int
+        assert list_node.format().strip() == "1 2I 4 3R 2 2M"
+
+    def test_shortcut_list_convert_to_int_fractional(_, parser):
+        list_node = parser.parse(Input(["1 1I 2"], BlockType.DATA).tokenize())
+        with pytest.raises(ValueError):
+            list_node.convert_to_int()
+
+    @pytest.mark.parametrize(
+        "new_base, shortcut_len", [(7, 2), (3, 1)]  # 14 is a multiple of 7, not 3
+    )
+    def test_shortcut_list_multiply_new_base(_, parser, new_base, shortcut_len):
+        list_node = parser.parse(Input(["5 7 2M 4"], BlockType.DATA).tokenize())
+        list_node.convert_to_int()
+        values = list(list_node)
+        # replace the base so the multiply is found from the product
+        values[1] = syntax_node.ValueNode(str(new_base), int)
+        list_node.update_with_new_values(values)
+        shortcuts = list_node._shortcuts
+        assert len(shortcuts) == (1 if shortcut_len == 2 else 0)
+        assert [v.value for v in list_node] == [5, new_base, 14, 4]
+
 
 class TestSyntaxParsing:
     def testCardInit(self):
