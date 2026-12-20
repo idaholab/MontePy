@@ -18,7 +18,7 @@ class Element(SingletonGroup):
 
     Parameters
     ----------
-    Z : int
+    Z : ty.PositiveInt
         the Z number of the element
 
     Raises

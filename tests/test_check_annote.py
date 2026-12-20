@@ -167,3 +167,84 @@ def test_negative(val, raise_error):
 
 # for delayed import
 from montepy import Cell
+
+
+@cv.args_checked
+def iterable_passthrough(a: Iterable[int]):
+    return a
+
+
+@cv.args_checked
+def union_iterable_passthrough(a: Iterable[int] | str):
+    return a
+
+
+def _no_constraint(func_name, name, value):
+    pass
+
+
+@cv.args_checked
+def annotated_iterable_passthrough(
+    a: typing.Annotated[Iterable[int], _no_constraint] = None,
+):
+    return a
+
+
+@cv.args_checked
+def kwonly_iterable_passthrough(*, a: Iterable[int]):
+    return a
+
+
+@cv.args_checked
+def list_passthrough(a: list[int]):
+    return a
+
+
+@cv.args_checked
+def bare_iterable_passthrough(a: Iterable):
+    return a
+
+
+@pytest.mark.parametrize(
+    "func",
+    [
+        iterable_passthrough,
+        union_iterable_passthrough,
+        lambda a: annotated_iterable_passthrough(a),
+        lambda a: kwonly_iterable_passthrough(a=a),
+    ],
+)
+def test_iterator_not_consumed(func):
+    assert list(func(i for i in [1, 2, 3])) == [1, 2, 3]
+    assert list(func(iter([1, 2, 3]))) == [1, 2, 3]
+    assert list(func(map(int, "123"))) == [1, 2, 3]
+
+
+def test_iterator_bad_item_still_rejected():
+    with pytest.raises(TypeError):
+        iterable_passthrough(i for i in [1, "a"])
+
+
+def test_reiterable_passed_unchanged():
+    value = (1, 2, 3)
+    assert iterable_passthrough(value) is value
+    value = range(3)
+    assert iterable_passthrough(value) is value
+
+
+def test_iterator_not_accepted_as_list():
+    with pytest.raises(TypeError):
+        list_passthrough(i for i in [1, 2, 3])
+
+
+def test_bare_iterable_iterator_passed_unchanged():
+    # No item type, so nothing is iterated, and the iterator is passed on as is.
+    gen = (i for i in [1, 2, 3])
+    assert bare_iterable_passthrough(gen) is gen
+
+
+def test_problem_cells_from_generator():
+    problem = montepy.read_input("tests/inputs/test.imcnp")
+    cells = list(problem.cells)
+    problem.cells = (cell for cell in cells)
+    assert list(problem.cells) == cells

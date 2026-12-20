@@ -1,6 +1,8 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 
+import re
+
 import montepy.types as ty
 from typing import Generator
 import numpy as np
@@ -14,6 +16,40 @@ from montepy.input_parser.block_type import BlockType
 from montepy.input_parser import syntax_node
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 import montepy.types as ty
+
+
+def _cell_text_may_set_universe(cell: montepy.Cell, number: ty.Integral) -> bool:
+    """Whether an unparsed cell's text may put it in universe ``number``.
+
+    A cell is put in a universe by its ``U=n`` parameter, with ``U=-n`` for a
+    cell that isn't truncated by a higher-level cell (:manual631sub:`5.5.5.1`).
+    This matches ``U``, then an optional ``=``, then the number, as whole
+    words, ignoring case. Only the ``U`` parameter is matched, so ``IMP:N=1``
+    doesn't make every cell a candidate for universe 1. Spaces, line breaks
+    and ``&`` continuations are allowed around the ``=``.
+
+    This can only rule out a cell. A cell in a universe from a data-block
+    ``U`` input doesn't name it in its own text, so callers check that first.
+
+    Parameters
+    ----------
+    cell : Cell
+        The unparsed cell to check.
+    number : ty.Integral
+        The universe number.
+
+    Returns
+    -------
+    bool
+        ``False`` if the cell's text can't put it in this universe.
+    """
+    if cell._input is None:
+        return False
+    pattern = re.compile(
+        rf"(?<![\w:,])u[\s&]*=?[\s&]*[+-]?0*{abs(number)}(?!\w)",
+        re.IGNORECASE,
+    )
+    return pattern.search("\n".join(cell._input.input_lines)) is not None
 
 
 class Universe(Numbered_MCNP_Object):
@@ -38,7 +74,7 @@ class Universe(Numbered_MCNP_Object):
 
     Parameters
     ----------
-    number : int
+    number : ty.NonNegativeInt
         The number for the universe, must be ≥ 0
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -48,7 +84,7 @@ class Universe(Numbered_MCNP_Object):
 
     @staticmethod
     def _parent_collections():
-        return (("cells", "universe", False),)
+        return (("cells", "universe", False), ("tallies", "groups", True))
 
     @args_checked
     def __init__(self, number: ty.NonNegativeInt, *, jit_parse: bool = False):
@@ -81,15 +117,33 @@ class Universe(Numbered_MCNP_Object):
     def cells(self) -> Generator[montepy.Cell, None, None]:
         """A generator of the cell objects in this universe.
 
+        .. versionchanged:: 1.6.0
+            Finds unparsed cells put in this universe by a data-block ``U``
+            input, and parses only the unparsed cells whose ``U`` parameter
+            may name this universe.
+
         Returns
         -------
         Generator[montepy.Cell, None, None]
             a generator returning every cell in this universe.
         """
-        if self._problem:
-            for cell in self._problem.cells:
-                if cell.universe == self:
-                    yield cell
+        if not self._problem:
+            return
+        for cell in self._problem.cells:
+            if hasattr(cell, "_not_parsed"):
+                # Set from a data-block U input without parsing the cell.
+                universe = getattr(cell._universe, "_universe", None)
+                if universe is not None:
+                    if universe == self:
+                        yield cell
+                    continue
+                # A cell without a U parameter is in universe 0.
+                if self.number != 0 and not _cell_text_may_set_universe(
+                    cell, self.number
+                ):
+                    continue
+            if cell.universe == self:
+                yield cell
 
     @property
     def filled_cells(self) -> Generator[montepy.Cell, None, None]:
@@ -104,7 +158,7 @@ class Universe(Numbered_MCNP_Object):
             yield from []
             return
 
-        for cell in self._problem.cells:
+        for cell in self._possible_referrers(self._problem.cells):
             if cell.fill:
                 if cell.fill.universes is not None:
                     if np.any(cell.fill.universes.flatten() == self):
@@ -160,7 +214,7 @@ class Universe(Numbered_MCNP_Object):
                     and uni_inp._parked_value.value == self.number
                 ):
                     cells_to_claim.append(cell)
-                elif cell.search(str(self.number)):
+                elif _cell_text_may_set_universe(cell, self.number):
                     cell.full_parse()
                     # Use cell._universe after full_parse (not uni_inp, which is the
                     # old blank JIT proxy with no key/value info and old_number=0).
@@ -169,9 +223,17 @@ class Universe(Numbered_MCNP_Object):
         self.soft_claim(cells_to_claim)
 
     @property
-    def old_number(self):
-        """Original universe number from the input file."""
-        return self._number
+    def old_number(self) -> int:
+        """Original universe number from the input file.
+
+        .. versionchanged:: 1.6.0
+            Returns the number, as documented, instead of its ``ValueNode``.
+
+        Returns
+        -------
+        int
+        """
+        return self._number.value
 
     def _update_values(self):
         pass

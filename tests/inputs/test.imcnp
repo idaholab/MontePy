@@ -107,6 +107,7 @@ f2:p 1005
 fc4  2-group flux
 f4:n 1 2 3
 e4   0.625e-6
+fm4 (1.0 2 103:107)
 f6:p 1
 f7 1
 C execution

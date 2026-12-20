@@ -281,7 +281,7 @@ class HalfSpace:
     def remove_duplicate_surfaces(
         self,
         deleting_dict: dict[
-            int,
+            ty.PositiveInt,
             tuple[
                 montepy.surfaces.Surface | montepy.Cell,
                 montepy.surfaces.Surface | montepy.Cell,
@@ -299,7 +299,7 @@ class HalfSpace:
 
         Parameters
         ----------
-        deleting_dict : dict[int, tuple[Surface, Surface]]
+        deleting_dict : dict[ty.PositiveInt, tuple[Surface, Surface]]
             a dict of the surfaces to delete, mapping the old surface to
             the new surface to replace it. The keys are the number of
             the old surface. The values are a tuple of the old surface,
@@ -667,7 +667,7 @@ class HalfSpace:
     def _generate_default_tree(self):
         pass
 
-    def format_for_mcnp_input(self, mcnp_version: tuple[int, int, int]) -> list[str]:
+    def format_for_mcnp_input(self, mcnp_version: ty.VersionType) -> list[str]:
         """Creates a list of strings representing this geometry as it would
         appear in a cell definition.
 
@@ -675,7 +675,7 @@ class HalfSpace:
 
         Parameters
         ----------
-        mcnp_version : tuple[int, int, int]
+        mcnp_version : ty.VersionType
             The tuple for the MCNP version that must be exported to.
 
         Returns
@@ -688,7 +688,7 @@ class HalfSpace:
             self.node.format().strip(), mcnp_version, True
         )
 
-    def mcnp_str(self, mcnp_version: tuple[int, int, int] = None) -> str:
+    def mcnp_str(self, mcnp_version: ty.VersionType = None) -> str:
         """Returns a string of this geometry as it would appear in a cell definition.
 
         .. versionadded:: 1.6.0
@@ -708,7 +708,7 @@ class HalfSpace:
 
         Parameters
         ----------
-        mcnp_version : tuple[int, int, int]
+        mcnp_version : ty.VersionType
             The tuple for the MCNP version that must be exported to.
             Defaults to the version of the problem this geometry's cell
             belongs to, or ``montepy.MCNP_VERSION``.
@@ -788,7 +788,7 @@ class UnitHalfSpace(HalfSpace):
 
     Parameters
     ----------
-    divider : int, Cell, Surface
+    divider : ty.PositiveInt, Cell, Surface
         the divider object
     side : bool
         which side the divider is on. For Cells this will be True.
@@ -995,7 +995,7 @@ class UnitHalfSpace(HalfSpace):
     def remove_duplicate_surfaces(
         self,
         deleting_dict: dict[
-            int,
+            ty.PositiveInt,
             tuple[montepy.surfaces.surface.Surface, montepy.surfaces.surface.Surface],
         ],
     ):
@@ -1010,7 +1010,7 @@ class UnitHalfSpace(HalfSpace):
 
         Parameters
         ----------
-        deleting_dict : dict[int, tuple[Surface, Surface]]
+        deleting_dict : dict[ty.PositiveInt, tuple[Surface, Surface]]
             a dict of the surfaces to delete, mapping the old surface to
             the new surface to replace it. The keys are the number of
             the old surface. The values are a tuple of the old surface,

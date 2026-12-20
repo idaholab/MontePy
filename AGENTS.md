@@ -35,6 +35,12 @@ templates will be summarily closed.
 - Cite the manual in docstrings with the custom roles in `doc/source/conf.py`.
   The rules for choosing a role (manual, section, subsection, etc.) and for
   what to cite are in `doc/source/dev_standards.rst`. Read and follow them.
+- Call an entry in an MCNP input file an **input** (an `F4` input, an `FM` input, an
+  `M5` input), not a **card**. This applies to code, docstrings, comments, warnings,
+  error messages, tests, and commit messages. The MCNP manuals say "card", a holdover
+  from punched cards. MontePy's API says input (`Input`, `DataInputAbstract`,
+  `montepy.data_inputs`), and its docs should match it. Keep the manual's wording
+  when quoting it.
 
 ## Testing
 

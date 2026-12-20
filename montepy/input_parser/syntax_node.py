@@ -663,7 +663,7 @@ class PaddingNode(SyntaxNodeBase):
 
         Parameters
         ----------
-        i : int
+        i : ty.Integral
             the index of the element to check.
 
         Returns
@@ -984,7 +984,7 @@ class ValueNode(SyntaxNodeBase):
     ----------
     token : str
         the original token for the ValueNode.
-    token_type : type
+    token_type : type[int] | type[float] | type[str]
         the type for the ValueNode.
     padding : PaddingNode
         the padding for this node.
@@ -1091,11 +1091,11 @@ class ValueNode(SyntaxNodeBase):
 
         Parameters
         ----------
-        enum_class : type
+        enum_class : type[enum.Enum]
             the class for the enum to use.
         allow_none : bool
             Whether or not to allow None as a value.
-        format_type : type
+        format_type : type[int] | type[float] | type[str]
             the base data type to format this ValueNode as.
         switch_to_upper : bool
             Whether or not to convert a string to upper case before
@@ -1505,7 +1505,7 @@ class ValueNode(SyntaxNodeBase):
 
         Returns
         -------
-        type
+        type[int] | type[float] | type[str] | type[enum.Enum]
             the class for the value of this node.
         """
         return self._type
@@ -1792,6 +1792,33 @@ class ListNode(SyntaxNodeBase):
         ):
             self._nodes.pop()
             self._shortcuts.pop()
+        self._dissolve_degenerate_shortcuts()
+
+    def _has_changed_values(self) -> bool:
+        """Whether any value in this list differs from what was parsed.
+
+        Jumps (no value) don't count as changed.
+        """
+        return any(v.value is not None and v._value_changed for v in self)
+
+    def _dissolve_degenerate_shortcuts(self):
+        """Replace any shortcut left encoding no values with its plain values.
+
+        A changed value can leave a shortcut holding too few values to
+        expand, which would otherwise be written as e.g. ``1 0r`` or
+        ``1 0i 2``.
+        """
+        i = 0
+        while i < len(self._nodes):
+            node = self._nodes[i]
+            previous = self._nodes[i - 1] if i > 0 else None
+            leading = previous if isinstance(previous, ShortcutNode) else None
+            if isinstance(node, ShortcutNode) and node._is_degenerate(leading):
+                self._shortcuts.remove(node)
+                self._nodes[i : i + 1] = node.nodes
+                i += len(node.nodes)
+            else:
+                i += 1
 
     def _expand_shortcuts(self, new_vals, new_vals_cache):
         """Expands the existing shortcuts, and tries to "zip out" and consume their neighbors.
@@ -2246,7 +2273,7 @@ class ShortcutNode(ListNode):
         if last_val.value is None:
             raise ValueError(f"Multiply cannot follow a jump. Given: {list(p)}")
         self._nodes.append(copy.deepcopy(last_val))
-        self.nodes[-1].value *= mult_val
+        self.nodes[-1].value = self._to_data_type(self.nodes[-1].value * mult_val)
 
     def _expand_jump(self, p):
         try:
@@ -2300,15 +2327,116 @@ class ShortcutNode(ListNode):
                 new_val = 10 ** (begin + spacing * (i + 1))
             else:
                 new_val = begin + spacing * (i + 1)
-            self.append(
-                ValueNode(
-                    str(self._data_type(new_val)), self._data_type, never_pad=True
-                )
-            )
+            self.append(ValueNode(str(self._to_data_type(new_val)), self._data_type))
         self._begin = begin
         self._end = end
         self._spacing = spacing
         self.append(p.number_phrase)
+
+    def _to_data_type(self, value):
+        """Convert an expanded value to this shortcut's data type.
+
+        For ``int``, the value is rounded rather than truncated, so floating
+        point error (e.g. ``1 2ilog 1000`` giving 99.99...) can't silently
+        produce the wrong integer, and a non-integral value is an error.
+
+        Parameters
+        ----------
+        value : ty.Real
+            the expanded value.
+
+        Returns
+        -------
+        int | float
+        """
+        if self._data_type is int:
+            rounded = round(value)
+            if not math.isclose(value, rounded, rel_tol=rel_tol, abs_tol=abs_tol):
+                raise ValueError(
+                    f"Shortcut expands to non-integer value {value}, but integers "
+                    "are required here."
+                )
+            return rounded
+        return self._data_type(value)
+
+    def _shares_start(self, leading_node=None) -> bool:
+        """Whether this shortcut takes its start from the shortcut before it.
+
+        For example, the repeat in ``1 2i 4 2r`` repeats the ``4`` that ends
+        the interpolate, so it doesn't write a start value of its own.
+
+        Parameters
+        ----------
+        leading_node : ShortcutNode, optional
+            the shortcut immediately before this one, if any.
+
+        Returns
+        -------
+        bool
+            True if the start value isn't written by this shortcut.
+        """
+        if self._type == Shortcuts.REPEAT:
+            return self._can_use_last_node(leading_node)
+        if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
+            begin = self._begin
+            if self._type == Shortcuts.LOG_INTERPOLATE:
+                begin = 10**begin
+            # a start node of our own is a separate value, so it can't be
+            # shared with the previous shortcut
+            return not self._owns_start and self._can_use_last_node(leading_node, begin)
+        # A multiply with only its product shares its start; a jump never does.
+        return (
+            self._type == Shortcuts.MULTIPLY
+            and leading_node is not None
+            and len(self) == 1
+        )
+
+    def _num_counted(self, leading_node=None) -> int:
+        """How many values this shortcut writes as its count.
+
+        This is the ``n`` of ``nR``, ``nI``, ``nILOG`` and ``nJ``. A multiply
+        counts the one value it makes. Values written explicitly, such as an
+        interpolate's start and end, aren't counted.
+
+        Parameters
+        ----------
+        leading_node : ShortcutNode, optional
+            the shortcut immediately before this one, if any.
+
+        Returns
+        -------
+        int
+            the count; less than 1 if this shortcut encodes no values.
+        """
+        if self._type == Shortcuts.JUMP:
+            return len(self.nodes)
+        shares_start = self._shares_start(leading_node)
+        if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
+            # the end is always written; the start too, unless shared
+            if shares_start:
+                num_extra = 2 if hasattr(self, "_has_pseudo_start") else 1
+            else:
+                num_extra = 2
+        else:
+            num_extra = 0 if shares_start else 1
+        return len(self.nodes) - num_extra
+
+    def _is_degenerate(self, leading_node=None) -> bool:
+        """Whether this shortcut, as currently filled, encodes no values.
+
+        Parameters
+        ----------
+        leading_node : ShortcutNode, optional
+            the shortcut immediately before this one, if any, as in
+            :meth:`ListNode.format`.
+
+        Returns
+        -------
+        bool
+            True if this would format as e.g. ``0r``, ``0i``, or a
+            multiply with nothing to multiply.
+        """
+        return self._num_counted(leading_node) < 1
 
     def _can_consume_node(self, node, direction, last_edge_shortcut=False):
         """If it's possible to consume this node.
@@ -2317,7 +2445,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
         last_edge_shortcut : bool
             Whether the previous node in the list was part of a
@@ -2364,6 +2492,15 @@ class ShortcutNode(ListNode):
                     self._full = True
                 return True
             if len(self.nodes) == 1 and not self._full:
+                start, end = (
+                    (self.nodes[0], node) if direction == 1 else (node, self.nodes[0])
+                )
+                if start.value == 0:
+                    return False
+                # An integer entry needs an integer factor, since integers must be
+                # entered where integer input is required (6.3.1 4.4.5.1).
+                if start.type is int and end.value % start.value != 0:
+                    return False
                 return True
         return False
 
@@ -2374,7 +2511,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
 
         Returns
@@ -2408,7 +2545,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode
             the node to consume
-        direction : int
+        direction : ty.Integral
             the direct to go in. Must be in {-1, 1}
         last_edge_shortcut : bool
             Whether or the previous node in the list was part of a
@@ -2476,7 +2613,7 @@ class ShortcutNode(ListNode):
         ----------
         node : ValueNode, ShortcutNode
             the previous node to test.
-        start : float
+        start : ty.Real
             the starting value for this node (specifically for
             interpolation)
 
@@ -2498,14 +2635,11 @@ class ShortcutNode(ListNode):
         return math.isclose(start, value)
 
     def _format_repeat(self, leading_node=None):
-
-        if self._can_use_last_node(leading_node):
+        if self._shares_start(leading_node):
             first_val = ""
-            num_extra = 0
         else:
             first_val = self.nodes[0].format()
-            num_extra = 1
-        num_repeats = len(self.nodes) - num_extra
+        num_repeats = self._num_counted(leading_node)
         self._num_node.value = num_repeats
         if len(self._original) >= 2 and "r" in self._original[1]:
             r = "r"
@@ -2523,7 +2657,7 @@ class ShortcutNode(ListNode):
 
     def _format_multiply(self, leading_node=None):
         # Multiply doesn't usually consume other nodes
-        if leading_node is not None and len(self) == 1:
+        if self._shares_start(leading_node):
             first_val = leading_node.nodes[-1]
             first_val_str = ""
         else:
@@ -2537,20 +2671,12 @@ class ShortcutNode(ListNode):
         return f"{first_val_str.format()}{self._num_node.format()}{m}"
 
     def _format_interpolate(self, leading_node=None):
-        begin = self._begin
-        if self.type == Shortcuts.LOG_INTERPOLATE:
-            begin = 10**begin
-        # a start node of our own is a separate value, so it can't be shared with the previous shortcut
-        if not self._owns_start and self._can_use_last_node(leading_node, begin):
+        if self._shares_start(leading_node):
             start = ""
-            num_extra_nodes = 1
-            if hasattr(self, "_has_pseudo_start"):
-                num_extra_nodes += 1
         else:
             start = self.nodes[0]
-            num_extra_nodes = 2
         end = self.nodes[-1]
-        num_interp = len(self.nodes) - num_extra_nodes
+        num_interp = self._num_counted(leading_node)
         self._num_node.value = num_interp
         interp = "I"
         can_match = False
@@ -2642,6 +2768,23 @@ class ClassifierNode(SyntaxNodeBase):
     def particles(self, part):
         self.append(part)
         self._particles = part
+
+    @staticmethod
+    def _empty_modifier() -> ValueNode:
+        """Make the modifier node for a classifier without a modifier.
+
+        A classifier always has a modifier node, so that one can be added later.
+        This node has no token, so adding a modifier, e.g. ``F6`` to ``+F6``, isn't
+        a line expansion.
+
+        Returns
+        -------
+        ValueNode
+            An empty modifier that is never padded.
+        """
+        node = ValueNode(None, str, never_pad=True)
+        node.value = ""
+        return node
 
     @property
     def modifier(self):
