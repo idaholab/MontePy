@@ -200,19 +200,13 @@ class _MultiplierItem:
     def _last_value_node(cls, nodes) -> syntax_node.ValueNode | None:
         """The last :class:`ValueNode` written in ``nodes``, or ``None`` if they end in
         padding, such as a closing parenthesis."""
-        for node in reversed(list(nodes)):
-            if isinstance(node, syntax_node.ValueNode):
-                return node
-            if isinstance(node, syntax_node.PaddingNode):
-                return None
-            if isinstance(node, syntax_node.ListNode):
-                children = node.nodes
-            elif isinstance(node, syntax_node.SyntaxNode):
-                children = node.nodes.values()
-            else:
-                return None
-            if children:
-                return cls._last_value_node(children)
+        # An FM input's tree only holds values, padding, and lists of them,
+        # such as groups and shortcuts.
+        last = list(nodes)[-1] if nodes else None
+        if isinstance(last, syntax_node.ValueNode):
+            return last
+        if isinstance(last, syntax_node.ListNode):
+            return cls._last_value_node(last.nodes)
         return None
 
     @classmethod

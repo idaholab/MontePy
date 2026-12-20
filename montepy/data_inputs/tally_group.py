@@ -757,13 +757,15 @@ class FlatGroup(TallyGroup):
                 ):
                     del nodes[i]
                     return
-            return
-        for key, node in list(self._node.nodes.items()):
-            if node is child:
-                text = child.format()
-                space = text[len(text.rstrip()) :]
-                self._drop_key(key, syntax_node.PaddingNode(space) if space else None)
-                return
+        else:
+            for key, node in list(self._node.nodes.items()):
+                if node is child:
+                    text = child.format()
+                    space = text[len(text.rstrip()) :]
+                    self._drop_key(
+                        key, syntax_node.PaddingNode(space) if space else None
+                    )
+                    return
 
     def _drop_key(
         self, key: str | tuple, trailing: syntax_node.PaddingNode | None
@@ -809,22 +811,15 @@ class FlatGroup(TallyGroup):
         if isinstance(self._node, syntax_node.ListNode):
             self._remove_child(num_node)
             return
-        for key, child in list(self._node.nodes.items()):
-            cell = child if _is_lattice_cell(child) else None
-            run = cell.nodes[("run", 0)] if cell is not None else child
+        # A number with a lattice index is never removed here: brackets are
+        # only allowed on a path's outer levels, and those can't be removed.
+        for key, run in list(self._node.nodes.items()):
             if not tally_parser._is_run(run):
                 continue
             values = list(run)
             if not any(v is num_node for v in values):
                 continue
-            # The padding after the removed number: its own, or, if a lattice
-            # index follows it, the lattice's. A lattice index always follows
-            # its cell's last value.
             trailing = num_node.padding
-            if cell is not None and values[-1] is num_node:
-                lattice = cell.nodes.pop("lattice")
-                tail = lattice.nodes[-2:]
-                trailing = tail[-1] if tail[0].format() == "]" else None
             remaining = [v for v in values if v is not num_node]
             if remaining:
                 if values[-1] is num_node and any(
@@ -1282,14 +1277,13 @@ def _get_trailing_padding(node) -> syntax_node.PaddingNode | None:
     """The padding at the end of a tree entry, the inverse of :func:`_set_trailing_padding`.
 
     For a parenthesized group this is what follows its ``)``. Lattice cells
-    and universe phrases are never the last entry of a tally's bins, so they
-    aren't handled.
+    and universe phrases are never top-level entries of a tally's bins, so
+    they aren't handled.
 
     Parameters
     ----------
     node : SyntaxNodeBase
-        A top-level entry of a tally's bins: a run of numbers, a group, or a
-        single value.
+        A top-level entry of a tally's bins: a run of numbers or a group.
 
     Returns
     -------
@@ -1309,9 +1303,6 @@ def _get_trailing_padding(node) -> syntax_node.PaddingNode | None:
         padding = syntax_node.PaddingNode()
         padding.nodes.extend(end.nodes[1:])
         return padding
-    elif isinstance(node, syntax_node.ValueNode):
-        return node.padding
-    return None
 
 
 def _is_lattice_cell(node) -> bool:
@@ -1350,12 +1341,9 @@ def _last_entry(path_node):
     return list(last_level.nodes.values())[-1]
 
 
-def _parse_universe_spec(universe_node) -> syntax_node.ValueNode | None:
-    """The ValueNode holding the number in a ``U=N`` phrase."""
-    for m in universe_node.nodes:
-        if isinstance(m, syntax_node.ValueNode) and isinstance(m.value, (int, float)):
-            return m
-    return None
+def _parse_universe_spec(universe_node) -> syntax_node.ValueNode:
+    """The ValueNode holding the number in a ``U=N`` phrase, its last node."""
+    return universe_node.nodes[-1]
 
 
 def _parse_entries(node, *, is_grouped) -> FlatGroup:
@@ -1366,9 +1354,8 @@ def _parse_entries(node, *, is_grouped) -> FlatGroup:
     universe_node = None
 
     def add_run(run):
+        # A run never has a jump: nJ is a parse error in a tally's list.
         for value in run:
-            if value.value is None:
-                continue
             items.append(value.value)
             lattice_indices.append(None)
             number_nodes.append(value)
@@ -1441,8 +1428,6 @@ def _parse_tally_numbers(tally_numbers_node) -> list[TallyGroup]:
     for node in tally_numbers_node.nodes.values():
         if tally_parser._is_run(node):
             for value in node:
-                if value.value is None:
-                    continue
                 wrapper = syntax_node.ListNode("flat group body")
                 wrapper.append(value)
                 groups.append(

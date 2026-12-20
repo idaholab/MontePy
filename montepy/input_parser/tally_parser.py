@@ -29,12 +29,8 @@ def _item_kind(item) -> str:
         return "group"
     if isinstance(item, syntax_node.SyntaxNode) and item.name == "lattice cell":
         return "cell"
-    if isinstance(item, syntax_node.ListNode) and item.name == "lattice phrase":
-        return "lattice"
     if isinstance(item, syntax_node.ListNode) and item.name == "universe phrase":
         return "universe"
-    if isinstance(item, syntax_node.ValueNode) and item.type is str:
-        return "sep"
     return "run"
 
 
@@ -152,7 +148,7 @@ class TallyParser(DataParser):
             return
         if node.name == "lattice cell":
             if not after_sep:
-                token = self._node_tokens.get(id(node["lattice"]))
+                token = self._node_tokens[id(node["lattice"])]
                 self._log_token_error(
                     token,
                     "Lattice indices in brackets may only be used on the levels "
@@ -171,14 +167,11 @@ class TallyParser(DataParser):
 
         Parameters
         ----------
-        token : sly.lex.Token | None
-            the token to point at, if it is known.
+        token : sly.lex.Token
+            the token to point at.
         message : str
             the reason for the error.
         """
-        if token is None:
-            self.log.parse_error(message)
-            return
         # The lexer is gone once the input is used up, as it may be here.
         text = self._input.input_text if self._input else ""
         self.log.parse_error(
@@ -533,7 +526,7 @@ class TallyMultiplierParser(TallyParser):
             # Only a letter that is otherwise allowed: end_phrase already
             # logged an error for any other.
             self._log_token_error(
-                self._node_tokens.get(id(flags[-1])),
+                self._node_tokens[id(flags[-1])],
                 "The flags after the bins of an FM input must be T, C, or T C, "
                 "in that order.",
             )

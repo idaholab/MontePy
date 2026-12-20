@@ -763,9 +763,8 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             # exception and no context, or reads no number. The full parser
             # raises a ParsingError pointing at the offending token instead,
             # or reads a classifier the light parser couldn't.
+            # A full parse raises a MalformedInputError if there's no number.
             classifier = Tally(input, jit_parse=False)._classifier
-        if classifier.number is None:
-            raise MalformedInputError(input, f"The tally has no number: {input}")
         # An empty modifier node means there is no modifier.
         modifier = classifier.modifier.value or None
         subclass = Tally._dispatch_class(
@@ -833,10 +832,8 @@ class Tally(Numbered_MCNP_Object, DataInputAbstract):
             if isinstance(node, syntax_node.SyntaxNode):
                 entries.append(node)
                 continue
+            # A top-level bin that isn't in parentheses only holds numbers.
             for value in node.nodes:
-                if not (isinstance(value, syntax_node.ValueNode) and value.type is int):
-                    entries.append(value)
-                    continue
                 run = old_run_of.get(id(value))
                 last = entries[-1] if entries else None
                 if isinstance(last, list) and (run is None or last[0] is run):
