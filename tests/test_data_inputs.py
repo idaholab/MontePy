@@ -470,3 +470,21 @@ def test_classifier_has_one_particle_list(line, valid):
     else:
         with pytest.raises(ParsingError):
             DataInput(line, jit_parse=False)
+
+
+@pytest.mark.parametrize(
+    "line, classifiers",
+    [
+        ("sdef erg=1", ["erg"]),
+        ("sdef tr:n=2 erg=1", ["tr:n", "erg"]),
+        ("sdef *tme=4", ["*tme"]),
+        ("sdef erg2=3", ["erg2"]),
+    ],
+)
+def test_sdef_parameter_classifiers(line, classifiers):
+    # SDEF inputs are read with ParamOnlyDataParser, whose parameter
+    # classifiers can have a modifier, a number, and particles.
+    data = DataInput(line, prefix="sdef", jit_parse=False)
+    params = data._tree["parameters"]
+    assert [params[k]["classifier"].format() for k in params.nodes] == classifiers
+    assert data._tree.format() == line

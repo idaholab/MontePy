@@ -1082,3 +1082,22 @@ class TestRenumberParsesOnlyReferrers:
         problem = self.problem()
         problem.cells[3].number = 300
         assert problem.tallies[4].mcnp_str() == "f4:n 1 2 300 4 5"
+
+    def test_renumber_new_object_parses_nothing(self):
+        # An object that wasn't read from the input has no old number, so no
+        # unparsed input can refer to it.
+        problem = self.problem()
+        cell = montepy.Cell(number=500)
+        problem.cells.append(cell)
+        cell.number = 501
+        assert 501 in problem.cells.numbers
+        parsed = [c.number for c in problem._cells._objects if c.fully_parsed]
+        assert parsed == [501]
+        assert not any(t.fully_parsed for t in problem._tallies._objects)
+
+    def test_renumber_material_without_problem(self):
+        materials = montepy.Materials()
+        mat = montepy.Material(number=1)
+        materials.append(mat)
+        mat.number = 5
+        assert list(materials.numbers) == [5]

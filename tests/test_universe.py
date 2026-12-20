@@ -682,6 +682,10 @@ def test_universe_soft_claim_single_cell():
     assert cell.universe.number == 9
 
 
+def test_universe_cells_without_problem():
+    assert list(Universe(9).cells) == []
+
+
 def test_universe_grab_cells_from_jit_parse_no_problem():
     uni = Universe(9)
     # not linked to any problem; should just return without raising.

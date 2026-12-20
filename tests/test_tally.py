@@ -102,6 +102,7 @@ class TestTallyParser:
             ("f4:n 1 3i 5 (6 7) 8", [[1, 2, 3, 4, 5], [6, 7], [8]]),
             ("f4:n (1 < 2 3i 6[0 0 0] < u=3)", [[1], [2, 3, 4, 5, 6]]),
             ("f4:n 1 2r 3i 5", [[1, 1, 1, 2, 3, 4, 5]]),
+            ("f4:n 1 1r 1r 1r", [[1, 1, 1, 1]]),
         ],
     )
     def test_f_numbers_grouped_into_runs(_, line, runs):
@@ -480,6 +481,10 @@ class TestTallyObject:
         with pytest.raises(montepy.exceptions.ParsingError):
             parse_data(Input([line], BlockType.DATA))
 
+    def test_from_input_two_particle_lists_raises_parsing_error(self):
+        with pytest.raises(montepy.exceptions.ParsingError):
+            Tally.from_input(Input(["f4:n:p 1"], BlockType.DATA))
+
     @pytest.mark.parametrize(
         "line, tally_type",
         [
@@ -772,6 +777,22 @@ class TestTallyBuilders:
         with pytest.raises(ValueError):
             getattr(tally, method)()
         assert tally.groups == []
+
+    def test_add_surface_needs_a_surface(self):
+        tally = montepy.SurfaceFluxTally()
+        with pytest.raises(ValueError):
+            tally.add_surface()
+        assert tally.groups == []
+
+    def test_base_tally_has_no_units(self):
+        assert Tally().tally_units is None
+
+    def test_parse_tally_into_problem(self, tally_problem):
+        tally = tally_problem.parse("f994:n 1 2")
+        assert tally in tally_problem.tallies
+        assert tally in tally_problem.data_inputs
+        multiplier = tally_problem.parse("fm994 (1.0 1 18)")
+        assert tally.multiplier is multiplier
 
     def test_add_particle(self):
         tally = Tally.from_input("f4:n 1 2", jit_parse=False)
@@ -1498,6 +1519,11 @@ class TestReprAndEquality:
         with pytest.raises(TypeError):
             TallyGroup()
 
+    def test_particle_filter_eq(self):
+        neutron = ParticleFilter([montepy.Particle.NEUTRON])
+        assert neutron == ParticleFilter([montepy.Particle.NEUTRON])
+        assert neutron != ParticleFilter([montepy.Particle.PHOTON])
+
     def test_particle_filter_eq_wrong_type_and_repr(self):
         obj = ParticleFilter([montepy.Particle.NEUTRON])
         assert obj != "not a filter"
@@ -1543,6 +1569,8 @@ class TestReprAndEquality:
         pg = PathGroup([])
         assert pg.old_numbers == []
         assert pg.cells_or_surfaces == []
+        assert pg.inner_old_numbers == []
+        assert pg.inner_cells_or_surfaces == []
 
     def test_path_group_empty_levels_contains(self):
         assert 1 not in PathGroup([])
@@ -1924,6 +1952,7 @@ class TestNestedUnions:
             ("f4:n ((2 3) 1)", [2, 3], "f4:n (1)"),
             ("f4:n (1 (2 3) < 5)", [3], "f4:n (1 (2) < 5)"),
             ("f4:n (1 (2 3) < 5) 6", [1, 2, 3], "f4:n 6"),
+            ("f4:n (1 (3) 4)", [4], "f4:n (1 (3))"),
         ],
     )
     def test_remove_from_nested(self, line, numbers, expected):
@@ -1983,7 +2012,7 @@ class TestNestedUnions:
         assert c2 not in t.cells and c3 not in t.cells
         assert Tally.from_input(t.mcnp_str()).groups[0].members == [1]
 
-    @pytest.mark.parametrize("members", [[], [[]], ["a"], [1]])
+    @pytest.mark.parametrize("members", [[], [[]], ["a"], [1], [["a"]]])
     def test_add_group_rejects_bad_members(self, members):
         t = CellFluxTally()
         with pytest.raises((TypeError, ValueError)):
@@ -2228,6 +2257,14 @@ class TestDeferredLinks:
         problem.universes[3].number = 33
         for t in (tally, new):
             assert t.mcnp_str().split(None, 1)[1] == "100 (u=33 < 2 < 400)"
+
+    def test_clone_keeps_cells_of_nested_union(self):
+        cells = [montepy.Cell(number=n) for n in (1, 2, 3)]
+        tally = CellFluxTally()
+        tally.add_group(cells[0], [cells[1], cells[2]])
+        new = tally.clone()
+        assert new.groups[0].members[1].members == cells[1:]
+        assert all(a is b for a, b in zip(new.groups[0].members[1].members, cells[1:]))
 
     def test_clone_of_unlinked_tally_takes_its_cells_again(self):
         # Regression test: cloning a tally that wasn't in a problem deep copied

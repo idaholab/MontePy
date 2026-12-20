@@ -528,6 +528,14 @@ class TestScoresIntegration:
         scores = f4.scores
         assert scores == [MultiplierScore(1.0, None, None, None, None)]
 
+    def test_scores_without_problem_keep_material(self):
+        mat = _mat(5)
+        tally = montepy.CellFluxTally()
+        tally.add_cell(montepy.Cell(number=1))
+        tally.multiplier = TallyMultiplier()
+        tally.multiplier.add_bin(mat & Reaction.FISSION)
+        assert tally.scores[0].material is mat
+
     def test_scores_falls_back_to_default_without_multiplier(self, tally_problem):
         assert tally_problem.tallies[2].scores == [Score.FLUX]
 
@@ -1062,6 +1070,10 @@ class TestStr:
             (MultiplierSet(1.0, _mat(26), [Reaction(16)]), "1.0 * m26 * MT16"),
             (MultiplierSet(2.5, None, [Reaction(16)]), "2.5 * MT16"),
             (MultiplierSet(2.5, None, []), "2.5"),
+            (
+                MultiplierSet(1.0, _mat(26), [Reaction(16) + Reaction(102)]),
+                "1.0 * m26 * (MT16 + MT102)",
+            ),
             (
                 MultiplierSet(
                     1.0, _mat(26), [Reaction(16), Reaction(16) + Reaction(102)]
