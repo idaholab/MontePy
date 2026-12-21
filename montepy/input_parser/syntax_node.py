@@ -6,6 +6,7 @@ import collections
 import copy
 import itertools as it
 import enum
+import numbers
 import math
 
 from montepy.utilities import *
@@ -1875,6 +1876,23 @@ class ListNode(SyntaxNodeBase):
         if shortcut is not None:
             flush_shortcut(shortcut)
 
+    def _apply_to_values(self, func):
+        """Calls ``func`` on every value, including the ones that shortcuts generate.
+
+        Use this, and the ``convert_to_*`` methods, instead of looping over the list.
+        Shortcuts need to be told about changes to their values, and this does that.
+
+        Parameters
+        ----------
+        func : Callable
+            a function that takes a :class:`ValueNode`.
+        """
+        for node in self.nodes:
+            if isinstance(node, ValueNode):
+                func(node)
+            elif isinstance(node, ListNode):
+                node._apply_to_values(func)
+
     def convert_to_int(self):
         """Converts all of the values in this list to ints.
 
@@ -1885,9 +1903,46 @@ class ListNode(SyntaxNodeBase):
         ValueError
             If a value is not an integer.
         """
-        for node in self.nodes:
-            if isinstance(node, (ValueNode, ListNode)):
-                node.convert_to_int()
+        self._apply_to_values(ValueNode.convert_to_int)
+
+    def convert_to_enum(self, *args, **kwargs):
+        """Converts all of the values in this list to an Enum.
+
+        See :func:`ValueNode.convert_to_enum` for the arguments.
+
+        Raises
+        ------
+        ValueError
+            If a value is not allowed by the Enum.
+        """
+        self._apply_to_values(lambda node: node.convert_to_enum(*args, **kwargs))
+
+    def convert_to_negatable_identifier(self):
+        """Marks all of the values in this list as negatable identifiers.
+
+        See :func:`ValueNode.is_negatable_identifier`.
+
+        Raises
+        ------
+        ValueError
+            If a value is not an integer.
+        """
+
+        def mark(node):
+            node.is_negatable_identifier = True
+
+        self._apply_to_values(mark)
+
+    def convert_to_negatable_float(self):
+        """Marks all of the values in this list as negatable floats.
+
+        See :func:`ValueNode.is_negatable_float`.
+        """
+
+        def mark(node):
+            node.is_negatable_float = True
+
+        self._apply_to_values(mark)
 
     def append(self, val, from_parsing=False):
         """Append the node to this node.
@@ -2184,21 +2239,24 @@ class ShortcutNode(ListNode):
                 self._num_node = ValueNode(None, int, never_pad=True)
             self._end_pad = PaddingNode(" ")
 
-    def convert_to_int(self):
-        """Converts all of the values in this shortcut to ints.
+    def _apply_to_values(self, func):
+        super()._apply_to_values(func)
+        self._retokenize_generated()
 
-        The values this shortcut generated get new tokens,
-        so they are not written as floats, e.g., ``3.0``.
+    def _retokenize_generated(self):
+        """Rewrites the tokens of the generated values to match their new types.
 
-        Raises
-        ------
-        ValueError
-            If a value is not an integer.
+        Generated values are written as floats, e.g., ``3.0``,
+        which is not valid for an integer.
         """
-        self._data_type = int
-        super().convert_to_int()
         for node in self._generated:
-            node._token = str(node.value)
+            value = node.value
+            if isinstance(value, enum.Enum):
+                value = value.value
+            if isinstance(value, numbers.Integral):
+                if getattr(node, "_is_neg", None):
+                    value = -value
+                node._token = str(int(value))
 
     @property
     def is_valid(self):

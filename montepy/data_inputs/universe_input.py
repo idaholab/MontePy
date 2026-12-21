@@ -69,15 +69,14 @@ class UniverseInput(CellModifierInput):
 
     def _parse_data_tree(self):
         self._universes = []
-        for node in self.data:
-            try:
-                node.is_negatable_identifier = True
-                self._old_numbers.append(node)
-            except ValueError:
-                raise MalformedInputError(
-                    input,
-                    f"Cell universes must be an integer ≥ 0. {node} was given",
-                )
+        try:
+            self.data.convert_to_negatable_identifier()
+        except ValueError as e:
+            raise MalformedInputError(
+                input,
+                f"Cell universes must be an integer ≥ 0. {self.data.format()} was given",
+            ) from e
+        self._old_numbers.extend(self.data)
 
     def _generate_default_cell_tree(self):
         list_node = syntax_node.ListNode("number sequence")
