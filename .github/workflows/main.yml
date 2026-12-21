@@ -76,6 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: set up python  ${{ matrix.python-version }}
         uses: actions/setup-python@v7.1.0
@@ -85,11 +86,9 @@ jobs:
         name: install specific numpy version
       - run: pip install sly~=${{ matrix.sly-version }}
         name: install specific sly version
-      - run: pip install --user . montepy[test,build]
+      - run: pip install --user . montepy[ci_test,build]
       - run: pip freeze
-      - run: coverage run -m pytest --junitxml=test_report.xml
-      - run: coverage report
-        if:  ${{ success() || failure() }}
+      - run: pytest --cov=montepy --cov-report=term:skip-covered --cov-report=xml --junitxml=test_report.xml
       - name: Add coverage to the job summary
         if: ${{ matrix.report && (success() || failure()) }}
         run: |
@@ -102,8 +101,6 @@ jobs:
             echo
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: coverage xml
-        if:  ${{ success() || failure() }}
       - name: Upload test report
         if: ${{ matrix.report && (success() || failure()) }}
         uses: actions/upload-artifact@v7.0.2
@@ -116,16 +113,16 @@ jobs:
         with:
           name: coverage
           path: coverage.xml
-      - name: Coveralls GitHub Action
+      - name: Patch coverage
         if: ${{ matrix.report && (success() || failure()) }}
-        uses: coverallsapp/github-action@v2.3.8
-        with:
-          file: coverage.xml
-          fail-on-error: false
-          format: cobertura
-  
-
-
+        env:
+          BASE_BRANCH: ${{ github.base_ref || 'develop' }}
+        run: |
+          status=0
+          diff-cover coverage.xml --compare-branch "origin/$BASE_BRANCH" \
+            --fail-under 100 --format markdown:patch_coverage.md || status=$?
+          cat patch_coverage.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
   doc-build:
     runs-on: ubuntu-latest
@@ -191,7 +188,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: set up python 3.15
+      - name: set up python 3.14
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: 3.14

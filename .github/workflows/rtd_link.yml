@@ -1,13 +1,24 @@
 name: add RTD links
 on:
-  pull_request_target:
-    types: [opened, reopened, edited]
+  pull_request_target: # needed to edit PRs from forks; never check out PR code here
+    types: [opened, reopened]
+
+permissions: {}
+
 jobs:
   add_rtd_link:
-    permissions:
-      pull-requests: write
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write # to edit the PR description
     steps:
-      - uses: readthedocs/actions/preview@main
-        with:
-          project-slug: "montepy"
+      - name: Add the documentation preview link to the PR description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""')
+          # don't add the link twice
+          [[ $body == *"readthedocs-preview montepy start"* ]] && exit 0
+          printf '%s\n\n<!-- readthedocs-preview montepy start -->\n----\n📚 Documentation preview 📚: %s\n<!-- readthedocs-preview montepy end -->\n' \
+            "$body" "https://montepy--$PR.org.readthedocs.build/en/$PR/" |
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -F body=@-

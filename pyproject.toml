@@ -42,12 +42,16 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-	"coverage[toml]>=7.0", 
 	"hypothesis",
 	"pytest", 
+	"pytest-cov",
 	"pytest-profiling",
 	"montepy[build]",
 	"phmutest",
+]
+ci_test = [
+	"montepy[test]",
+	"diff_cover"
 ]
 build = [
 	"build",
@@ -86,7 +90,7 @@ Documentation = "https://www.montepy.org/"
 Changelog = "https://www.montepy.org/en/stable/changelog.html"
 PyPI = "https://pypi.org/project/montepy/"
 conda-forge = "https://anaconda.org/channels/conda-forge/packages/montepy/overview"
-coverage = "https://coveralls.io/github/idaholab/MontePy"
+coverage = "https://github.com/idaholab/MontePy/actions/workflows/coverage-badge.yml"
 
 [project.scripts]
 "change_to_ascii" = "montepy._scripts.change_to_ascii:main"
@@ -104,7 +108,7 @@ omit = ["tests/*"]
 [tool.coverage.report]
 precision = 2
 show_missing = true
-fail_under = 90.0
+fail_under = 97.0
 exclude_also = [
 	"\\s+@abstractmethod\\s*",
 	"pass",

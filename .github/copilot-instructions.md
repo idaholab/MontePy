@@ -3,9 +3,9 @@
 **MontePy** is a user-friendly Python library for reading, editing, and writing MCNP (Monte Carlo Neutral Particle) input files. It provides semantic understanding of MCNP input files and enables programmatic manipulation of nuclear simulation models.
 
 - **Repository Size**: ~8,500 statements of code plus 1,200+ test cases with 98% code coverage
-- **Language & Frameworks**: Python 3.12+, setuptools/setuptools-scm, Sphinx documentation
-- **Core Dependencies**: numpy (>=2.0), sly (>=0.4, <=0.5)
-- **Supported Python Versions**: 3.12, 3.13, 3.14
+- **Language & Frameworks**: Python 3.13+, setuptools/setuptools-scm, Sphinx documentation
+- **Core Dependencies**: numpy (>=2.2), sly (>=0.4, <=0.5)
+- **Supported Python Versions**: 3.13, 3.14, 3.15
 
 ## Development Environment Setup
 
@@ -16,8 +16,8 @@ Always perform these steps in this exact order:
 pip install -e ".[develop]"
 
 # This installs:
-# - test: pytest, coverage, hypothesis, phmutest
-# - build: setuptools>=64, setuptools-scm>=8
+# - test: pytest, pytest-cov, hypothesis, phmutest
+# - build: setuptools>=80, setuptools-scm>=8
 # - doc: sphinx, pydata_sphinx_theme, jupyterlite-sphinx, etc.
 # - format: black>=26.1
 ```
@@ -40,9 +40,9 @@ coverage run -m pytest tests/
 coverage report
 
 # Expected output: 
-# - ~1,250 tests passing
-# - Coverage report showing 98%+ coverage
-# - Coverage minimum requirement: 90% (fail_under=90.0 in pyproject.toml)
+# - ~1,600 tests passing
+# - Coverage report showing 97%+ coverage
+# - Coverage minimum requirement: 97% (fail_under=97.0 in pyproject.toml)
 
 # For faster individual test runs:
 pytest tests/test_specific_file.py -v
@@ -56,11 +56,11 @@ pytest tests/test_specific_file.py -v
 ### Code Formatting
 ```bash
 # Format code with black (always required before commits)
-# Note: Use target-version flag when running with Python 3.12
-black --target-version py312 montepy/ tests/
+# Note: Use the target-version flag to match [tool.black] in pyproject.toml
+black --target-version py313 montepy/ tests/
 
 # To check without applying changes:
-black --target-version py312 --check montepy/ tests/
+black --target-version py313 --check montepy/ tests/
 
 # Black version: 26 (specified in pyproject.toml as black>=26.1,<27.0)
 ```
@@ -195,14 +195,19 @@ doc/                  # Sphinx documentation
 → Install from sdist, verify all dependency extras
 ```
 
-**Test Stage** (matrix tested: Python 3.12/3.13/3.14/3.15-dev × NumPy 2.0/2.4 × sly 0.5, plus sly 0.4 on Python 3.13; 3.15-dev may fail):
+**Test Stage** (matrix tested: Python 3.13/3.14/3.15 × NumPy 2.3/2.4 × sly 0.5, plus sly 0.4 on Python 3.13 with NumPy 2.3):
 ```
 → pip install numpy~=$version, sly~=$version
-→ pip install . montepy[test,build]
-→ coverage run -m pytest --junitxml=test_report.xml
-→ coverage report
-→ coverage xml
+→ pip install . montepy[ci_test,build]
+→ pytest --cov=montepy --cov-report=term:skip-covered --cov-report=xml --junitxml=test_report.xml
 ```
+
+One job (Python 3.14, NumPy 2.4, sly 0.5) also:
+- adds total coverage and the files not fully covered to the job summary
+- uploads `test_report.xml` and `coverage.xml` as artifacts
+- checks patch coverage with `diff-cover` against the base branch (`develop` for pushes), adds it to the job summary, and fails below 100%
+
+Pass the `--cov` options on the command line; don't add them to `addopts` in `pyproject.toml`, which breaks `coverage run` and fails partial test runs on the coverage minimum.
 
 **Other Jobs**:
 - `doc-build`: `make html` with warnings as errors, then a broken-link check
@@ -216,21 +221,25 @@ doc/                  # Sphinx documentation
 - Runs on: ubuntu-latest
 - Matrix includes testing against different dependency versions
 
+### Coverage Badge (coverage-badge.yml)
+- Triggered on pushes to `develop`
+- Publishes the total coverage to `coverage.json` on the `badges` branch, which the README badge reads through shields.io
+
 ### Release Deployment (deploy.yml)
 - Triggered on main branch push
 - Runs the tests, builds and signs the packages, creates a GitHub release, and publishes to TestPyPI and PyPI
-- Documentation is built by ReadTheDocs (.readthedocs.yaml), Python 3.12, with `make html` in the pre_build phase
+- Documentation is built by ReadTheDocs (.readthedocs.yaml), Python 3.14, with `make html` in the pre_build phase
 
 ## Code Style & Quality Standards
 
 ### Formatting (Required)
-- Use black 26 (`black>=26.1,<27.0`) with target-version py312
+- Use black 26 (`black>=26.1,<27.0`) with target-version py313
 - The project moves to a new black major version about once a year, so don't format with any other version
-- Command: `black --target-version py312 montepy/ tests/`
+- Command: `black --target-version py313 montepy/ tests/`
 - Format before commit (enforced in code review)
 
 ### Testing Standards
-- **Minimum coverage**: 90% (pyproject.toml: fail_under=90.0)
+- **Minimum coverage**: 97% total (pyproject.toml: fail_under=97.0), and 100% of the lines changed (patch coverage)
 - **Current coverage**: 97%+
 - **Test structure**: Organized by module in tests/test_*.py files
 - **Excluded from coverage**: tests/* directory (omit in [tool.coverage.run])
@@ -246,7 +255,7 @@ doc/                  # Sphinx documentation
 - **.readthedocs.yaml**: Documentation build configuration
 - **doc/source/conf.py**: Sphinx configuration
 - **.github/workflows/main.yml**: CI/CD pipeline (critical to understand)
-- **pyproject.toml [tool.coverage.run]**: Coverage settings (90% minimum, omit tests/)
+- **pyproject.toml [tool.coverage.run]**: Coverage settings (97% minimum, omit tests/)
 - **pyproject.toml [tool.pytest.ini_options]**: Pytest configuration
 
 ## LLM Code Contribution Standards
@@ -263,8 +272,8 @@ doc/                  # Sphinx documentation
 1. Write tests in tests/test_appropriate_module.py first
 2. Implement feature in montepy/appropriate_module.py
 3. Run: `coverage run -m pytest tests/test_appropriate_module.py -v`
-4. Format: `black --target-version py312 montepy/ tests/`
-5. Run full test suite: `coverage run -m pytest tests/` (verify coverage >= 90%)
+4. Format: `black --target-version py313 montepy/ tests/`
+5. Run full test suite: `coverage run -m pytest tests/` then `coverage report` (verify coverage >= 97%)
 6. Build docs: `cd doc && make html` (ensure no errors)
 
 ### Fixing a Bug
@@ -272,7 +281,7 @@ doc/                  # Sphinx documentation
 2. Fix in montepy/
 3. Verify fix: `coverage run -m pytest tests/test_file.py -v`
 4. Run full suite: `coverage run -m pytest tests/`
-5. Format: `black --target-version py312 montepy/`
+5. Format: `black --target-version py313 montepy/`
 
 ### Running Single Test
 ```bash

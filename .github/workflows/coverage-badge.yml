@@ -1,0 +1,51 @@
+name: Coverage badge
+
+# Publishes the total coverage of develop to the `badges` branch, where
+# shields.io reads it to draw the badge in the README.
+
+on:
+  push:
+    branches: [develop]
+
+permissions: {}
+
+concurrency:
+  group: coverage-badge
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push the badges branch
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install . montepy[test]
+      # the threshold is enforced by CI testing; the badge should show any value
+      - run: pytest --cov=montepy --cov-report=term:skip-covered --cov-fail-under=0
+      - name: Write badge data
+        run: |
+          total=$(coverage report --format=total --fail-under=0)
+          color=$(awk -v t="$total" 'BEGIN { print (t >= 97 ? "brightgreen" : t >= 90 ? "yellow" : "red") }')
+          mkdir "$RUNNER_TEMP/badges"
+          printf '{"schemaVersion": 1, "label": "coverage", "message": "%s%%", "color": "%s"}\n' \
+            "$total" "$color" > "$RUNNER_TEMP/badges/coverage.json"
+      - name: Push to the badges branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          cd "$RUNNER_TEMP/badges"
+          git init --quiet
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          git commit --quiet -m "Update coverage badge"
+          # the branch only ever holds the latest value
+          git push --force "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" HEAD:badges
