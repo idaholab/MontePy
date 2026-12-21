@@ -12,7 +12,7 @@ then
 
 	echo "Updating Changelog"
 
-	towncrier
+	towncrier build --version "$new_ver"
 	git diff --staged
 	read -p "Are you sure? " -n 1 -r
 	echo    # (optional) move to a new line

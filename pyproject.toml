@@ -130,6 +130,7 @@ package = "montepy"
 issue_format = ":issue:`{issue}`"
 filename = "doc/source/changelog.rst"
 underlines = ["-", "^", '"']
+title_format = "{version}"
 
 # Defining any type replaces towncrier's defaults, so all are listed.
 [[tool.towncrier.type]]
