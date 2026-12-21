@@ -1,12 +1,13 @@
 use pyo3::prelude::*;
 
+// TODO: this is proof of concept code. Drop this allow once it is used.
+#[allow(dead_code)]
 #[pymodule]
 pub mod syntax_node {
 
     use pyo3::prelude::*;
-    use pyo3::types::{PyFloat, PyInt, PyType};
+    use pyo3::types::PyType;
     use std::collections::HashMap;
-
 
     pub enum SyntaxNodeEnum {
         SyntaxNodeRust,
@@ -38,7 +39,7 @@ pub mod syntax_node {
     #[pymethods]
     impl ValueNodeRust {
         #[new]
-        pub fn new(token: String, node_type: &Bound<'_, PyType>) -> PyResult<Self> {
+        pub fn new(token: String, _node_type: &Bound<'_, PyType>) -> PyResult<Self> {
             Ok(Self {
                 _value: ValueType::Str(token.to_string()),
                 _token: token.to_string(),
@@ -57,9 +58,9 @@ pub mod syntax_node {
     impl Node for ValueNodeRust {
         fn format(self) -> String {
             match self._value {
-                ValueType::Str(str_value) => return str_value.to_string(),
-                ValueType::Int(int_value) => return format!("{}", int_value),
-                ValueType::Float(float_value) => return format!("{}", float_value),
+                ValueType::Str(str_value) => str_value.to_string(),
+                ValueType::Int(int_value) => format!("{}", int_value),
+                ValueType::Float(float_value) => format!("{}", float_value),
             }
         }
     }

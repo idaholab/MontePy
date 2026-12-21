@@ -202,6 +202,7 @@ doc/                  # Sphinx documentation
 → coverage report
 ```
 - Linux with Python 3.13/3.14/3.15, plus Windows and macOS with 3.15
+- `rust-lint`: `cargo fmt --check` and `cargo clippy --lib --tests -- -D warnings`
 - `rust-test`: `cargo llvm-cov --lib`, Rust coverage without pytest
 - `abi3-test`: builds and tests the abi3 wheel with `cibuildwheel`
 - `wasm-test`: builds and tests the Pyodide wheel, when build or Rust files change

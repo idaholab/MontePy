@@ -28,6 +28,37 @@ The semantic layer takes this information and makes sense of it, like what the m
 
 
 
+Setting up for Development
+--------------------------
+
+MontePy includes an extension written in Rust,
+so installing from a source checkout requires a Rust toolchain.
+Install one with `rustup <https://rustup.rs>`_, then run:
+
+.. code-block:: bash
+
+    pip install -e ".[develop]"
+
+Users who install a released wheel from PyPI do not need Rust.
+
+Python changes take effect immediately, but Rust changes do not.
+Run the install command again after changing, or pulling changes to, ``src/``, ``Cargo.toml``, or ``Cargo.lock``.
+
+Editable installs build the Rust code in debug mode.
+Before measuring performance, build in release mode:
+
+.. code-block:: bash
+
+    SETUPTOOLS_RUST_CARGO_PROFILE=release pip install -e .
+
+When changing the Rust code, run these before opening a pull request:
+
+.. code-block:: bash
+
+    cargo fmt
+    cargo clippy --lib --tests -- -D warnings
+    cargo test --lib
+
 Package Structure
 -----------------
 

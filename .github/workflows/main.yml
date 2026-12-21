@@ -155,6 +155,22 @@ jobs:
 
 
 
+  rust-lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --lib --tests -- -D warnings
+
   # The Rust tests only. pytest is left out, so that it can't cover for them.
   rust-test:
     runs-on: ubuntu-latest
