@@ -115,13 +115,12 @@ jobs:
         with:
           name: coverage
           path: coverage.xml
-      - name: Coveralls GitHub Action
+      - name: Patch coverage
         if: ${{ matrix.report && (success() || failure()) }}
-        uses: coverallsapp/github-action@v2.3.8
-        with:
-          file: coverage.xml
-          fail-on-error: false
-          format: cobertura
+        run: |
+         {
+            diff-cover --fail-under 100 --compare-branch origin/develop coverage.xml
+         } >> "$GITHUB_STEP_SUMMARY"
   
 
 

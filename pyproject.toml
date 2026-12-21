@@ -49,6 +49,10 @@ test = [
 	"montepy[build]",
 	"phmutest",
 ]
+ci_test = [
+	"montepy[test]",
+	"diff_cover"
+]
 build = [
 	"build",
 	"setuptools>=80.0.0",
