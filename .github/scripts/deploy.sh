@@ -10,6 +10,13 @@ if [[ $REPLY =~ ^[Yy]$ ]]
 then
     # do dangerous stuff
 
+	echo "Writing GitHub release notes to release_notes.md"
+
+	rm -f release_notes.md
+	towncrier build --config towncrier.gh.toml --version "$new_ver" --keep
+	# Turn RST roles, such as :meth:`~a.b`, into Markdown code
+	sed -i -E 's/:[a-z:]+:`~([^`]*\.)?([^`.]+)`/`\2`/g; s/:[a-z:]+:`([^`]+)`/`\1`/g' release_notes.md
+
 	echo "Updating Changelog"
 
 	towncrier build --version "$new_ver"
