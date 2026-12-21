@@ -1,10 +1,15 @@
 name: CI testing
 
-on: 
+# PRs into the release branches are tested by wheels.yml instead.
+on:
   pull_request:
-    branches: ["*dev*", main, alpha-test*]
-  push: 
-     branches: ["*dev*", main, alpha-test*]
+    branches-ignore: [main, alpha-test, beta-test]
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -200,9 +205,7 @@ jobs:
           name: rust-core-lcov
           path: rust-core.lcov
 
-  # PRs into main build and test this in wheels.yml instead.
   abi3-test:
-    if: github.base_ref != 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -222,9 +225,7 @@ jobs:
           CIBW_BUILD: "cp315-*"
           CIBW_CONFIG_SETTINGS: "--build-option=--py-limited-api=cp315"
 
-  # PRs into main build and test this in wheels.yml instead.
   wasm-test:
-    if: github.base_ref != 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -378,7 +379,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    if: github.ref != 'refs/heads/main' && github.base_ref != 'main'
     
     steps:
       - uses: actions/checkout@v7.0.1

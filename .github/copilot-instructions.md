@@ -187,6 +187,8 @@ doc/                  # Sphinx documentation
 
 ### PR and Push Validation (main.yml)
 
+Runs on PRs into any branch except `main`, `alpha-test` and `beta-test`, and on pushes to `develop`.
+
 **Build Stage** (runs first):
 ```
 → setuptools_scm version detection
