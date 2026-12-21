@@ -59,6 +59,32 @@ When changing the Rust code, run these before opening a pull request:
     cargo clippy --lib --tests -- -D warnings
     cargo test --lib
 
+``cargo test`` links against Python,
+so the interpreter it finds needs its shared library, ``libpython``, for the same version.
+
+Building Packages
+^^^^^^^^^^^^^^^^^
+
+To build a source distribution and a wheel for your own platform:
+
+.. code-block:: bash
+
+    python -m build
+
+Release wheels are built and tested in CI with `cibuildwheel <https://cibuildwheel.pypa.io>`_,
+which is configured in ``pyproject.toml``.
+CI does this on pull requests into ``main``.
+
+The JupyterLite demos in the documentation can only install a WebAssembly wheel.
+To include MontePy in a local documentation build, first build that wheel into ``dist/``.
+This needs Python 3.14:
+
+.. code-block:: bash
+
+    rustup target add wasm32-unknown-emscripten
+    pip install cibuildwheel
+    cibuildwheel --platform pyodide --output-dir dist
+
 Package Structure
 -----------------
 

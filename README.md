@@ -29,6 +29,10 @@ Simply run:
 pip install montepy
 ```
 
+Prebuilt packages are available for Linux, Windows, and macOS.
+Other platforms, and installs from source, also require [Rust](https://rustup.rs).
+See the [installation guide](https://www.montepy.org/en/stable/starting.html).
+
 For more complicated setups
 see the [Installing section in the user guide](https://www.montepy.org/en/stable/starting.html#installing).
 

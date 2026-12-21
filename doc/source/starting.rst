@@ -58,6 +58,28 @@ System Wide (for the current user)
 #. Install it from `PyPI <https://pypi.org/project/montepy>`_ by running ``pip install montepy``.
    You may need to run ``pip install --user montepy`` if you are not allowed to install the package.
 
+Supported Platforms
+^^^^^^^^^^^^^^^^^^^
+
+.. versionchanged:: 1.6.0
+   MontePy now includes a compiled extension written in Rust.
+
+MontePy supports Python 3.13 and newer.
+Prebuilt packages (wheels) are published on PyPI for:
+
+* Linux (glibc) on x86_64 and aarch64
+* Windows on x86_64
+* macOS on Apple silicon and Intel
+* WebAssembly (`Pyodide <https://pyodide.org>`_) with Python 3.14
+
+On any other platform, such as Alpine Linux, Windows on Arm, or free-threaded Python,
+``pip`` compiles MontePy from source.
+This requires a Rust toolchain, which you can install with `rustup <https://rustup.rs>`_.
+The same is true when installing from a git repository or a source checkout.
+
+On free-threaded Python, importing MontePy turns the global interpreter lock back on,
+because MontePy is not yet thread safe.
+
 Installing Optional Dependencies
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -81,7 +103,8 @@ Where ``<extras>`` is one of the following options:
 
 #. ``demo-test``: installs the dependencies for testing the demos.
 
-#. ``develop``: installs everything a developer may need, specifically: ``montepy[test,doc,format,demo-test]``.
+#. ``develop``: installs everything a developer may need, specifically: ``montepy[test,doc,format,build]``.
+   Working from a source checkout also requires Rust, see :doc:`developing`.
 
 Install specific version for a project
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

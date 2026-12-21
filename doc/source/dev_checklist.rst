@@ -6,12 +6,16 @@ Setting up and Typical Development Workflow
 
 #. Clone the repository.
 
+#. Install a Rust toolchain with `rustup <https://rustup.rs>`_.
+
 #. Install the required packages. 
    MontePy comes with the requirements specfied in ``pyproject.toml``.
    Optional packages are also specified.
    To install all packages needed for development simply run: 
    
-   ``pip install .[develop]``
+   ``pip install -e ".[develop]"``
+
+   See :doc:`developing` for when this needs to be run again.
 
 #. Tie your work to an issue. All work on MontePy is tracked through issues. 
    If you are working on a new feature or bug that is not covered by an issue, please file an issue first.
@@ -43,7 +47,8 @@ Setting up and Typical Development Workflow
 
 #. Document all new classes and functions. MontePy uses `Sphinx docstrings <https://sphinx-rtd-tutorial.readthedocs.io/en/latest/docstrings.html>`_.
 
-#. Format the code with ``black``. You can simply run ``black montepy tests``
+#. Format the code with ``black``. You can simply run ``black montepy tests``.
+   For Rust code, run ``cargo fmt`` and ``cargo clippy``.
 
 #. Add more test cases as necessary. The merge request should show you the code coverage.
    The general goal is near 100\% coverage.
