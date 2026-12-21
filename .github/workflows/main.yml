@@ -85,10 +85,9 @@ jobs:
         name: install specific numpy version
       - run: pip install sly~=${{ matrix.sly-version }}
         name: install specific sly version
-      - run: pip install --user . montepy[test,build]
+      - run: pip install --user . montepy[ci_test,build]
       - run: pip freeze
-      - run: coverage run -m pytest --junitxml=test_report.xml
-      - run: coverage report
+      - run: pytest --junitxml=test_report.xml
         if:  ${{ success() || failure() }}
       - name: Add coverage to the job summary
         if: ${{ matrix.report && (success() || failure()) }}

@@ -42,9 +42,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-	"coverage[toml]>=7.0", 
 	"hypothesis",
 	"pytest", 
+	"pytest-cov",
 	"pytest-profiling",
 	"montepy[build]",
 	"phmutest",
@@ -116,6 +116,7 @@ junit_logging = "all"
 junit_family="xunit2"
 filterwarnings="error"
 testpaths = ["tests"]
+addopts = "--cov=montepy/ --cov-report=term:skip-covered --cov-report=xml"
 
 [tool.setuptools_scm]
 version_file = "montepy/_version.py"
