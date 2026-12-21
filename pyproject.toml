@@ -128,6 +128,8 @@ include = ["montepy*"]
 directory = "changes"
 package = "montepy"
 issue_format = ":issue:`{issue}`"
+filename = "doc/source/changelog.rst"
+underlines = ["-", "^", '"']
 
 # Defining any type replaces towncrier's defaults, so all are listed.
 [[tool.towncrier.type]]

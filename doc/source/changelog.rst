@@ -10,8 +10,7 @@ MontePy Changelog
 1.6 Releases
 ============
 
-#Next Version#
---------------
+.. towncrier release notes start
 
 
 1.5 Releases
