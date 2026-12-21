@@ -7,8 +7,7 @@ Doc Strings
 
 All public (not ``_private``) classes and functions *must* have doc strings.
 Most ``_private`` classes and functions should still be documented for other developers.
-This includes class attributes, which are documented with a ``#:`` comment before them, even
-when they are private.
+This includes class attributes, even when they are private.
 `NumPy's style guide is the standard <https://numpydoc.readthedocs.io/en/latest/format.html>`_ used for MontePy doc strings,
 except for the order of the sections (see `Order of Sections`_).
 
