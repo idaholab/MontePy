@@ -827,3 +827,24 @@ mode n
         problem = montepy.read_input(fh)
     with pytest.raises(ValueError):
         problem.cells[1].fill.universes
+
+
+def test_universe_data_block_shortcut_tokens():
+    # the values an interpolate makes must be written as ints
+    universe = UniverseInput(Input(["u 1 2I 4 0"], BlockType.DATA), jit_parse=False)
+    tokens = [node.token for node in universe._old_numbers]
+    assert tokens == ["1", "2", "3", "4", "0"]
+
+
+def test_universe_data_block_bad_universe():
+    with pytest.raises(MalformedInputError):
+        UniverseInput(Input(["u 1 1.5"], BlockType.DATA), jit_parse=False)
+
+
+def test_lattice_data_block_reparse():
+    lattice = LatticeInput(Input(["lat 1 2"], BlockType.DATA), jit_parse=False)
+    lattice._parse_data_tree()
+    assert [node.value for node in lattice._lattice] == [
+        LatticeType(1),
+        LatticeType(2),
+    ]

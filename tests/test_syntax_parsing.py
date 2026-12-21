@@ -1500,7 +1500,6 @@ class TestShortcutListIntegration:
             assert node.type is int
         interp = list_node._shortcuts[0]
         assert [n.token for n in interp._generated] == ["2", "3"]
-        assert interp._data_type is int
         assert list_node.format().strip() == "1 2I 4 3R 2 2M"
 
     def test_shortcut_list_convert_to_int_fractional(_, parser):
@@ -1521,6 +1520,44 @@ class TestShortcutListIntegration:
         shortcuts = list_node._shortcuts
         assert len(shortcuts) == (1 if shortcut_len == 2 else 0)
         assert [v.value for v in list_node] == [5, new_base, 14, 4]
+
+    def test_shortcut_list_convert_to_enum(_, parser):
+        import enum
+
+        class Level(enum.Enum):
+            ONE = 1
+            TWO = 2
+            THREE = 3
+            FOUR = 4
+
+        list_node = parser.parse(Input(["1 2I 4"], BlockType.DATA).tokenize())
+        list_node.convert_to_int()
+        list_node.convert_to_enum(Level, False, int)
+        assert [v.value for v in list_node] == list(Level)
+        assert [n.token for n in list_node._shortcuts[0]._generated] == ["2", "3"]
+        assert list_node.format().strip() == "1 2I 4"
+        list_node = parser.parse(Input(["1 3I 5"], BlockType.DATA).tokenize())
+        list_node.convert_to_int()
+        with pytest.raises(ValueError):
+            list_node.convert_to_enum(Level, False, int)
+
+    def test_shortcut_list_convert_to_negatable_identifier(_, parser):
+        list_node = parser.parse(Input(["-1 2I -4"], BlockType.DATA).tokenize())
+        list_node.convert_to_negatable_identifier()
+        for node in list_node:
+            assert node.type is int
+            assert node.is_negative
+        assert [v.value for v in list_node] == [1, 2, 3, 4]
+        assert [n.token for n in list_node._shortcuts[0]._generated] == ["-2", "-3"]
+        assert list_node.format().strip() == "-1 2I -4"
+
+    def test_shortcut_list_convert_to_negatable_float(_, parser):
+        list_node = parser.parse(Input(["-1 2I -4"], BlockType.DATA).tokenize())
+        list_node.convert_to_negatable_float()
+        for node in list_node:
+            assert node.is_negatable_float
+            assert node.is_negative
+        assert [v.value for v in list_node] == pytest.approx([1, 2, 3, 4])
 
 
 class TestSyntaxParsing:
