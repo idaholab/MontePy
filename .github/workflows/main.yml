@@ -87,8 +87,7 @@ jobs:
         name: install specific sly version
       - run: pip install --user . montepy[ci_test,build]
       - run: pip freeze
-      - run: pytest --junitxml=test_report.xml
-        if:  ${{ success() || failure() }}
+      - run: pytest --cov=montepy --cov-report=term:skip-covered --cov-report=xml --junitxml=test_report.xml
       - name: Add coverage to the job summary
         if: ${{ matrix.report && (success() || failure()) }}
         run: |
@@ -101,8 +100,6 @@ jobs:
             echo
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: coverage xml
-        if:  ${{ success() || failure() }}
       - name: Upload test report
         if: ${{ matrix.report && (success() || failure()) }}
         uses: actions/upload-artifact@v7.0.2
