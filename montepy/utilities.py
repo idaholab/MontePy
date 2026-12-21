@@ -187,11 +187,9 @@ def make_prop_pointer(
             def setter(self, value):
                 if hasattr(self, "_not_parsed"):
                     self.full_parse()
-                nonlocal types
-                if isinstance(types, tuple) and len(types) == 0:
-                    types = type(self)
-                if not isinstance(value, types):
-                    raise TypeError(f"{func.__name__} must be of type: {types}")
+                check_types = type(self) if types == () else types
+                if not isinstance(value, check_types):
+                    raise TypeError(f"{func.__name__} must be of type: {check_types}")
                 if base_type is not None and not isinstance(value, base_type):
                     value = base_type(value)
                 if validator:
