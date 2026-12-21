@@ -170,7 +170,7 @@ doc/                  # Sphinx documentation
 **Core Principles** (from dev_standards.rst):
 - **DRY (Don't Repeat Yourself)**: Avoid code duplication
 - **Fail Early and Politely**: Validate inputs immediately with helpful error messages
-- **Test First**: Unit tests before integration, aim for 100% coverage
+- **Test First**: Unit tests before integration; 100% patch coverage, with no newly uncovered code
 - **Document Everything**: All public functions must have NumPy-style docstrings
 - **Defer to Standard Library**: Only use numpy and sly as external dependencies
 - **Use Properties Smartly**: @property getters/setters with validation
@@ -230,7 +230,8 @@ doc/                  # Sphinx documentation
 - Format before commit (enforced in code review)
 
 ### Testing Standards
-- **Minimum coverage**: 90% (pyproject.toml: fail_under=90.0)
+- **Patch coverage**: 100%. Every line a pull request adds or changes must be run by a test, and no line the tests ran before may become uncovered (no newly uncovered code). Coveralls reports both on the PR
+- **Minimum total coverage**: 90% (pyproject.toml: fail_under=90.0). This is only the floor for the whole package; it does not excuse uncovered new lines
 - **Current coverage**: 97%+
 - **Test structure**: Organized by module in tests/test_*.py files
 - **Excluded from coverage**: tests/* directory (omit in [tool.coverage.run])
@@ -264,7 +265,7 @@ doc/                  # Sphinx documentation
 2. Implement feature in montepy/appropriate_module.py
 3. Run: `coverage run -m pytest tests/test_appropriate_module.py -v`
 4. Format: `black --target-version py312 montepy/ tests/`
-5. Run full test suite: `coverage run -m pytest tests/` (verify coverage >= 90%)
+5. Run full test suite: `coverage run -m pytest tests/`, and check with `coverage report` that every new line is covered
 6. Build docs: `cd doc && make html` (ensure no errors)
 
 ### Fixing a Bug

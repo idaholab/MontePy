@@ -30,6 +30,42 @@ Tests are organized in the ``tests`` folder in the following way:
    Each MontePy class should have its own test class. These should not subclass anything.
    Methods should accept ``_`` instead of ``self`` to note that class structure is purely organizational.
 
+Writing Tests
+-------------
+
+#. Test the behavior a user sees, through the public API, rather than private helpers.
+   A private method only needs its own test for a case the public API can't reach.
+#. The rule is 100% patch coverage, with no newly uncovered code.
+   Every line a pull request adds or changes must be run by a test, and no line the tests ran
+   before may become uncovered, e.g. because a change means a test no longer reaches it.
+   Check this before you push with ``coverage run -m pytest`` and ``coverage report``.
+   If no test can reach a line, the line probably isn't needed.
+#. A bug fix comes with a test that fails without the fix.
+#. A test that edits an object checks the MCNP text it writes, with
+   :meth:`~montepy.mcnp_object.MCNP_Object.format_for_mcnp_input` or ``mcnp_str()``,
+   and that the text reads back to the same values.
+   Comparing values alone misses broken spacing, lost comments, and shortcuts that are written
+   wrongly.
+#. Cover every form of the syntax the code accepts, e.g. each shortcut and comment position,
+   not only the simplest one.
+#. Don't build a problem from scratch in each test.
+   Load one of the inputs in ``tests/inputs/``, such as ``tests/inputs/test.imcnp``, in a
+   module-scoped fixture, and give each test that changes it a copy with
+   :meth:`~montepy.MCNP_Problem.clone`::
+
+       @pytest.fixture(scope="module")
+       def simple_problem():
+           return montepy.read_input(Path("tests") / "inputs" / "test.imcnp")
+
+
+       @pytest.fixture
+       def cp_simple_problem(simple_problem):
+           return simple_problem.clone()
+
+   Add to an existing input in ``tests/inputs/`` when it's close to what a test needs, and only
+   add a new file when it isn't.
+#. Keep test inputs valid MCNP, unless the test is of how an invalid input fails.
+
 Test Migration
 --------------
 

@@ -2,6 +2,8 @@
    :description lang=en:
         How MontePy uses SLY (Sly Lex-Yacc) to parse MCNP inputs into syntax trees, and how to subclass the parser infrastructure.
 
+.. _syntax-trees:
+
 Introduction to SLY and Syntax Trees
 =====================================
 

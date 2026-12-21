@@ -12,6 +12,21 @@ Here is a getting started guide to contributing.
 If you have any questions Micah and Travis are available to give input and answer your questions.
 Before contributing you should review the :ref:`scope` and design philosophy.
 
+Copyright Headers
+-----------------
+
+Every source file starts with a copyright line, e.g.::
+
+    # Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
+
+Copyright can only be claimed for the years in which the file was written to.
+
+* A new file gets only the current year, e.g. ``2026``.
+* When you change a file in a year it doesn't list yet, add that year:
+  ``2024-2025`` becomes ``2024-2026``.
+  A range means the file was changed in every year in it, so a file changed in 2024 and 2026,
+  but not 2025, is ``2024, 2026``.
+
 .. _Versioning:
 
 Versioning
