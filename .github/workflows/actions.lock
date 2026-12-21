@@ -5,6 +5,9 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/check-lock.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/coverage-badge.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
     '.github/workflows/deploy-alpha.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -23,7 +26,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'coverallsapp/github-action@v2.3.8'
         - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/rtd_link.yml':
         - 'readthedocs/actions@main'
@@ -68,11 +70,6 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'coverallsapp/github-action@v2.3.8':
-        ref: 'v2.3.8'
-        commit: 'sha1-8d6379e14d29928660c4ba802d8e85393440b329'
-        owner_id: 16691566
-        repo_id: 200696780
     'dorny/paths-filter@v4.0.3':
         ref: 'v4.0.3'
         commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
