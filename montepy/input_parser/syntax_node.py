@@ -6,7 +6,6 @@ import collections
 import copy
 import itertools as it
 import enum
-import numbers
 import math
 
 from montepy.utilities import *
@@ -2253,7 +2252,7 @@ class ShortcutNode(ListNode):
             value = node.value
             if isinstance(value, enum.Enum):
                 value = value.value
-            if isinstance(value, numbers.Integral):
+            if isinstance(value, ty.Integral):
                 if getattr(node, "_is_neg", None):
                     value = -value
                 node._token = str(int(value))
