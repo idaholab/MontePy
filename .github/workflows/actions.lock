@@ -27,14 +27,8 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'dorny/paths-filter@v4.0.3'
-    '.github/workflows/rtd_link.yml':
-        - 'readthedocs/actions@main'
+    '.github/workflows/rtd_link.yml': []
 dependencies:
-    'actions/checkout@v3':
-        ref: 'v3'
-        commit: 'sha1-a37ce9120846195fa4ece8f58b268e6043cb2f26'
-        owner_id: 44036562
-        repo_id: 197814629
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -45,11 +39,6 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
-    'actions/github-script@v6':
-        ref: 'v6'
-        commit: 'sha1-d7906e4ad0b1822421a7e6a35d5ca353c962f410'
-        owner_id: 44036562
-        repo_id: 205262760
     'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405':
         ref: 'v6.2.0'
         commit: 'sha1-a309ff8b426b58ec0e2a45f0f869d46889d02405'
@@ -82,14 +71,6 @@ dependencies:
         repo_id: 178055147
         uses:
             - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
-    'readthedocs/actions@main':
-        ref: 'main'
-        commit: 'sha1-fa6846867b4616e65886b37ae564cb695e8dc570'
-        owner_id: 366329
-        repo_id: 517605621
-        uses:
-            - 'actions/checkout@v3'
-            - 'actions/github-script@v6'
     'sigstore/gh-action-sigstore-python@v3.5.0':
         ref: 'v3.5.0'
         commit: 'sha1-790bc6befb9d733738f18d8f895854b453640ec9'
