@@ -253,7 +253,7 @@ jobs:
         with:
           filters: |
             changelog:
-              - 'doc/source/changelog.rst'
+              - 'changes'
             code:
               - 'montepy/**'
       - if: (steps.changes.outputs.changelog == 'false') && steps.changes.outputs.code == 'true'
