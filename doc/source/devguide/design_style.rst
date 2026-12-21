@@ -16,6 +16,8 @@ Design Philosophy
    :func:`~montepy.utilities.make_prop_pointer` (see :ref:`linking-docs` and
    :ref:`mcnp-object-docs`).
    Extend a parent class through its hooks rather than re-implementing its methods.
+#. Test. test. test. The goal is to achieve 100% test coverage. The expectation is that every pull request increases test coverage, and has 100% patch coverage.
+Unit test first, then do integration testing.
 #. Build for the general case, not just today's (see the :ref:`scope`).
    For example, code for one kind of tally should be written so that it works for the others
    when they are added.
