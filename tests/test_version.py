@@ -11,12 +11,12 @@ def test_version():
         subprocess.run(
             ["python", "-m", "setuptools_scm", "--force-write-version-files"]
         )
-    assert os.path.exists(os.path.join("montepy", "_version.py"))
+    assert (Path("montepy") / "_version.py").exists()
     # Test without version.py
     try:
         # try without setuptools_scm
-        old_file = os.path.join("montepy", "_version.py")
-        new_file = os.path.join("montepy", "_version.bak")
+        old_file = Path("montepy") / "_version.py"
+        new_file = Path("montepy") / "_version.bak"
         os.rename(old_file, new_file)
         # clear out previous imports
         to_delete = set()

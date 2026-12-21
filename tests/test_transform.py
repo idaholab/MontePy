@@ -1,6 +1,6 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import copy
-import os
 import numpy as np
 import pytest
 import montepy
@@ -209,7 +209,7 @@ def test_transform_update_values():
 
 def test_transform_renumber_updates_fill_transform_reference():
     problem = montepy.read_input(
-        os.path.join("tests", "inputs", "test_universe.imcnp"), jit_parse=False
+        Path("tests") / "inputs" / "test_universe.imcnp", jit_parse=False
     )
     transform = problem.transforms[5]
     cell = problem.cells[2]

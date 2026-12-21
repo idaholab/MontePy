@@ -1,4 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import hypothesis
 from hypothesis import given, settings, strategies as st
 import copy
@@ -11,7 +12,6 @@ import montepy
 import montepy.cells
 from montepy.exceptions import NumberConflictError
 import pytest
-import os
 
 
 class TestNumberedObjectCollection:
@@ -19,7 +19,7 @@ class TestNumberedObjectCollection:
     @pytest.fixture
     @classmethod
     def read_simple_problem(_):
-        return montepy.read_input(os.path.join("tests", "inputs", "test.imcnp"))
+        return montepy.read_input(Path("tests") / "inputs" / "test.imcnp")
 
     @pytest.fixture
     def cp_simple_problem(_, read_simple_problem):
@@ -847,9 +847,7 @@ class TestMaterials:
     @pytest.fixture
     @classmethod
     def m0_prob(_):
-        return montepy.read_input(
-            os.path.join("tests", "inputs", "test_importance.imcnp")
-        )
+        return montepy.read_input(Path("tests") / "inputs" / "test_importance.imcnp")
 
     @pytest.fixture
     def cp_m0_prob(_, m0_prob):

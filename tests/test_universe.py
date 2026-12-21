@@ -1,7 +1,7 @@
 # Copyright 2024 - 2025, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import copy
 import io
-import os
 from hypothesis import given, strategies as st
 import numpy as np
 from types import GeneratorType
@@ -161,7 +161,7 @@ U 5
 
 
 class TestUniverse:
-    default_test_input_path = os.path.join("tests", "inputs")
+    default_test_input_path = Path("tests") / "inputs"
 
     @pytest.mark.parametrize(
         "universe,expected_cells",
@@ -171,7 +171,7 @@ class TestUniverse:
     )
     def test_filled_cells_generator(self, universe, expected_cells):
         problem = montepy.read_input(
-            os.path.join(self.default_test_input_path, "test_universe.imcnp")
+            Path(self.default_test_input_path) / "test_universe.imcnp"
         )
         cell_generator = problem.universes[universe].filled_cells
         filled_cells = [cell.number for cell in cell_generator]

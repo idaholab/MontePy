@@ -1,3 +1,4 @@
+from pathlib import Path
 import itertools
 import pytest
 from tests import constants
@@ -12,7 +13,7 @@ pytestmark = pytest.mark.skipif(
 
 def run_script(args):
     return subprocess.run(
-        ["python", os.path.join("montepy", "_scripts", "change_to_ascii.py")] + args
+        ["python", Path("montepy") / "_scripts" / "change_to_ascii.py"] + args
     )
 
 
@@ -23,9 +24,7 @@ def ascii_files():
         new_files[input_file] = {}
         for flag in {"-w", "-d"}:
             new_file = f"{input_file}{flag}.imcnp"
-            result = run_script(
-                [flag, os.path.join("tests", "inputs", input_file), new_file]
-            )
+            result = run_script([flag, Path("tests") / "inputs" / input_file, new_file])
             # a crash truncates the output file, and the zip below would then
             # stop at the short file and compare only the lines that got written
             assert result.returncode == 0
@@ -43,7 +42,7 @@ def ascii_files():
 def test_ascii_script(ascii_files, flag):
     for in_file in ascii_files:
         with (
-            open(os.path.join("tests", "inputs", in_file), "rb") as in_fh,
+            open(Path("tests") / "inputs" / in_file, "rb") as in_fh,
             open(ascii_files[in_file][flag], "rb") as out_fh,
         ):
             for in_line, out_line in zip(in_fh, out_fh):
@@ -76,7 +75,7 @@ def test_ascii_script(ascii_files, flag):
             [
                 "-w",
                 "-d",
-                os.path.join("tests", "inputs", "bad_encode.imcnp", "foo.imcnp"),
+                Path("tests") / "inputs" / "bad_encode.imcnp" / "foo.imcnp",
             ]
         )
         self.assertNotEqual(ret_code.returncode, 0)

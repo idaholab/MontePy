@@ -1,9 +1,8 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 
+from pathlib import Path
 import io
-import glob
 import montepy
-import os
 import pytest
 from tests import constants
 import pickle
@@ -21,9 +20,9 @@ when using common workflows.
     "file",
     [
         f
-        for f in glob.glob(os.path.join("tests", "inputs", "*.imcnp"))
-        if os.path.basename(f) not in constants.BAD_INPUTS
-        and os.path.basename(f) not in constants.IGNORE_FILES
+        for f in (Path("tests") / "inputs").glob("*.imcnp")
+        if Path(f).name not in constants.BAD_INPUTS
+        and Path(f).name not in constants.IGNORE_FILES
     ],
 )
 def test_pickling_all_models(file):

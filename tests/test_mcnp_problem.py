@@ -1,4 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import pytest
 
 import montepy
@@ -7,7 +8,7 @@ from montepy.mcnp_problem import MCNP_Problem
 
 @pytest.fixture(scope="module")
 def problem_path():
-    return "tests/inputs/test.imcnp"
+    return Path("tests") / "inputs" / "test.imcnp"
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +30,7 @@ def test_problem_str(problem, problem_path):
 
 
 def test_problem_repr(problem, problem_path):
-    assert repr(problem) == "MCNP_Problem('tests/inputs/test.imcnp')"
+    assert repr(problem) == f"MCNP_Problem({str(problem_path)!r})"
 
 
 def test_problem_write_type(problem):
@@ -64,7 +65,9 @@ def test_surfaces_setter(problem):
 
 
 def test_problem_full_parse():
-    problem = montepy.read_input("tests/inputs/test.imcnp", jit_parse=True)
+    problem = montepy.read_input(
+        Path("tests") / "inputs" / "test.imcnp", jit_parse=True
+    )
     assert all(not cell.fully_parsed for cell in problem.cells)
     problem.full_parse()
     assert all(cell.fully_parsed for cell in problem.cells)

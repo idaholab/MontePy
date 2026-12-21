@@ -1,7 +1,6 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 
-import glob
-import os
+from pathlib import Path
 import pytest
 import montepy
 from montepy import __main__ as main
@@ -18,7 +17,7 @@ def test_argument_parsing():
 
 
 def test_check_no_error():
-    main.check_inputs([os.path.join("tests", "inputs", "test.imcnp")])
+    main.check_inputs([Path("tests") / "inputs" / "test.imcnp"])
     with pytest.raises(FileNotFoundError):
         main.check_inputs(["foo"])
 
@@ -27,16 +26,16 @@ def test_check_no_error():
 def test_check_warning_bad_inputs(bad_input):
     with pytest.warns(Warning):
         print(f"Testing that a warning is issued for: {bad_input}")
-        main.check_inputs([os.path.join("tests", "inputs", bad_input)])
+        main.check_inputs([Path("tests") / "inputs" / bad_input])
 
 
 @pytest.mark.parametrize(
     "file",
     [
         f
-        for f in glob.glob(os.path.join("tests", "inputs", "*.imcnp"))
-        if os.path.basename(f) not in constants.BAD_INPUTS
-        and os.path.basename(f) not in constants.IGNORE_FILES
+        for f in (Path("tests") / "inputs").glob("*.imcnp")
+        if Path(f).name not in constants.BAD_INPUTS
+        and Path(f).name not in constants.IGNORE_FILES
     ],
 )
 def test_check_warning_good_inputs(file):
