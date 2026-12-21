@@ -12,6 +12,24 @@ Here is a getting started guide to contributing.
 If you have any questions Micah and Travis are available to give input and answer your questions.
 Before contributing you should review the :ref:`scope` and design philosophy.
 
+Changelog
+^^^^^^^^^
+
+Don't edit ``changelog.rst`` directly.
+Instead, add a fragment file named ``changes/<issue>.<type>.rst``,
+which `towncrier <https://towncrier.readthedocs.io/>`_ compiles at release.
+The types are ``feature``, ``bugfix``, ``performance``, ``doc``, ``removal``,
+and ``misc`` (not shown in the changelog).
+
+Write one or more full sentences, without a bullet or issue number;
+both are added for you. For example, in ``changes/1069.bugfix.rst``:
+
+.. code-block:: rst
+
+   Fixed setting one periodic surface type preventing setting any others.
+
+To preview the result, run ``towncrier build --draft --version Next``.
+
 .. _Versioning:
 
 Versioning

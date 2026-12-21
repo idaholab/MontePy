@@ -257,6 +257,10 @@ doc/                  # Sphinx documentation
 - **Code Style Compliance**: Must confirm black formatting and test coverage
 - **Test Requirements**: Must add tests proving fix/feature works
 
+## Changelog
+
+Don't edit `doc/source/changelog.rst`. Add `changes/<issue>.<type>.rst` instead; see `doc/source/devguide/contributing.rst`.
+
 ## Common Tasks & Workflows
 
 ### Adding a New Feature

@@ -56,6 +56,8 @@ Setting up and Typical Development Workflow
 #. Update the authors as necessary. 
    The authors information is in ``AUTHORS`` and ``pyproject.toml``. 
 
+#. Add a changelog fragment to ``changes/``. See :doc:`devguide/contributing`.
+
 #. Start a merge request review. Generally Micah (@micahgale) or Travis (@tjlaboss) are good reviewers.
 
 
@@ -89,7 +91,8 @@ Deploy Checklist
 
 For a deployment you need to:
 
-#. Run the deploy script : ``.github/scripts/deploy.sh``
+#. Run the deploy script with the new version number: ``.github/scripts/deploy.sh <version>``.
+   This compiles the fragments in ``changes/`` into the changelog and deletes them.
 #. Manually merge onto main without creating a new commit. 
    This is necessary because there's no way to do a github PR that will not create a new commit, which will break setuptools_scm.
 #. Update the release notes on the draft release, and finalize it on GitHub.

@@ -1,0 +1,1 @@
+Fix issue where setting one periodic surface type prevented setting any others.

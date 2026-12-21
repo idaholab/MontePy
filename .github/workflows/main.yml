@@ -143,6 +143,7 @@ jobs:
         with: 
           python-version: 3.14
       - run: pip install . montepy[doc,build]
+      - run: if ls changes/*.rst >/dev/null 2>&1; then towncrier build --keep; fi
       - run: cd doc && make html SPHINXOPTS="-W --keep-going -E"
         name: Build site strictly
       - uses: actions/upload-artifact@v7.0.2
@@ -253,7 +254,7 @@ jobs:
         with:
           filters: |
             changelog:
-              - 'doc/source/changelog.rst'
+              - 'changes/**'
             code:
               - 'montepy/**'
       - if: (steps.changes.outputs.changelog == 'false') && steps.changes.outputs.code == 'true'

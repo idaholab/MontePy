@@ -33,3 +33,6 @@ htmlcov
 .hypothesis
 .mutmut-cache
 benchmark/faux_models/*
+
+# GitHub release notes written by deploy.sh
+release_notes.md

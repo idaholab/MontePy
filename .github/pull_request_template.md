@@ -14,6 +14,7 @@ Fixes # (issue number)
 - [ ] The code follows the standards outlined in the [development documentation](https://www.montepy.org/en/stable/dev_standards.html).
 - [ ] I have formatted my code with `black` version 26.
 - [ ] I have added tests that prove my fix is effective or that my feature works (if applicable).
+- [ ] I have added a changelog fragment to `changes/` (if applicable).
 
 ---
 

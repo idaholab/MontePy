@@ -1,0 +1,37 @@
+# GitHub-flavored Markdown release notes, used by .github/scripts/deploy.sh.
+# towncrier can't include pyproject.toml, so keep the types in sync with it.
+[tool.towncrier]
+directory = "changes"
+filename = "release_notes.md"
+issue_format = "#{issue}"
+title_format = "## {version}"
+
+[[tool.towncrier.type]]
+directory = "feature"
+name = "Features Added"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "bugfix"
+name = "Bugs Fixed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "performance"
+name = "Performance Improvement"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "doc"
+name = "Documentation"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "removal"
+name = "Deprecations and Removals"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "misc"
+name = "Misc"
+showcontent = false
