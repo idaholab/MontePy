@@ -12,8 +12,8 @@ then
 
 	echo "Updating Changelog"
 
-	sed -i "s/#Next Version#/$new_ver/w changes" doc/source/changelog.rst
-	git diff
+	towncrier
+	git diff --staged
 	read -p "Are you sure? " -n 1 -r
 	echo    # (optional) move to a new line
 	if [[ $REPLY =~ ^[Yy]$ ]]
