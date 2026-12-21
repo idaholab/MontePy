@@ -1763,6 +1763,8 @@ class ListNode(SyntaxNodeBase):
             self._nodes = []
             return
         new_vals_cache = {id(v): v for v in new_vals}
+        # nodes created by interpolating are not padded, since they were never separate
+        generated = {id(n) for sc in self._shortcuts for n in sc._generated}
         # bind shortcuts to single site in new values
         for shortcut in self._shortcuts:
             for node in shortcut.nodes:
@@ -1781,6 +1783,9 @@ class ListNode(SyntaxNodeBase):
                     self._shortcuts.append(node)
                     self._nodes.append(node)
             else:
+                # no longer part of a shortcut, so is a normal value
+                if id(node) in generated:
+                    node.never_pad = False
                 self._nodes.append(node)
         end = self._nodes[-1]
         # pop off final shortcut if it's a jump the user left off
@@ -1825,6 +1830,16 @@ class ListNode(SyntaxNodeBase):
                         new_vals_cache[id(value)] = value
                         return
 
+        def flush_shortcut(shortcut):
+            """Gives the nodes back as plain values if the shortcut is no longer valid.
+
+            For example, if only the start of ``1 2I 4`` remains.
+            """
+            if shortcut.nodes and not shortcut.is_valid:
+                for node in shortcut.nodes:
+                    new_vals_cache[id(node)] = node
+                shortcut.nodes.clear()
+
         def check_for_orphan_jump(value):
             """Checks if the current Jump is not tied to an existing Shortcut"""
             nonlocal shortcut
@@ -1841,6 +1856,7 @@ class ListNode(SyntaxNodeBase):
                 # shortcuts bumped up against each other
                 if shortcut is not None:
                     last_end = i - 1
+                    flush_shortcut(shortcut)
                 shortcut = value
                 if try_expansion(shortcut, new_vals[i]):
                     try_reverse_expansion(shortcut, i, last_end)
@@ -1851,10 +1867,81 @@ class ListNode(SyntaxNodeBase):
                 if shortcut is not None:
                     if not try_expansion(shortcut, new_vals[i]):
                         last_end = i - 1
+                        flush_shortcut(shortcut)
                         shortcut = None
                         check_for_orphan_jump(new_vals[i])
                 else:
                     check_for_orphan_jump(new_vals[i])
+        if shortcut is not None:
+            flush_shortcut(shortcut)
+
+    def _apply_to_values(self, func):
+        """Calls ``func`` on every value, including the ones that shortcuts generate.
+
+        Use this, and the ``convert_to_*`` methods, instead of looping over the list.
+        Shortcuts need to be told about changes to their values, and this does that.
+
+        Parameters
+        ----------
+        func : Callable
+            a function that takes a :class:`ValueNode`.
+        """
+        for node in self.nodes:
+            if isinstance(node, ValueNode):
+                func(node)
+            elif isinstance(node, ListNode):
+                node._apply_to_values(func)
+
+    def convert_to_int(self):
+        """Converts all of the values in this list to ints.
+
+        This includes the values that shortcuts generate.
+
+        Raises
+        ------
+        ValueError
+            If a value is not an integer.
+        """
+        self._apply_to_values(ValueNode.convert_to_int)
+
+    def convert_to_enum(self, *args, **kwargs):
+        """Converts all of the values in this list to an Enum.
+
+        See :func:`ValueNode.convert_to_enum` for the arguments.
+
+        Raises
+        ------
+        ValueError
+            If a value is not allowed by the Enum.
+        """
+        self._apply_to_values(lambda node: node.convert_to_enum(*args, **kwargs))
+
+    def convert_to_negatable_identifier(self):
+        """Marks all of the values in this list as negatable identifiers.
+
+        See :func:`ValueNode.is_negatable_identifier`.
+
+        Raises
+        ------
+        ValueError
+            If a value is not an integer.
+        """
+
+        def mark(node):
+            node.is_negatable_identifier = True
+
+        self._apply_to_values(mark)
+
+    def convert_to_negatable_float(self):
+        """Marks all of the values in this list as negatable floats.
+
+        See :func:`ValueNode.is_negatable_float`.
+        """
+
+        def mark(node):
+            node.is_negatable_float = True
+
+        self._apply_to_values(mark)
 
     def append(self, val, from_parsing=False):
         """Append the node to this node.
@@ -2117,6 +2204,7 @@ class ShortcutNode(ListNode):
         self._type = None
         self._end_pad = None
         self._owns_start = False
+        self._generated = []
         self._nodes = collections.deque()
         self._original = []
         self._full = False
@@ -2149,6 +2237,42 @@ class ShortcutNode(ListNode):
             }:
                 self._num_node = ValueNode(None, int, never_pad=True)
             self._end_pad = PaddingNode(" ")
+
+    def _apply_to_values(self, func):
+        super()._apply_to_values(func)
+        self._retokenize_generated()
+
+    def _retokenize_generated(self):
+        """Rewrites the tokens of the generated values to match their new types.
+
+        Generated values are written as floats, e.g., ``3.0``,
+        which is not valid for an integer.
+        """
+        for node in self._generated:
+            value = node.value
+            if isinstance(value, enum.Enum):
+                value = value.value
+            if isinstance(value, ty.Integral):
+                if getattr(node, "_is_neg", None):
+                    value = -value
+                node._token = str(int(value))
+
+    @property
+    def is_valid(self):
+        """Whether this shortcut can be written as a shortcut with the nodes it has.
+
+        For example, an interpolate needs something to interpolate.
+
+        Returns
+        -------
+        bool
+        """
+        if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
+            # a start that is shared with the previous shortcut isn't held
+            return len(self.nodes) >= (3 if self._owns_start else 2)
+        if self._type == Shortcuts.MULTIPLY:
+            return len(self.nodes) == 2 or (len(self.nodes) == 1 and self._full)
+        return True
 
     def load_nodes(self, nodes):
         """Loads the given nodes into this shortcut, and update needed information.
@@ -2300,11 +2424,11 @@ class ShortcutNode(ListNode):
                 new_val = 10 ** (begin + spacing * (i + 1))
             else:
                 new_val = begin + spacing * (i + 1)
-            self.append(
-                ValueNode(
-                    str(self._data_type(new_val)), self._data_type, never_pad=True
-                )
+            node = ValueNode(
+                str(self._data_type(new_val)), self._data_type, never_pad=True
             )
+            self._generated.append(node)
+            self.append(node)
         self._begin = begin
         self._end = end
         self._spacing = spacing
@@ -2364,6 +2488,13 @@ class ShortcutNode(ListNode):
                     self._full = True
                 return True
             if len(self.nodes) == 1 and not self._full:
+                # the new node is the base when going backwards
+                base, product = self.nodes[0], node
+                if direction == -1:
+                    base, product = product, base
+                # a fractional multiplier is not an integer
+                if base.type is int and product.type is int:
+                    return base.value != 0 and product.value % base.value == 0
                 return True
         return False
 

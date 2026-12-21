@@ -158,6 +158,10 @@ doc/                  # Sphinx documentation
    - Returns syntax trees preserving whitespace and comments
    - Syntax trees use nodes: SyntaxNode, ValueNode, ListNode, ParametersNode, GeometryTree, etc.
    - Maintains semantic understanding of input syntax
+   - To coerce every value of a `ListNode`, use `ListNode.convert_to_int`, `convert_to_enum`,
+     `convert_to_negatable_identifier`, or `convert_to_negatable_float`. Don't loop over the list calling
+     the `ValueNode` versions: values made by shortcuts (e.g., `1 2I 4`) are only kept consistent
+     when the list does the walk.
 
 5. **Inheritance Hierarchy**:
    - All input cards inherit from `MCNP_Object`

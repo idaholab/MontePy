@@ -63,16 +63,15 @@ class LatticeInput(CellModifierInput):
     def _parse_data_tree(self):
         self._lattice = []
         words = self.data
-        for word in words:
-            if word.type is not LatticeType:
-                try:
-                    word.convert_to_int()
-                    word.convert_to_enum(LatticeType, int)
-                except ValueError as e:
-                    raise MalformedInputError(
-                        input, f"Cell lattice must be 1 or 2. {word} given."
-                    ) from e
-            self._lattice.append(word)
+        if any(word.type is not LatticeType for word in words):
+            try:
+                words.convert_to_int()
+                words.convert_to_enum(LatticeType, int)
+            except ValueError as e:
+                raise MalformedInputError(
+                    input, f"Cell lattice must be 1 or 2. {words} given."
+                ) from e
+        self._lattice.extend(words)
 
     def _generate_default_cell_tree(self):
         list_node = syntax_node.ListNode("number sequence")
