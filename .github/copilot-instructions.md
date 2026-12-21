@@ -3,9 +3,9 @@
 **MontePy** is a user-friendly Python library for reading, editing, and writing MCNP (Monte Carlo Neutral Particle) input files. It provides semantic understanding of MCNP input files and enables programmatic manipulation of nuclear simulation models.
 
 - **Repository Size**: ~8,500 statements of code plus 1,200+ test cases with 98% code coverage
-- **Language & Frameworks**: Python 3.12+, setuptools/setuptools-scm, Sphinx documentation
-- **Core Dependencies**: numpy (>=2.0), sly (>=0.4, <=0.5)
-- **Supported Python Versions**: 3.12, 3.13, 3.14
+- **Language & Frameworks**: Python 3.13+, setuptools/setuptools-scm, Sphinx documentation
+- **Core Dependencies**: numpy (>=2.2), sly (>=0.4, <=0.5)
+- **Supported Python Versions**: 3.13, 3.14, 3.15
 
 ## Development Environment Setup
 
@@ -17,7 +17,7 @@ pip install -e ".[develop]"
 
 # This installs:
 # - test: pytest, pytest-cov, hypothesis, phmutest
-# - build: setuptools>=64, setuptools-scm>=8
+# - build: setuptools>=80, setuptools-scm>=8
 # - doc: sphinx, pydata_sphinx_theme, jupyterlite-sphinx, etc.
 # - format: black>=26.1
 ```
@@ -56,11 +56,11 @@ pytest tests/test_specific_file.py -v
 ### Code Formatting
 ```bash
 # Format code with black (always required before commits)
-# Note: Use target-version flag when running with Python 3.12
-black --target-version py312 montepy/ tests/
+# Note: Use the target-version flag to match [tool.black] in pyproject.toml
+black --target-version py313 montepy/ tests/
 
 # To check without applying changes:
-black --target-version py312 --check montepy/ tests/
+black --target-version py313 --check montepy/ tests/
 
 # Black version: 26 (specified in pyproject.toml as black>=26.1,<27.0)
 ```
@@ -228,14 +228,14 @@ Pass the `--cov` options on the command line; don't add them to `addopts` in `py
 ### Release Deployment (deploy.yml)
 - Triggered on main branch push
 - Runs the tests, builds and signs the packages, creates a GitHub release, and publishes to TestPyPI and PyPI
-- Documentation is built by ReadTheDocs (.readthedocs.yaml), Python 3.12, with `make html` in the pre_build phase
+- Documentation is built by ReadTheDocs (.readthedocs.yaml), Python 3.14, with `make html` in the pre_build phase
 
 ## Code Style & Quality Standards
 
 ### Formatting (Required)
-- Use black 26 (`black>=26.1,<27.0`) with target-version py312
+- Use black 26 (`black>=26.1,<27.0`) with target-version py313
 - The project moves to a new black major version about once a year, so don't format with any other version
-- Command: `black --target-version py312 montepy/ tests/`
+- Command: `black --target-version py313 montepy/ tests/`
 - Format before commit (enforced in code review)
 
 ### Testing Standards
@@ -272,7 +272,7 @@ Pass the `--cov` options on the command line; don't add them to `addopts` in `py
 1. Write tests in tests/test_appropriate_module.py first
 2. Implement feature in montepy/appropriate_module.py
 3. Run: `coverage run -m pytest tests/test_appropriate_module.py -v`
-4. Format: `black --target-version py312 montepy/ tests/`
+4. Format: `black --target-version py313 montepy/ tests/`
 5. Run full test suite: `coverage run -m pytest tests/` then `coverage report` (verify coverage >= 97%)
 6. Build docs: `cd doc && make html` (ensure no errors)
 
@@ -281,7 +281,7 @@ Pass the `--cov` options on the command line; don't add them to `addopts` in `py
 2. Fix in montepy/
 3. Verify fix: `coverage run -m pytest tests/test_file.py -v`
 4. Run full suite: `coverage run -m pytest tests/`
-5. Format: `black --target-version py312 montepy/`
+5. Format: `black --target-version py313 montepy/`
 
 ### Running Single Test
 ```bash
