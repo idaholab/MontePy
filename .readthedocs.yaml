@@ -16,6 +16,7 @@ build:
       - git fetch --all --tags || true
     pre_build:
       # ensure that all builds have necessary jupyterlite files
+      - towncrier build --keep
       - cd doc && make html
       - mkdir -p $READTHEDOCS_OUTPUT/html 
       - cp -r doc/build/html/* "$READTHEDOCS_OUTPUT/html" 
