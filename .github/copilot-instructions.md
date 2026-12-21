@@ -207,7 +207,7 @@ Runs on PRs into any branch except `main`, `alpha-test` and `beta-test`, and on 
 → coverage report
 ```
 - Linux with Python 3.13/3.14/3.15, plus Windows and macOS with 3.15
-- `rust-lint`: `cargo fmt --check` and `cargo clippy --lib --tests -- -D warnings`
+- `rust-lint`: `cargo fmt --check`, `cargo clippy --lib --tests -- -D warnings`, and that `THIRD_PARTY_LICENSES` is up to date (`cargo fetch --locked && cargo about generate --frozen about.hbs -o THIRD_PARTY_LICENSES`)
 - `rust-test`: `cargo llvm-cov --lib`, Rust coverage without pytest
 - `abi3-test`: builds and tests the abi3 wheel with `cibuildwheel`
 - `wasm-test`: builds and tests the Pyodide wheel, when build or Rust files change

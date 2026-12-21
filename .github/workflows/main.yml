@@ -175,6 +175,13 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --check
       - run: cargo clippy --locked --lib --tests -- -D warnings
+      - run: cargo install cargo-about --locked --features cli --version 0.9.3
+      - name: Check that the third party licenses are up to date
+        run: |
+          # Every platform's crates, as --frozen then keeps to the crates' own files
+          cargo fetch --locked
+          cargo about generate --frozen about.hbs -o "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+          diff THIRD_PARTY_LICENSES "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
 
   # The Rust tests only. pytest is left out, so that it can't cover for them.
   rust-test:

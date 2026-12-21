@@ -20,7 +20,7 @@ authors = [
 ]
 keywords = ["MCNP", "neutronics", "imcnp", "input file", "monte carlo", "radiation transport"]
 license = "MIT"
-license-files = ["LICENSE", "AUTHORS"]
+license-files = ["LICENSE", "AUTHORS", "THIRD_PARTY_LICENSES"]
 classifiers = [
        "Development Status :: 4 - Beta",
        "Intended Audience :: Science/Research",

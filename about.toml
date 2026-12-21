@@ -1,0 +1,39 @@
+# Configuration for cargo-about, which writes THIRD_PARTY_LICENSES.
+# A crate under a license that is not listed here fails the generation.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# The platforms that wheels are released for
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "wasm32-unknown-emscripten",
+]
+
+# Neither of these end up in the compiled extension
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# MontePy's own crate
+private = { ignore = true }
+
+# cargo-about misses the lowercase license files of Microsoft's crates, and would
+# leave their copyright notice as a placeholder.
+[windows-link.clarify]
+license = "MIT"
+[[windows-link.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-sys.clarify]
+license = "MIT"
+[[windows-sys.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"

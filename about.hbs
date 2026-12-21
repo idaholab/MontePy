@@ -1,0 +1,20 @@
+Third party licenses
+====================
+
+MontePy's compiled extension includes the following Rust crates.
+This file is generated, do not edit it. To update it run:
+
+    cargo fetch --locked
+    cargo about generate --frozen about.hbs -o THIRD_PARTY_LICENSES
+{{#each licenses}}
+
+--------------------------------------------------------------------------------
+{{{name}}} ({{id}})
+
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -1,6 +1,9 @@
 [package]
 name = "monteparser"
 edition = "2024"
+license = "MIT"
+# Not published to crates.io, which also keeps it out of THIRD_PARTY_LICENSES
+publish = false
 # src/main.rs is a scratch binary, which cannot link against a cdylib.
 autobins = false
 
