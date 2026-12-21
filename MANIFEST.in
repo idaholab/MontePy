@@ -1,6 +1,6 @@
 # include rust components
-include Cargo.toml
-recursive-include pest_parser *.rs
+include Cargo.toml Cargo.lock
+recursive-include src *.rs
 
 # exclusions
 exclude tests/test_version.py

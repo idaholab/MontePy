@@ -27,6 +27,10 @@ workflows:
         - 'dorny/paths-filter@v4.0.3'
     '.github/workflows/rtd_link.yml':
         - 'readthedocs/actions@main'
+    '.github/workflows/wheels.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
+        - 'actions/upload-artifact@v7.0.2'
 dependencies:
     'actions/checkout@v3':
         ref: 'v3'

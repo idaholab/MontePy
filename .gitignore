@@ -35,5 +35,4 @@ htmlcov
 benchmark/faux_models/*
 
 # Rust
-Cargo.lock
 target/

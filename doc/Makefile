@@ -19,7 +19,8 @@ help:
 %: Makefile
 ifndef FAST
 	python -m build ..
-	cp ../dist/*.whl "$(SOURCEDIR)"/wheels
+	# JupyterLite can only install a WebAssembly wheel, see .readthedocs.yaml
+	-cp ../dist/*wasm32.whl "$(SOURCEDIR)"/wheels
 	mkdir -p "$(SOURCEDIR)"/_contents
 	cp -rL ../demo/* "$(SOURCEDIR)"/_contents
 endif

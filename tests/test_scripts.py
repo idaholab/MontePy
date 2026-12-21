@@ -3,6 +3,11 @@ import pytest
 from tests import constants
 import os
 import subprocess
+import sys
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "emscripten", reason="WebAssembly cannot start subprocesses"
+)
 
 
 def run_script(args):
