@@ -118,6 +118,8 @@ MontePy writes an input back the way the user wrote it: their spacing, comments,
 and shortcuts.
 That only works if the tree read from the input is kept and edited, not replaced.
 
+* The syntax tree is the source of truth always. Updates should be stored first on the syntax tree that owns that data.
+  For instance a material's syntax tree is the source of truth for its number.
 * Change a value by setting the ``value`` of its existing ``ValueNode``.
   Don't build a new tree, or new nodes, for a part of the input that was read.
   A rebuilt part loses the user's formatting.

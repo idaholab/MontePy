@@ -7,8 +7,7 @@ Doc Strings
 
 All public (not ``_private``) classes and functions *must* have doc strings.
 Most ``_private`` classes and functions should still be documented for other developers.
-This includes class attributes, which are documented with a ``#:`` comment before them, even
-when they are private.
+This includes class attributes, even when they are private.
 `NumPy's style guide is the standard <https://numpydoc.readthedocs.io/en/latest/format.html>`_ used for MontePy doc strings,
 except for the order of the sections (see `Order of Sections`_).
 
@@ -155,8 +154,7 @@ When citing:
   Where practical also cite the 6.3.1, 6.3.0, and 6.2 manuals. Older manuals are optional.
 * Every statement about how MCNP works, in a docstring, comment, error message, or test, needs a
   manual that says it.
-  If you can't find it in a manual, don't write it, and don't guess from how another input
-  works.
+  If you can't find it in a manual, don't write it, and don't guess from how another input works.
 * Code that parses an input should accept every form of it the manual allows, including
   shortcuts, and the tests should cover each one.
 
@@ -264,8 +262,7 @@ Writing Docstrings and Guides
 These apply to docstrings, the user guide (``doc/source/guide/``), and comments.
 
 #. Be short and plain. Say what something is or does, and why when it isn't obvious.
-   Don't restate what the name already says, and don't pad a description with words that say
-   nothing.
+   Don't restate what the name already says, and don't pad a description with words that say nothing.
 #. MontePy exists so that users don't have to know MCNP's syntax by heart.
    Examples should use MontePy's objects and names, not raw MCNP numbers or syntax the user
    would have to look up.

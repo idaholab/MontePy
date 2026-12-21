@@ -38,11 +38,12 @@ For example, :attr:`montepy.Cell.material`:
 
 .. code-block:: python
 
+    # keyword args included for readability
     @prop_pointer_from_problem(
-        "_material",
-        "old_mat_number",
-        "materials",
-        (Material, type(None)),
+        hidden_param = "_material",
+        id_param = "old_mat_number",
+        prob_collection_param = "materials",
+        base_type = (Material, type(None)),
         deletable=True,
     )
     @needs_full_ast
@@ -72,6 +73,7 @@ For example :class:`~montepy.Cell` does:
         else:
             mat_num = 0
         self._tree["material"]["mat_number"].value = mat_num
+        ...
 
 Renumbering
 -----------
@@ -134,7 +136,7 @@ Linking and Just-in-Time Parsing
 With :ref:`jit-parsing` most inputs aren't fully parsed until they are used.
 Reading a property parses its object, so code that reads a property of every object in a
 problem parses the whole problem.
-For a large problem that can take seconds.
+For a large problem that can take several minutes.
 
 * A lookup over many objects, such as renumbering or a reverse lookup like
   :attr:`montepy.Surface.cells`, should first rule out the unparsed objects whose input text
