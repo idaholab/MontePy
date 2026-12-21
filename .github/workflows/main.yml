@@ -76,6 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: set up python  ${{ matrix.python-version }}
         uses: actions/setup-python@v7.1.0
@@ -114,13 +115,14 @@ jobs:
           path: coverage.xml
       - name: Patch coverage
         if: ${{ matrix.report && (success() || failure()) }}
+        env:
+          BASE_BRANCH: ${{ github.base_ref || 'develop' }}
         run: |
-         {
-            diff-cover --fail-under 100 --compare-branch origin/develop coverage.xml
-         } >> "$GITHUB_STEP_SUMMARY"
-  
-
-
+          status=0
+          diff-cover coverage.xml --compare-branch "origin/$BASE_BRANCH" \
+            --fail-under 100 --format markdown:patch_coverage.md || status=$?
+          cat patch_coverage.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
   doc-build:
     runs-on: ubuntu-latest
