@@ -66,6 +66,7 @@ doc = [
 	"jupyterlite-sphinx>=0.22",
 	"jupyterlite-pyodide-kernel",
 	"sphinx-sitemap",
+	"towncrier"
 ]
 format = ["black>=26.1,<27.0"]
 develop = [
@@ -123,3 +124,38 @@ version_file = "montepy/_version.py"
 [tool.setuptools.packages.find]
 include = ["montepy*"]
 
+[tool.towncrier]
+directory = "changes"
+package = "montepy"
+issue_format = ":issue:`{issue}`"
+
+# Defining any type replaces towncrier's defaults, so all are listed.
+[[tool.towncrier.type]]
+directory = "feature"
+name = "Features Added"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "bugfix"
+name = "Bugs Fixed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "performance"
+name = "Performance Improvement"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "doc"
+name = "Documentation"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "removal"
+name = "Deprecations and Removals"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "misc"
+name = "Misc"
+showcontent = false
