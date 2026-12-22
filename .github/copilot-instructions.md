@@ -209,12 +209,12 @@ Runs on PRs into any branch except `main`, `alpha-test` and `beta-test`, and on 
 - Linux with Python 3.13/3.14/3.15, plus Windows and macOS with 3.15
 - `rust-lint`: `cargo fmt --check`, `cargo clippy --lib --tests -- -D warnings`, and that `THIRD_PARTY_LICENSES` is up to date (`cargo fetch --locked && cargo about generate --frozen about.hbs -o THIRD_PARTY_LICENSES`)
 - `rust-test`: `cargo llvm-cov --lib`, Rust coverage without pytest
-- `abi3-test`: builds and tests the abi3 wheel with `cibuildwheel`
+- `wheel-test`: builds the abi3 wheel with `cibuildwheel` and tests it on each Python version
 - `wasm-test`: builds and tests the Pyodide wheel, when build or Rust files change
 
 ### Release Builds (wheels.yml)
 - Runs on PRs into `main`, `alpha-test` and `beta-test`, and is called by the deploy workflows
-- `cibuildwheel` builds and tests wheels for Linux (x86_64, aarch64), Windows x64, macOS (arm64, x86_64) and Pyodide, plus the sdist
+- `cibuildwheel` builds one abi3 wheel per platform (on Python 3.13, tested on 3.13, 3.14 and 3.15), for Linux (x86_64, aarch64), Windows x64, macOS (arm64, x86_64) and Pyodide, plus the sdist
 - Configured in `[tool.cibuildwheel]` in `pyproject.toml`. Tests run outside of the checkout
 
 **Other Jobs**:

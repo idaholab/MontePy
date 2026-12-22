@@ -122,9 +122,11 @@ exclude_also = [
 	"pass",
 ]
 
-# Wheels for release. The abi3 wheel is a second run, see .github/workflows/wheels.yml
+# Wheels for release. One abi3 wheel per platform is built on the oldest Python,
+# and then tested on each of the others.
 [tool.cibuildwheel]
 build = ["cp313-*", "cp314-*", "cp315-*"]
+config-settings = "--build-option=--py-limited-api=cp313"
 skip = ["*-musllinux_*"]
 # A leftover build/ would put another build's extension in the wheel.
 before-build = "python -c \"import shutil; shutil.rmtree('build', ignore_errors=True)\""
@@ -147,6 +149,8 @@ archs = ["native"]
 
 [tool.cibuildwheel.pyodide]
 build = ["cp314-*"]
+# Pyodide only has one Python version, and its wheels are tagged for it
+config-settings = "--build-option=--py-limited-api=cp314"
 
 [tool.pytest.ini_options]
 minversion = "6.0"

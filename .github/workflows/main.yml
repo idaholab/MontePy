@@ -212,7 +212,8 @@ jobs:
           name: rust-core-lcov
           path: rust-core.lcov
 
-  abi3-test:
+  # Builds the abi3 wheel and tests it on each Python version
+  wheel-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -228,9 +229,6 @@ jobs:
           python-version: 3.14
       - run: pip install cibuildwheel==4.4.0
       - run: cibuildwheel --platform linux --output-dir dist
-        env:
-          CIBW_BUILD: "cp315-*"
-          CIBW_CONFIG_SETTINGS: "--build-option=--py-limited-api=cp315"
 
   wasm-test:
     runs-on: ubuntu-latest

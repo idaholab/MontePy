@@ -20,12 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: linux-x86_64, runner: ubuntu-latest, platform: linux, abi3: true}
-          - {name: linux-aarch64, runner: ubuntu-24.04-arm, platform: linux, abi3: true}
-          - {name: windows-x64, runner: windows-latest, platform: windows, abi3: true}
-          - {name: macos-arm64, runner: macos-latest, platform: macos, abi3: true}
-          - {name: macos-x86_64, runner: macos-15-intel, platform: macos, abi3: true}
-          - {name: wasm, runner: ubuntu-latest, platform: pyodide, abi3: false}
+          - {name: linux-x86_64, runner: ubuntu-latest, platform: linux}
+          - {name: linux-aarch64, runner: ubuntu-24.04-arm, platform: linux}
+          - {name: windows-x64, runner: windows-latest, platform: windows}
+          - {name: macos-arm64, runner: macos-latest, platform: macos}
+          - {name: macos-x86_64, runner: macos-15-intel, platform: macos}
+          - {name: wasm, runner: ubuntu-latest, platform: pyodide}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -39,15 +39,8 @@ jobs:
       - if: matrix.platform == 'pyodide'
         run: rustup target add wasm32-unknown-emscripten
       - run: pip install cibuildwheel==4.4.0
-      - name: Build and test version specific wheels
+      - name: Build and test the wheels
         run: cibuildwheel --platform ${{ matrix.platform }} --output-dir dist
-      # For Python versions newer than the ones built above.
-      - name: Build and test the abi3 wheel
-        if: matrix.abi3
-        run: cibuildwheel --platform ${{ matrix.platform }} --output-dir dist
-        env:
-          CIBW_BUILD: "cp315-*"
-          CIBW_CONFIG_SETTINGS: "--build-option=--py-limited-api=cp315"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist-${{ matrix.name }}
