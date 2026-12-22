@@ -75,6 +75,7 @@ After changing ``Cargo.lock`` regenerate it, and commit the result:
     cargo fetch --locked
     cargo about generate --frozen about.hbs -o THIRD_PARTY_LICENSES
 
+Dependabot updates to ``Cargo.lock`` will fail the CI check until this is run on the pull request's branch.
 If this fails on a new license, check that the license allows distribution with MontePy before adding it to ``about.toml``.
 
 Building Packages
