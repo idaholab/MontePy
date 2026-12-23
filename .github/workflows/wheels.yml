@@ -1,0 +1,76 @@
+# Builds and tests everything that gets deployed. Runs on PRs into the release
+# branches, and is called by the deploy workflows to build what they publish.
+# What is built and how it is tested is set in [tool.cibuildwheel] in pyproject.toml.
+name: Build and test wheels
+
+on:
+  pull_request:
+    branches: [main, alpha-test, beta-test]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: wheels (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86_64, runner: ubuntu-latest, platform: linux}
+          - {name: linux-aarch64, runner: ubuntu-24.04-arm, platform: linux}
+          - {name: windows-x64, runner: windows-latest, platform: windows}
+          - {name: macos-arm64, runner: macos-latest, platform: macos}
+          - {name: macos-x86_64, runner: macos-15-intel, platform: macos}
+          - {name: wasm, runner: ubuntu-latest, platform: pyodide}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - if: matrix.platform == 'pyodide'
+        run: rustup target add wasm32-unknown-emscripten
+      - run: pip install cibuildwheel==4.4.0
+      - name: Build and test the wheels
+        run: cibuildwheel --platform ${{ matrix.platform }} --output-dir dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - run: pip install build
+      - run: python -m build --sdist
+      - name: Install the sdist and test it outside of the checkout
+        run: |
+          pip install "$(echo dist/*.tar.gz)[test]"
+          mkdir -p "$RUNNER_TEMP/sdist-test/montepy"
+          cp -r pyproject.toml tests demo "$RUNNER_TEMP/sdist-test/"
+          cp -r montepy/_scripts "$RUNNER_TEMP/sdist-test/montepy/"
+          cd "$RUNNER_TEMP/sdist-test"
+          python -m pytest --ignore=tests/test_version.py
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error

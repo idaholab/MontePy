@@ -172,7 +172,7 @@ def test_fill_long_mcnp_str_wrap(cells):
 def test_cell_universe_nullify_with_problem():
     import montepy
 
-    p = montepy.MCNP_Problem("tests/inputs/test.imcnp")
+    p = montepy.MCNP_Problem(Path("tests") / "inputs" / "test.imcnp")
     p.parse_input()
     c = list(p.cells)[0]
 

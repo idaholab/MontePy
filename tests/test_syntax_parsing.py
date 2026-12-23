@@ -1,4 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import copy
 from io import StringIO
 import re
@@ -1595,7 +1596,7 @@ Output.o
     def testReadInput(self):
         # TODO ensure comments are properly glued to right input
         generator = input_syntax_reader.read_input_syntax(
-            MCNP_InputFile("tests/inputs/test.imcnp")
+            MCNP_InputFile(Path("tests") / "inputs" / "test.imcnp")
         )
         mcnp_in = montepy.input_parser.mcnp_input
         input_order = [mcnp_in.Message, mcnp_in.Title]
@@ -1607,7 +1608,7 @@ Output.o
 
     def testReadInputWithRead(self):
         generator = input_syntax_reader.read_input_syntax(
-            MCNP_InputFile("tests/inputs/testRead.imcnp")
+            MCNP_InputFile(Path("tests") / "inputs" / "testRead.imcnp")
         )
         next(generator)  # skip title
         next(generator)  # skip read none
@@ -1619,7 +1620,7 @@ Output.o
 
     def testReadInputWithVertMode(self):
         generator = input_syntax_reader.read_input_syntax(
-            MCNP_InputFile("tests/inputs/testVerticalMode.imcnp")
+            MCNP_InputFile(Path("tests") / "inputs" / "testVerticalMode.imcnp")
         )
         next(generator)
         next(generator)
@@ -1755,7 +1756,9 @@ Output.o
 
     def test_extra_block_warning(self):
         # Define constants for better readability and maintainability
-        INPUT_FILE = "tests/inputs/test_pin_cell_extra_block_warning.imcnp"
+        INPUT_FILE = (
+            Path("tests") / "inputs" / "test_pin_cell_extra_block_warning.imcnp"
+        )
         EXPECTED_LINE = 34
         EXPECTED_CONTENT = "M101   92235.80c 0.04\n       92238.80c 0.96\n"
         EXPECTED_WARNING_TYPE = UndefinedBlock

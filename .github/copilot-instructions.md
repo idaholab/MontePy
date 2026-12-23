@@ -3,11 +3,13 @@
 **MontePy** is a user-friendly Python library for reading, editing, and writing MCNP (Monte Carlo Neutral Particle) input files. It provides semantic understanding of MCNP input files and enables programmatic manipulation of nuclear simulation models.
 
 - **Repository Size**: ~8,500 statements of code plus 1,200+ test cases with 98% code coverage
-- **Language & Frameworks**: Python 3.12+, setuptools/setuptools-scm, Sphinx documentation
+- **Language & Frameworks**: Python 3.13+, Rust (PyO3, built with setuptools-rust, so a Rust toolchain is needed to install from source), setuptools/setuptools-scm, Sphinx documentation
 - **Core Dependencies**: numpy (>=2.0), sly (>=0.4, <=0.5)
-- **Supported Python Versions**: 3.12, 3.13, 3.14
+- **Supported Python Versions**: 3.13, 3.14, 3.15
 
 ## Development Environment Setup
+
+A Rust toolchain (from rustup) is required. Rerun the install after any change to `src/`, `Cargo.toml`, or `Cargo.lock`.
 
 Always perform these steps in this exact order:
 
@@ -17,7 +19,7 @@ pip install -e ".[develop]"
 
 # This installs:
 # - test: pytest, coverage, hypothesis, phmutest
-# - build: setuptools>=64, setuptools-scm>=8
+# - build: build, setuptools>=80, setuptools-scm>=8, setuptools-rust
 # - doc: sphinx, pydata_sphinx_theme, jupyterlite-sphinx, etc.
 # - format: black>=26.1
 ```
@@ -31,7 +33,8 @@ pip install -e ".[develop]"
 # Build distribution packages (takes 10-20 seconds)
 python -m build --sdist --wheel
 ```
-Output: `dist/*.whl` and `dist/*.tar.gz` files. These are automatically used by tests and docs build.
+Output: `dist/*.whl` and `dist/*.tar.gz` files. Tests use the editable install, not these.
+Release wheels are built by `cibuildwheel`, see `[tool.cibuildwheel]` in `pyproject.toml`.
 
 ### Running Tests
 ```bash
@@ -76,7 +79,7 @@ cd doc && make doctest
 
 # Output: doc/build/html/index.html
 # Process:
-# 1. Builds wheel and copies to source/wheels
+# 1. Builds packages, and copies any WebAssembly wheel in dist/ to source/wheels
 # 2. Copies demo notebooks to source/_contents
 # 3. Runs Sphinx build with JupyterLite support
 # 4. Successfully complete when: "build succeeded"
@@ -187,6 +190,8 @@ doc/                  # Sphinx documentation
 
 ### PR and Push Validation (main.yml)
 
+Runs on PRs into any branch except `main`, `alpha-test` and `beta-test`, and on pushes to `develop`.
+
 **Build Stage** (runs first):
 ```
 → setuptools_scm version detection
@@ -195,14 +200,22 @@ doc/                  # Sphinx documentation
 → Install from sdist, verify all dependency extras
 ```
 
-**Test Stage** (matrix tested: Python 3.12/3.13/3.14/3.15-dev × NumPy 2.0/2.4 × sly 0.5, plus sly 0.4 on Python 3.13; 3.15-dev may fail):
+**Test Stage**:
 ```
-→ pip install numpy~=$version, sly~=$version
-→ pip install . montepy[test,build]
+→ pip install -e .[test]   (builds the Rust extension)
 → coverage run -m pytest --junitxml=test_report.xml
 → coverage report
-→ coverage xml
 ```
+- Linux with Python 3.13/3.14/3.15, plus Windows and macOS with 3.15
+- `rust-lint`: `cargo fmt --check`, `cargo clippy --lib --tests -- -D warnings`, and that `THIRD_PARTY_LICENSES` is up to date (`cargo fetch --locked && cargo about generate --frozen about.hbs -o THIRD_PARTY_LICENSES`)
+- `rust-test`: `cargo llvm-cov --lib`, Rust coverage without pytest
+- `wheel-test`: builds the abi3 wheel with `cibuildwheel` and tests it on each Python version
+- `wasm-test`: builds and tests the Pyodide wheel, when build or Rust files change
+
+### Release Builds (wheels.yml)
+- Runs on PRs into `main`, `alpha-test` and `beta-test`, and is called by the deploy workflows
+- `cibuildwheel` builds one abi3 wheel per platform (on Python 3.13, tested on 3.13, 3.14 and 3.15), for Linux (x86_64, aarch64), Windows x64, macOS (arm64, x86_64) and Pyodide, plus the sdist
+- Configured in `[tool.cibuildwheel]` in `pyproject.toml`. Tests run outside of the checkout
 
 **Other Jobs**:
 - `doc-build`: `make html` with warnings as errors, then a broken-link check
@@ -212,13 +225,10 @@ doc/                  # Sphinx documentation
 
 **Key CI Requirements**:
 - All tests must pass
-- Artifacts uploaded for specific matrix combinations
-- Runs on: ubuntu-latest
-- Matrix includes testing against different dependency versions
 
 ### Release Deployment (deploy.yml)
 - Triggered on main branch push
-- Runs the tests, builds and signs the packages, creates a GitHub release, and publishes to TestPyPI and PyPI
+- Runs the tests, takes the packages from wheels.yml, signs them, creates a GitHub release, and publishes to TestPyPI and PyPI
 - Documentation is built by ReadTheDocs (.readthedocs.yaml), Python 3.12, with `make html` in the pre_build phase
 
 ## Code Style & Quality Standards

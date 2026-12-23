@@ -1,10 +1,15 @@
 name: CI testing
 
-on: 
+# PRs into the release branches are tested by wheels.yml instead.
+on:
   pull_request:
-    branches: ["*dev*", alpha-test*]
-  push: 
-     branches: ["*dev*", main, alpha-test*]
+    branches-ignore: [main, alpha-test, beta-test]
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -52,26 +57,28 @@ jobs:
            path: dist/*
 
   test:
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.13", "3.14", "3.15"]
-        # 2.0.0 is pinned to a minor version, whereas 2.4 is pinned to a major version.
-        # Though it may be confusing this will install 2.5, etc.
-        numpy-version: ["2.3.0", "2.4"]
-        sly-version: ["0.5"]
         include:
-          - python-version: "3.13"
-            numpy-version: "2.3.0"
-            sly-version: "0.4"
+          - os: windows-latest
+            python-version: "3.15"
+          - os: macos-latest
+            python-version: "3.15"
           # The one job that reports test results and coverage. If its versions
           # stop matching a combination above, it is still run as its own job.
-          - python-version: "3.14"
-            numpy-version: "2.4"
-            sly-version: "0.5"
+          - os: ubuntu-latest
+            python-version: "3.14"
             report: true
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -81,13 +88,19 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: ${{ matrix.python-version }}
-      - run: pip install numpy~=${{ matrix.numpy-version }}
-        name: install specific numpy version
-      - run: pip install sly~=${{ matrix.sly-version }}
-        name: install specific sly version
-      - run: pip install --user . montepy[test,build]
-      - run: pip freeze
-      - run: coverage run -m pytest --junitxml=test_report.xml
+      - name: Install Rust coverage tools
+        if: ${{ matrix.report }}
+        run: |
+          rustup component add llvm-tools-preview
+          cargo install cargo-llvm-cov --locked --version 0.9.4
+      # One step, so that the extension is built with the same instrumentation
+      # that the tests run under.
+      - name: Install and test
+        run: |
+          if [ "${{ matrix.report }}" = "true" ]; then source <(cargo llvm-cov show-env --sh); fi
+          pip install -e .[test]
+          pip freeze
+          coverage run -m pytest --junitxml=test_report.xml
       - run: coverage report
         if:  ${{ success() || failure() }}
       - name: Add coverage to the job summary
@@ -104,6 +117,26 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - run: coverage xml
         if:  ${{ success() || failure() }}
+      - name: Combine Python and Rust coverage from pytest
+        if: ${{ matrix.report && (success() || failure()) }}
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          coverage lcov -o python.lcov
+          cargo llvm-cov report --lcov --output-path rust.lcov
+          {
+            echo "## Rust coverage from pytest"
+            echo '```'
+            cargo llvm-cov report
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload LCOV reports
+        if: ${{ matrix.report && (success() || failure()) }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: lcov
+          path: |
+            python.lcov
+            rust.lcov
       - name: Upload test report
         if: ${{ matrix.report && (success() || failure()) }}
         uses: actions/upload-artifact@v7.0.2
@@ -127,6 +160,110 @@ jobs:
 
 
 
+  rust-lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --lib --tests -- -D warnings
+      - run: cargo install cargo-about --locked --features cli --version 0.9.3
+      - name: Check that the third party licenses are up to date
+        run: |
+          # Every platform's crates, as --frozen then keeps to the crates' own files
+          cargo fetch --locked
+          cargo about generate --frozen about.hbs -o "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+          diff THIRD_PARTY_LICENSES "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+
+  # The Rust tests only. pytest is left out, so that it can't cover for them.
+  rust-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - run: |
+          rustup component add llvm-tools-preview
+          cargo install cargo-llvm-cov --locked --version 0.9.4
+      - run: cargo llvm-cov --lib --lcov --output-path rust-core.lcov
+      - run: |
+          {
+            echo "## Rust coverage from cargo test"
+            echo '```'
+            cargo llvm-cov report
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rust-core-lcov
+          path: rust-core.lcov
+
+  # Builds the abi3 wheel and tests it on each Python version
+  wheel-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: set up python 3.14
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - run: pip install cibuildwheel==4.4.0
+      - run: cibuildwheel --platform linux --output-dir dist
+
+  wasm-test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Check for build changes
+        uses: dorny/paths-filter@v4.0.3
+        id: changes
+        with:
+          filters: |
+            build:
+              - 'src/**'
+              - 'Cargo.*'
+              - 'pyproject.toml'
+              - 'MANIFEST.in'
+              - '.github/workflows/main.yml'
+              - '.github/workflows/wheels.yml'
+      - name: set up python 3.14
+        if: steps.changes.outputs.build == 'true'
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: 3.14
+      - if: steps.changes.outputs.build == 'true'
+        run: |
+          rustup target add wasm32-unknown-emscripten
+          pip install cibuildwheel==4.4.0
+          cibuildwheel --platform pyodide --output-dir dist
+
   doc-build:
     runs-on: ubuntu-latest
     permissions:
@@ -142,7 +279,7 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: 3.14
-      - run: pip install . montepy[doc,build]
+      - run: pip install -e .[doc,build]
       - run: cd doc && make html SPHINXOPTS="-W --keep-going -E"
         name: Build site strictly
       - uses: actions/upload-artifact@v7.0.2
@@ -169,7 +306,7 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: 3.14
-      - run: pip install . montepy[doc,build,demo-test,test]
+      - run: pip install -e .[doc,build,demo-test,test]
       - run: python -m phmutest README.md --replmode --log
         name: Test readme code
       - run: | 
@@ -211,7 +348,10 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: 3.14
-      - run: pip install . montepy[test]
+      - run: pip install -e .[test]
+        env:
+          # editable installs build Rust in debug mode, which would skew timings
+          SETUPTOOLS_RUST_CARGO_PROFILE: release
       - run: pytest --profile
         name: Profile test suite
       - run: python prof/dump_results.py
@@ -232,16 +372,22 @@ jobs:
         uses: actions/setup-python@v7.1.0
         with: 
           python-version: 3.14
-      - run: pip install . montepy[test]
-      - run: python benchmark/benchmark_big_model.py  
+      - run: pip install -e .[test]
+        env:
+          # editable installs build Rust in debug mode, which would skew timings
+          SETUPTOOLS_RUST_CARGO_PROFILE: release
+      - run: python benchmark/benchmark_big_model.py
         name: Benchmark against big model
+      - run: python benchmark/scaling/driver.py --profile ci --workdir "$RUNNER_TEMP/scaling"
+        name: Run scaling benchmark
+      - run: python benchmark/scaling/analyze.py "$RUNNER_TEMP/scaling/results.jsonl"
+        name: Check scaling of benchmark workloads
 
         
   changelog-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    if: github.ref != 'refs/heads/main'
     
     steps:
       - uses: actions/checkout@v7.0.1

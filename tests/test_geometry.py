@@ -1,4 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+from pathlib import Path
 import pytest
 import montepy
 from montepy.geometry_operators import Operator
@@ -885,7 +886,7 @@ def test_geometry_replace_after_setter_reaches_problem():
 
 
 def test_geometry_clone_links_to_new_cell():
-    problem = montepy.read_input("tests/inputs/test.imcnp")
+    problem = montepy.read_input(Path("tests") / "inputs" / "test.imcnp")
     new_cell = problem.cells[1].clone()
     assert all(
         node._cell is new_cell for node in _all_geometry_nodes(new_cell.geometry)
@@ -957,7 +958,7 @@ def test_geometry_replace_in_problem_adds_surface():
 
 
 def test_geometry_replace_in_problem_can_be_read_back(tmp_path):
-    problem = montepy.read_input("tests/inputs/test.imcnp")
+    problem = montepy.read_input(Path("tests") / "inputs" / "test.imcnp")
     cell = montepy.Cell("9000 0 -1 imp:n=1")
     old, keep, new = _plane(9001), _plane(9002), _plane(9003)
     cell.geometry = -old & +keep

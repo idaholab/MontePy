@@ -301,7 +301,11 @@ def test_pos_neg(func, val, raise_error):
     [
         (list_type, [1, 2, 3], ["a", 1, [1, "a"]]),
         (dict_type, {"a": 1, "b": 2}, ["a", 1, [1, "a"], {1: "a"}, {"a": "a"}]),
-        (np_array, np.array([1, 2]), ["a", 1, [1, 2], np.array(["a", "b"])]),
+        (
+            np_array,
+            np.array([1, 2], dtype=np.int64),
+            ["a", 1, [1, 2], np.array(["a", "b"])],
+        ),
         (
             np_array_union,
             np.array([1, 2]),

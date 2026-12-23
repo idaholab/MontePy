@@ -9,12 +9,17 @@ build:
   os: ubuntu-22.04
   tools:
     python: "3.14"
+    rust: "latest"
   jobs:
     post_checkout:
       - git fetch --unshallow || true
       - git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || true
       - git fetch --all --tags || true
     pre_build:
+      # JupyterLite runs in the browser, so it needs the WebAssembly wheel
+      - rustup target add wasm32-unknown-emscripten
+      - pip install cibuildwheel==4.4.0
+      - CIBW_TEST_SKIP="*" cibuildwheel --platform pyodide --output-dir dist
       # ensure that all builds have necessary jupyterlite files
       - cd doc && make html
       - mkdir -p $READTHEDOCS_OUTPUT/html 

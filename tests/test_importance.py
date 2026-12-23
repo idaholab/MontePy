@@ -1,6 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 import montepy
-import os
 import io
 from pathlib import Path
 import pytest
@@ -12,7 +11,7 @@ from montepy.input_parser import mcnp_input, block_type
 
 
 class TestImportance:
-    default_test_input_path = os.path.join("tests", "inputs")
+    default_test_input_path = Path("tests") / "inputs"
 
     @pytest.mark.parametrize(
         "in_str, expected, error",
@@ -316,13 +315,13 @@ class TestImportance:
     def test_redundant_importance(self):
         with pytest.raises(MalformedInputError):
             montepy.read_input(
-                os.path.join(self.default_test_input_path, "test_imp_redundant.imcnp"),
+                Path(self.default_test_input_path) / "test_imp_redundant.imcnp",
                 jit_parse=False,
             )
 
     def test_default_importance_not_implemented(self):
         prob = montepy.read_input(
-            os.path.join(self.default_test_input_path, "test_not_imp.imcnp")
+            Path(self.default_test_input_path) / "test_not_imp.imcnp"
         )
         prob.print_in_data_block["imp"] = True
         with pytest.raises(NotImplementedError):

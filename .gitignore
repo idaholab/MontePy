@@ -33,3 +33,9 @@ htmlcov
 .hypothesis
 .mutmut-cache
 benchmark/faux_models/*
+
+# Rust
+target/
+# compiled extensions
+*.so
+*.pyd

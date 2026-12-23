@@ -12,6 +12,13 @@ updates:
     cooldown:
       default-days: 14
       semver-major-days: 28
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+      semver-major-days: 28
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

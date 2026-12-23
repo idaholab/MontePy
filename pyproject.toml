@@ -20,7 +20,7 @@ authors = [
 ]
 keywords = ["MCNP", "neutronics", "imcnp", "input file", "monte carlo", "radiation transport"]
 license = "MIT"
-license-files = ["LICENSE", "AUTHORS"]
+license-files = ["LICENSE", "AUTHORS", "THIRD_PARTY_LICENSES"]
 classifiers = [
        "Development Status :: 4 - Beta",
        "Intended Audience :: Science/Research",
@@ -53,6 +53,7 @@ build = [
 	"build",
 	"setuptools>=80.0.0",
 	"setuptools-scm>=8",
+	"setuptools-rust>=1.10",
 ]
 doc = [
 	"montepy[build]",
@@ -92,11 +93,22 @@ coverage = "https://coveralls.io/github/idaholab/MontePy"
 "change_to_ascii" = "montepy._scripts.change_to_ascii:main"
 
 [build-system]
-requires = ["setuptools>=80.0.0", "setuptools_scm>=8"]
+requires = ["setuptools>=80.0.0", "setuptools_scm>=8", "setuptools-rust>=1.10"]
 build-backend = "setuptools.build_meta"
 
 [tool.black]
 target-version = ['py313']
+
+[[tool.setuptools-rust.ext-modules]]
+target = "montepy.input_parser.monteparser"
+path = "Cargo.toml"
+binding = "PyO3"
+
+[tool.setuptools_scm]
+version_file = "montepy/_version.py"
+
+[tool.setuptools.packages.find]
+include = ["montepy*"]
 
 [tool.coverage.run]
 omit = ["tests/*"]
@@ -110,16 +122,40 @@ exclude_also = [
 	"pass",
 ]
 
+# Wheels for release. One abi3 wheel per platform is built on the oldest Python,
+# and then tested on each of the others.
+[tool.cibuildwheel]
+build = ["cp313-*", "cp314-*", "cp315-*"]
+config-settings = "--build-option=--py-limited-api=cp313"
+skip = ["*-musllinux_*"]
+# A leftover build/ would put another build's extension in the wheel.
+before-build = "python -c \"import shutil; shutil.rmtree('build', ignore_errors=True)\""
+# Tests run outside of the checkout, so that they import the installed wheel.
+test-sources = ["pyproject.toml", "tests", "demo", "montepy/_scripts"]
+test-extras = ["test"]
+# test_version.py only works in a checkout.
+test-command = "python -m pytest --ignore=tests/test_version.py"
+
+[tool.cibuildwheel.linux]
+archs = ["native"]
+before-all = "curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+environment = { PATH = "$HOME/.cargo/bin:$PATH" }
+
+[tool.cibuildwheel.macos]
+archs = ["native"]
+
+[tool.cibuildwheel.windows]
+archs = ["native"]
+
+[tool.cibuildwheel.pyodide]
+build = ["cp314-*"]
+# Pyodide only has one Python version, and its wheels are tagged for it
+config-settings = "--build-option=--py-limited-api=cp314"
+
 [tool.pytest.ini_options]
 minversion = "6.0"
 junit_logging = "all"
 junit_family="xunit2"
 filterwarnings="error"
 testpaths = ["tests"]
-
-[tool.setuptools_scm]
-version_file = "montepy/_version.py"
-
-[tool.setuptools.packages.find]
-include = ["montepy*"]
 

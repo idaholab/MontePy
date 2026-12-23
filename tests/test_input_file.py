@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import pytest
 import montepy
@@ -15,18 +16,18 @@ def _write_file(out_file):
 
 
 def test_init():
-    file_name = os.path.join("tests", "inputs", "test.imcnp")
+    file_name = Path("tests") / "inputs" / "test.imcnp"
     file_obj = MCNP_InputFile(file_name)
     assert file_obj.name == file_name
-    parent = os.path.join("tests", "inputs", "testRead.imcnp")
+    parent = Path("tests") / "inputs" / "testRead.imcnp"
     test_file = MCNP_InputFile(
-        os.path.join("tests", "inputs", "testReadTarget.imcnp"), parent
+        Path("tests") / "inputs" / "testReadTarget.imcnp", parent
     )
     assert test_file.parent_file == parent
 
 
 def test_open_iter():
-    file_name = os.path.join("tests", "inputs", "test.imcnp")
+    file_name = Path("tests") / "inputs" / "test.imcnp"
     file_obj = MCNP_InputFile(file_name)
     with file_obj.open("r") as fh:
         for i, _ in enumerate(fh):
@@ -40,11 +41,11 @@ def test_open_iter():
         pass
     # test proper exiting with error
     assert file_obj._fh is None
-    assert str(file_obj) == file_name
+    assert str(file_obj) == str(file_name)
 
 
 def test_read():
-    file_name = os.path.join("tests", "inputs", "test.imcnp")
+    file_name = Path("tests") / "inputs" / "test.imcnp"
     file_obj = MCNP_InputFile(file_name)
     with file_obj.open("r") as fh:
         contents = fh.read()
@@ -52,7 +53,7 @@ def test_read():
 
 
 def test_readline():
-    file_name = os.path.join("tests", "inputs", "test.imcnp")
+    file_name = Path("tests") / "inputs" / "test.imcnp"
     file_obj = MCNP_InputFile(file_name)
     with file_obj.open("r") as fh:
         i = 0
@@ -79,7 +80,7 @@ def test_write():
             contents = fh.read()
             assert "hi" in contents
     finally:
-        if os.path.exists(out):
+        if Path(out).exists():
             os.remove(out)
 
 

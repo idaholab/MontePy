@@ -11,39 +11,43 @@ from montepy.exceptions import *
 
 
 def test_complement_edge_case():
-    capsule = montepy.read_input("tests/inputs/test_complement_edge.imcnp")
+    capsule = montepy.read_input(
+        Path("tests") / "inputs" / "test_complement_edge.imcnp"
+    )
     complementing_cell = capsule.cells[61482]
     assert len(complementing_cell.complements) == 2
 
 
 def test_surface_edge_case():
-    capsule = montepy.read_input("tests/inputs/test_complement_edge.imcnp")
+    capsule = montepy.read_input(
+        Path("tests") / "inputs" / "test_complement_edge.imcnp"
+    )
     problem_cell = capsule.cells[61441]
     assert len(problem_cell.surfaces) == 6
 
 
 def test_interp_surface_edge_case():
-    capsule = montepy.read_input("tests/inputs/test_interp_edge.imcnp")
+    capsule = montepy.read_input(Path("tests") / "inputs" / "test_interp_edge.imcnp")
     assert len(capsule.cells[10214].surfaces) == 4
 
 
 def test_excess_mt():
     with pytest.warns():
         montepy.read_input(
-            os.path.join("tests", "inputs", "test_excess_mt.imcnp"), jit_parse=False
+            Path("tests") / "inputs" / "test_excess_mt.imcnp", jit_parse=False
         )
 
 
 def test_missing_mat_for_mt():
     with pytest.raises(MalformedInputError):
         montepy.read_input(
-            os.path.join("tests", "inputs", "test_missing_mat_for_mt.imcnp"),
+            Path("tests") / "inputs" / "test_missing_mat_for_mt.imcnp",
             jit_parse=False,
         )
 
 
 def test_orphaning_mt():
-    problem = montepy.read_input(os.path.join("tests", "inputs", "test.imcnp"))
+    problem = montepy.read_input(Path("tests") / "inputs" / "test.imcnp")
     input_obj = montepy.input_parser.mcnp_input.Input(
         ["MT5 lwtr.01t"],
         montepy.input_parser.block_type.BlockType.DATA,
@@ -71,7 +75,9 @@ def test_shortcuts_in_special_comment():
 
 def test_long_lines():
     with pytest.warns(montepy.exceptions.LineOverRunWarning):
-        problem = montepy.read_input("tests/inputs/test_long_lines.imcnp", (5, 1, 60))
+        problem = montepy.read_input(
+            Path("tests") / "inputs" / "test_long_lines.imcnp", (5, 1, 60)
+        )
         comment = problem.cells[1].comments[0]
         assert len(comment.contents[0]) <= 80
         assert len(problem.surfaces) == 3
@@ -136,7 +142,7 @@ def test_geometry_comments():
 
 
 def test_bad_read():
-    montepy.read_input(os.path.join("tests", "inputs", "readEdgeCase.imcnp"))
+    montepy.read_input(Path("tests") / "inputs" / "readEdgeCase.imcnp")
 
 
 def test_material_float():
@@ -197,7 +203,7 @@ def test_complex_cell_parsing(lines):
 
 
 def test_the_dissapearing_parens():
-    in_file = os.path.join("tests", "inputs", "test_paren_groups.imcnp")
+    in_file = Path("tests") / "inputs" / "test_paren_groups.imcnp"
     problem = montepy.read_input(in_file)
     parens_count = 0
     with open(in_file, "r") as fh:
@@ -217,9 +223,7 @@ def test_the_dissapearing_parens():
 
 @pytest.mark.filterwarnings("ignore")
 def test_universe_after_comment():
-    problem = montepy.read_input(
-        os.path.join("tests", "inputs", "test_universe_data.imcnp")
-    )
+    problem = montepy.read_input(Path("tests") / "inputs" / "test_universe_data.imcnp")
     problem.print_in_data_block["u"] = False
     problem.print_in_data_block["vol"] = False
     universes = [cell.universe.number for cell in problem.cells]
