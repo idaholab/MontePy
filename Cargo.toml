@@ -8,10 +8,9 @@ publish = false
 autobins = false
 
 [dependencies]
-pyo3 = ">=0.28.0"
-chumsky = { version = ">=0.11" }
-cstree = ">=0.13"
-rowan = ">=0.15"
+pyo3 = ">=0.30.0"
+indexmap = ">=2.15.0"
+regex = ">=1.13.0"
 
 [lib]
 name = "monteparser"
