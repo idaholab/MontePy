@@ -1,3 +1,4 @@
+use crate::syntax_node::padding_node::PaddingNodeRust;
 use crate::syntax_node::syntax_node::Node;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
@@ -15,6 +16,7 @@ pub struct ValueNodeRust {
     _value: ValueType,
     _token: String,
     _og_value: ValueType,
+    _padding: Option<PaddingNodeRust>,
 }
 
 #[pymethods]
@@ -22,9 +24,11 @@ impl ValueNodeRust {
     #[new]
     pub fn new(token: String, _node_type: &Bound<'_, PyType>) -> PyResult<Self> {
         Ok(Self {
+            // TODO stop copying
             _value: ValueType::Str(token.to_string()),
             _token: token.to_string(),
             _og_value: ValueType::Str(token.to_string()),
+            _padding: None,
         })
     }
     pub fn convert_to_int(&mut self) -> PyResult<()> {
