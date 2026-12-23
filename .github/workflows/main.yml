@@ -376,8 +376,12 @@ jobs:
         env:
           # editable installs build Rust in debug mode, which would skew timings
           SETUPTOOLS_RUST_CARGO_PROFILE: release
-      - run: python benchmark/benchmark_big_model.py  
+      - run: python benchmark/benchmark_big_model.py
         name: Benchmark against big model
+      - run: python benchmark/scaling/driver.py --profile ci --workdir "$RUNNER_TEMP/scaling"
+        name: Run scaling benchmark
+      - run: python benchmark/scaling/analyze.py "$RUNNER_TEMP/scaling/results.jsonl"
+        name: Check scaling of benchmark workloads
 
         
   changelog-test:
