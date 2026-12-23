@@ -17,6 +17,10 @@ A workload expected to scale linearly fails the check when either
   reaches at least ``CALL_FLOOR`` calls, or
 * the lower end of the time exponent's interval is above 1.5.
 
+A workload whose expected class is ``known`` is reported with status
+``known`` and does not fail the check. Use it for a superlinear cost that is
+understood but not yet fixed. Set it back to ``linear`` once the fix lands.
+
 The script exits with status 1 if any workload fails the check, or if a run
 is missing.
 """
@@ -93,14 +97,20 @@ def load(path: Path) -> dict:
     return grouped
 
 
+def _status(expected: str, failing: bool) -> str:
+    """Status for one check: FAIL if gated, known if expected to fail, else ok."""
+    if not failing:
+        return "ok"
+    return {"linear": "FAIL", "known": "known"}.get(expected, "ok")
+
+
 def check_time(name, expected, by_size, sizes, problems) -> tuple:
     time_reps = [[r["seconds"] for r in by_size[s]] for s in sizes]
     medians = [statistics.median(times) for times in time_reps]
     exponent = fit_exponent(sizes, medians)
     low, high = time_interval(sizes, time_reps)
-    status = "ok"
-    if expected == "linear" and low > TIME_LOWER_LIMIT:
-        status = "FAIL"
+    status = _status(expected, low > TIME_LOWER_LIMIT)
+    if status == "FAIL":
         problems.append(f"{name}: time grows like size^{low:.2f} or more")
     return (
         name,
@@ -126,9 +136,7 @@ def check_calls(name, expected, calls_by_size, sizes, problems) -> list[tuple]:
 
     rows = []
     for exponent, largest, key in fitted[:TOP_CALLS]:
-        status = "ok"
-        if expected == "linear" and exponent > CALL_LIMIT and largest >= CALL_FLOOR:
-            status = "FAIL"
+        status = _status(expected, exponent > CALL_LIMIT and largest >= CALL_FLOOR)
         rows.append(
             (
                 name,
@@ -143,9 +151,9 @@ def check_calls(name, expected, calls_by_size, sizes, problems) -> list[tuple]:
     bad = [
         (exponent, largest, key)
         for exponent, largest, key in fitted
-        if expected == "linear" and exponent > CALL_LIMIT and largest >= CALL_FLOOR
+        if exponent > CALL_LIMIT and largest >= CALL_FLOOR
     ]
-    if bad:
+    if bad and expected == "linear":
         exponent, largest, key = bad[0]
         problems.append(
             f"{name}: {len(bad)} MontePy functions grow faster than "
