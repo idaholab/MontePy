@@ -17,58 +17,61 @@ from montepy.particle import LibraryType
 
 
 # test material
+@pytest.fixture
+def big_material():
+    components = [
+        "h1.00c",
+        "h1.04c",
+        "h1.80c",
+        "h1.04p",
+        "h2",
+        "h3",
+        "th232",
+        "th232.701nc",
+        "U235",
+        "U235.80c",
+        "U235m1.80c",
+        "u238",
+        "am242",
+        "am242m1",
+        "Co60m2.50c",
+        "Pu239",
+        "Ni-0.60c",
+    ]
+    mat = Material()
+    mat.number = 1
+    for component in components:
+        mat.add_nuclide(component, 0.05)
+    return mat
+
+
+@pytest.fixture
+def parsed_material():
+    return Material("""M1   1001.00c   0.05
+  1001.04c   0.05
+  1001.80c   0.05
+  1001.04p   0.05
+  1002       0.05
+  1003       0.05
+  90232      0.05
+  90232.701nc 0.05
+  92235      0.05
+  92235.80c  0.05
+  92635.80c  0.05
+  92238      0.05
+  95642      0.05
+  95242      0.05
+  27560.50c  0.05
+  94239      0.05
+  28000.60c  0.05""")
+
+
+@pytest.fixture
+def materials(big_material, parsed_material):
+    return (big_material, parsed_material)
+
+
 class TestMaterial:
-    @pytest.fixture
-    def big_material(_):
-        components = [
-            "h1.00c",
-            "h1.04c",
-            "h1.80c",
-            "h1.04p",
-            "h2",
-            "h3",
-            "th232",
-            "th232.701nc",
-            "U235",
-            "U235.80c",
-            "U235m1.80c",
-            "u238",
-            "am242",
-            "am242m1",
-            "Co60m2.50c",
-            "Pu239",
-            "Ni-0.60c",
-        ]
-        mat = Material()
-        mat.number = 1
-        for component in components:
-            mat.add_nuclide(component, 0.05)
-        return mat
-
-    @pytest.fixture
-    def parsed_material(_):
-        return Material("""M1   1001.00c   0.05
-      1001.04c   0.05
-      1001.80c   0.05
-      1001.04p   0.05
-      1002       0.05
-      1003       0.05
-      90232      0.05
-      90232.701nc 0.05
-      92235      0.05
-      92235.80c  0.05
-      92635.80c  0.05
-      92238      0.05
-      95642      0.05
-      95242      0.05
-      27560.50c  0.05
-      94239      0.05
-      28000.60c  0.05""")
-
-    @pytest.fixture
-    def materials(_, big_material, parsed_material):
-        return (big_material, parsed_material)
-
     @pytest.fixture
     def big_mat_lib(_, big_material):
         mat = big_material
@@ -284,18 +287,6 @@ class TestMaterial:
             with pytest.raises(TypeError):
                 big_material.nuclides[0] = "hi"
             _.verify_export(big_material)
-
-    @given(st.integers(1, 99), st.floats(1.9, 2.3), st.floats(0, 20, allow_nan=False))
-    def test_material_append(_, Z, a_multiplier, fraction):
-        mat = Material()
-        mat.number = 5
-        A = int(Z * a_multiplier)
-        zaid = Z * 1000 + A
-        nuclide = Nuclide(zaid)
-        mat.append((nuclide, fraction))
-        assert mat[0][0] == nuclide
-        assert mat[0][1] == pytest.approx(fraction)
-        _.verify_export(mat)
 
     def test_material_append_bad(_):
         mat = Material()
@@ -595,32 +586,6 @@ Pu-239   (80c) 0.1
         with pytest.raises(MalformedInputError):
             Material(line, jit_parse=jit_parse)
 
-    @pytest.mark.filterwarnings("ignore")
-    @given(st.integers(), st.integers())
-    def test_mat_clone(_, start_num, step):
-        input = Input(["m1 1001.80c 0.3 8016.80c 0.67"], BlockType.DATA)
-        mat = Material(input)
-        problem = montepy.MCNP_Problem("foo")
-        for prob in {None, problem}:
-            mat.link_to_problem(prob)
-            if prob is not None:
-                problem.materials.append(mat)
-            if start_num <= 0 or step <= 0:
-                with pytest.raises(ValueError):
-                    mat.clone(start_num, step)
-                return
-            new_mat = mat.clone(start_num, step)
-            assert new_mat is not mat
-            for (iso, fraction), (gold_iso, gold_fraction) in zip(new_mat, mat):
-                assert iso is not gold_iso
-                assert iso.ZAID == gold_iso.ZAID
-                assert fraction == pytest.approx(gold_fraction)
-            assert new_mat._number is new_mat._tree["classifier"].number
-            output = new_mat.format_for_mcnp_input((6, 3, 0))
-            input = Input(output, BlockType.DATA)
-            newer_mat = Material(input)
-            assert newer_mat.number == new_mat.number
-
     @pytest.mark.parametrize(
         "args, error",
         [
@@ -642,25 +607,6 @@ Pu-239   (80c) 0.1
         mat = Material(number=5)
         assert mat.number == 5
 
-    @settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
-    @given(
-        lib_num=st.integers(0, 99),
-        extra_char=st.characters(min_codepoint=97, max_codepoint=122),
-        lib_suffix=st.sampled_from("cdmgpuyehorsa"),
-    )
-    def test_mat_change_lib(_, materials, lib_num, extra_char, lib_suffix):
-        for big_material in materials:
-            mat = big_material.clone()
-            library = f"{lib_num:02g}"
-            if lib_num >= 100:
-                library += extra_char
-            library += lib_suffix
-            for wrapper in {str, Library}:
-                mat.change_libraries(wrapper(library))
-                for nuclide in mat.nuclides:
-                    assert nuclide.library == Library(library)
-            _.verify_export(mat)
-
     def test_mat_change_lib_bad(_):
         mat = Material()
         with pytest.raises(TypeError):
@@ -668,42 +614,13 @@ Pu-239   (80c) 0.1
         with pytest.raises(ValueError):
             mat.change_libraries("hi")
 
-    @given(st.integers(1, 99), st.floats(1.9, 2.3), st.floats(0, 20, allow_nan=False))
-    def test_mat_add_nuclide(_, Z, a_multiplier, fraction):
-        mat = montepy.Material()
-        A = int(Z * a_multiplier)
-        ZAID = Z * 1000 + A
-        for wrapper in {str, Nuclide}:
-            mat.add_nuclide(wrapper(ZAID), fraction)
-            assert mat.nuclides[-1].ZAID == ZAID
-            assert mat.values[-1] == fraction
-        with pytest.raises(TypeError):
-            mat.add_nuclide(5.0, 5.0)
-        with pytest.raises(TypeError):
-            mat.add_nuclide(Nuclide("1001.80c"), "hi")
-        with pytest.raises(ValueError):
-            mat.add_nuclide(Nuclide("1001.80c"), -1.0)
-
     @pytest.mark.filterwarnings("ignore::montepy.exceptions.LineExpansionWarning")
     def test_add_nuclide_export(_, materials):
         for big_material in materials:
             _.verify_export(big_material)
 
     def verify_export(_, mat):
-        output = mat.format_for_mcnp_input((6, 3, 0))
-        print("Material output", output)
-        new_mat = Material(Input(output, BlockType.DATA))
-        assert mat.number == new_mat.number, "Material number not preserved."
-        assert len(mat) == len(new_mat), "number of components not kept."
-        assert mat.is_atom_fraction == new_mat.is_atom_fraction
-        for (old_nuc, old_frac), (new_nuc, new_frac) in zip(mat, new_mat):
-            assert old_nuc == new_nuc, "Material didn't preserve nuclides."
-            assert old_frac == pytest.approx(new_frac)
-        for (old_type, old_lib), (new_type, new_lib) in zip(
-            mat.default_libraries.items(), new_mat.default_libraries.items()
-        ):
-            assert old_type == new_type
-            assert old_lib == new_lib
+        verify_material_export(mat)
 
 
 class TestThermalScattering:
@@ -981,3 +898,97 @@ class TestMaterialsMixErrors:
         problem = montepy.MCNP_Problem("")
         mixed = problem.materials.mix([self._mat(1)], [1.0], starting_number=50, step=5)
         assert mixed.number == 50
+
+
+def verify_material_export(mat):
+    output = mat.format_for_mcnp_input((6, 3, 0))
+    print("Material output", output)
+    new_mat = Material(Input(output, BlockType.DATA))
+    assert mat.number == new_mat.number, "Material number not preserved."
+    assert len(mat) == len(new_mat), "number of components not kept."
+    assert mat.is_atom_fraction == new_mat.is_atom_fraction
+    for (old_nuc, old_frac), (new_nuc, new_frac) in zip(mat, new_mat):
+        assert old_nuc == new_nuc, "Material didn't preserve nuclides."
+        assert old_frac == pytest.approx(new_frac)
+    for (old_type, old_lib), (new_type, new_lib) in zip(
+        mat.default_libraries.items(), new_mat.default_libraries.items()
+    ):
+        assert old_type == new_type
+        assert old_lib == new_lib
+
+
+@given(st.integers(1, 99), st.floats(1.9, 2.3), st.floats(0, 20, allow_nan=False))
+def test_material_append(Z, a_multiplier, fraction):
+    mat = Material()
+    mat.number = 5
+    A = int(Z * a_multiplier)
+    zaid = Z * 1000 + A
+    nuclide = Nuclide(zaid)
+    mat.append((nuclide, fraction))
+    assert mat[0][0] == nuclide
+    assert mat[0][1] == pytest.approx(fraction)
+    verify_material_export(mat)
+
+
+@pytest.mark.filterwarnings("ignore")
+@given(st.integers(), st.integers())
+def test_mat_clone(start_num, step):
+    input = Input(["m1 1001.80c 0.3 8016.80c 0.67"], BlockType.DATA)
+    mat = Material(input)
+    problem = montepy.MCNP_Problem("foo")
+    for prob in {None, problem}:
+        mat.link_to_problem(prob)
+        if prob is not None:
+            problem.materials.append(mat)
+        if start_num <= 0 or step <= 0:
+            with pytest.raises(ValueError):
+                mat.clone(start_num, step)
+            return
+        new_mat = mat.clone(start_num, step)
+        assert new_mat is not mat
+        for (iso, fraction), (gold_iso, gold_fraction) in zip(new_mat, mat):
+            assert iso is not gold_iso
+            assert iso.ZAID == gold_iso.ZAID
+            assert fraction == pytest.approx(gold_fraction)
+        assert new_mat._number is new_mat._tree["classifier"].number
+        output = new_mat.format_for_mcnp_input((6, 3, 0))
+        input = Input(output, BlockType.DATA)
+        newer_mat = Material(input)
+        assert newer_mat.number == new_mat.number
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    lib_num=st.integers(0, 99),
+    extra_char=st.characters(min_codepoint=97, max_codepoint=122),
+    lib_suffix=st.sampled_from("cdmgpuyehorsa"),
+)
+def test_mat_change_lib(materials, lib_num, extra_char, lib_suffix):
+    for big_material in materials:
+        mat = big_material.clone()
+        library = f"{lib_num:02g}"
+        if lib_num >= 100:
+            library += extra_char
+        library += lib_suffix
+        for wrapper in {str, Library}:
+            mat.change_libraries(wrapper(library))
+            for nuclide in mat.nuclides:
+                assert nuclide.library == Library(library)
+        verify_material_export(mat)
+
+
+@given(st.integers(1, 99), st.floats(1.9, 2.3), st.floats(0, 20, allow_nan=False))
+def test_mat_add_nuclide(Z, a_multiplier, fraction):
+    mat = montepy.Material()
+    A = int(Z * a_multiplier)
+    ZAID = Z * 1000 + A
+    for wrapper in {str, Nuclide}:
+        mat.add_nuclide(wrapper(ZAID), fraction)
+        assert mat.nuclides[-1].ZAID == ZAID
+        assert mat.values[-1] == fraction
+    with pytest.raises(TypeError):
+        mat.add_nuclide(5.0, 5.0)
+    with pytest.raises(TypeError):
+        mat.add_nuclide(Nuclide("1001.80c"), "hi")
+    with pytest.raises(ValueError):
+        mat.add_nuclide(Nuclide("1001.80c"), -1.0)

@@ -17,11 +17,6 @@ import os
 class TestNumberedObjectCollection:
 
     @pytest.fixture
-    @classmethod
-    def read_simple_problem(_):
-        return montepy.read_input(os.path.join("tests", "inputs", "test.imcnp"))
-
-    @pytest.fixture
     def cp_simple_problem(_, read_simple_problem):
         return copy.deepcopy(read_simple_problem)
 
@@ -745,66 +740,6 @@ class TestNumberedObjectCollection:
             cells.starting_number = -1
 
     # disable function scoped fixtures
-    @settings(suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture])
-    @given(start_num=st.integers(), step=st.integers())
-    def test_num_collect_clone(_, read_simple_problem, start_num, step):
-        cp_simple_problem = copy.deepcopy(read_simple_problem)
-        surfs = copy.deepcopy(cp_simple_problem.surfaces)
-        if start_num <= 0 or step <= 0:
-            with pytest.raises(ValueError):
-                surfs.clone(start_num, step)
-            return
-        for clear in [False, True]:
-            if clear:
-                surfs.link_to_problem(None)
-            new_surfs = surfs.clone(start_num, step)
-            for new_surf, old_surf in zip(new_surfs, surfs):
-                assert new_surf is not old_surf
-                assert new_surf.surface_type == old_surf.surface_type
-                assert new_surf.number != old_surf.number
-
-    @settings(
-        suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture],
-        deadline=500,
-    )
-    @given(
-        start_num=st.integers(),
-        step=st.integers(),
-        clone_mat=st.booleans(),
-        clone_region=st.booleans(),
-    )
-    def test_cells_clone(
-        _, read_simple_problem, start_num, step, clone_mat, clone_region
-    ):
-        cp_simple_problem = copy.deepcopy(read_simple_problem)
-        cells = cp_simple_problem.cells
-        if start_num <= 0 or step <= 0:
-            with pytest.raises(ValueError):
-                cells.clone(starting_number=start_num, step=step)
-            return
-        for clear in [False, True]:
-            if clear:
-                cells = copy.deepcopy(cp_simple_problem.cells)
-                cells.link_to_problem(None)
-            new_cells = cells.clone(clone_mat, clone_region, start_num, step)
-            for new_cell, old_cell in zip(new_cells, cells):
-                assert new_cell is not old_cell
-                assert new_cell.number != old_cell.number
-                assert new_cell.geometry is not old_cell.geometry
-                if clone_mat and old_cell.material:
-                    assert new_cell.material is not old_cell.material
-                else:
-                    assert new_cell.material == old_cell.material
-                if clone_region:
-                    if len(old_cell.surfaces) > 0:
-                        assert new_cell.surfaces != old_cell.surfaces
-                    if len(old_cell.complements) > 0:
-                        assert new_cell.complements != old_cell.complements
-                else:
-                    assert new_cell.surfaces == old_cell.surfaces
-                    assert new_cell.complements == old_cell.complements
-                assert new_cell.importance.neutron == old_cell.importance.neutron
-
     def test_num_collect_clone_default(_, cp_simple_problem):
         surfs = copy.deepcopy(cp_simple_problem.surfaces)
         for clear in [False, True]:
@@ -963,60 +898,6 @@ class TestMaterials:
             mats = montepy.Materials()
             mats.mix(*args)
 
-    @given(
-        starting_num=st.one_of(st.none(), st.integers(1)),
-        step=st.one_of(st.none(), st.integers(1)),
-    )
-    def test_mix(_, starting_num, step):
-        mat = montepy.Material()
-        mat.number = 1
-        mat.add_nuclide("H-1.80c", 2.0)
-        mat.add_nuclide("O-16.80c", 1.0)
-        parents = [mat]
-        mat = montepy.Material()
-        mat.number = 2
-        for nuclide, fraction in {
-            "1001.80c": 3.0,
-            "B-10.80c": 1.0 * 0.189,
-            "B-11.80c": 1.0 * 0.796,
-            "O-16.80c": 3.0,
-        }.items():
-            mat.add_nuclide(nuclide, fraction)
-        parents.append(mat)
-        boron_conc = 10 * 1e-6
-        fractions = [1 - boron_conc, boron_conc]
-        mats = montepy.Materials()
-        for par in parents:
-            mats.append(par)
-        new_mat = mats.mix(
-            parents,
-            fractions,
-            starting_num,
-            step,
-        )
-        assert sum(new_mat.values) == pytest.approx(
-            1.0
-        )  # should normalize to 1 with fractions
-        assert new_mat.is_atom_fraction == parents[0].is_atom_fraction
-        flat_fracs = []
-        for par, frac in zip(parents, fractions):
-            par.normalize()
-            flat_fracs += [frac] * len(par)
-        for (new_nuc, new_frac), (old_nuc, old_frac), fraction in zip(
-            new_mat, it.chain(*parents), flat_fracs
-        ):
-            assert new_nuc == old_nuc
-            assert new_nuc is not old_nuc
-            assert new_frac == pytest.approx(old_frac * fraction)
-        if starting_num is None:
-            starting_num = mats.starting_number
-        if step is None:
-            step = mats.step
-        if starting_num not in [p.number for p in parents]:
-            assert new_mat.number == starting_num
-        else:
-            assert (new_mat.number - starting_num) % step == 0
-
     def test_materials_append_resolves_queued_tsl(_):
         materials = montepy.materials.Materials()
         mt = montepy.data_inputs.thermal_scattering.ThermalScatteringLaw("MT1 lwtr.23t")
@@ -1047,3 +928,124 @@ M5 1001.80c 1.0
         mat.number = 7
         assert cell.material is mat
         assert cell.material.number == 7
+
+
+@pytest.fixture
+def read_simple_problem():
+    return montepy.read_input(os.path.join("tests", "inputs", "test.imcnp"))
+
+
+# disable function scoped fixtures
+@settings(suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture])
+@given(start_num=st.integers(), step=st.integers())
+def test_num_collect_clone(read_simple_problem, start_num, step):
+    cp_simple_problem = copy.deepcopy(read_simple_problem)
+    surfs = copy.deepcopy(cp_simple_problem.surfaces)
+    if start_num <= 0 or step <= 0:
+        with pytest.raises(ValueError):
+            surfs.clone(start_num, step)
+        return
+    for clear in [False, True]:
+        if clear:
+            surfs.link_to_problem(None)
+        new_surfs = surfs.clone(start_num, step)
+        for new_surf, old_surf in zip(new_surfs, surfs):
+            assert new_surf is not old_surf
+            assert new_surf.surface_type == old_surf.surface_type
+            assert new_surf.number != old_surf.number
+
+
+@settings(
+    suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture],
+    deadline=500,
+)
+@given(
+    start_num=st.integers(),
+    step=st.integers(),
+    clone_mat=st.booleans(),
+    clone_region=st.booleans(),
+)
+def test_cells_clone(read_simple_problem, start_num, step, clone_mat, clone_region):
+    cp_simple_problem = copy.deepcopy(read_simple_problem)
+    cells = cp_simple_problem.cells
+    if start_num <= 0 or step <= 0:
+        with pytest.raises(ValueError):
+            cells.clone(starting_number=start_num, step=step)
+        return
+    for clear in [False, True]:
+        if clear:
+            cells = copy.deepcopy(cp_simple_problem.cells)
+            cells.link_to_problem(None)
+        new_cells = cells.clone(clone_mat, clone_region, start_num, step)
+        for new_cell, old_cell in zip(new_cells, cells):
+            assert new_cell is not old_cell
+            assert new_cell.number != old_cell.number
+            assert new_cell.geometry is not old_cell.geometry
+            if clone_mat and old_cell.material:
+                assert new_cell.material is not old_cell.material
+            else:
+                assert new_cell.material == old_cell.material
+            if clone_region:
+                if len(old_cell.surfaces) > 0:
+                    assert new_cell.surfaces != old_cell.surfaces
+                if len(old_cell.complements) > 0:
+                    assert new_cell.complements != old_cell.complements
+            else:
+                assert new_cell.surfaces == old_cell.surfaces
+                assert new_cell.complements == old_cell.complements
+            assert new_cell.importance.neutron == old_cell.importance.neutron
+
+
+@given(
+    starting_num=st.one_of(st.none(), st.integers(1)),
+    step=st.one_of(st.none(), st.integers(1)),
+)
+def test_mix(starting_num, step):
+    mat = montepy.Material()
+    mat.number = 1
+    mat.add_nuclide("H-1.80c", 2.0)
+    mat.add_nuclide("O-16.80c", 1.0)
+    parents = [mat]
+    mat = montepy.Material()
+    mat.number = 2
+    for nuclide, fraction in {
+        "1001.80c": 3.0,
+        "B-10.80c": 1.0 * 0.189,
+        "B-11.80c": 1.0 * 0.796,
+        "O-16.80c": 3.0,
+    }.items():
+        mat.add_nuclide(nuclide, fraction)
+    parents.append(mat)
+    boron_conc = 10 * 1e-6
+    fractions = [1 - boron_conc, boron_conc]
+    mats = montepy.Materials()
+    for par in parents:
+        mats.append(par)
+    new_mat = mats.mix(
+        parents,
+        fractions,
+        starting_num,
+        step,
+    )
+    assert sum(new_mat.values) == pytest.approx(
+        1.0
+    )  # should normalize to 1 with fractions
+    assert new_mat.is_atom_fraction == parents[0].is_atom_fraction
+    flat_fracs = []
+    for par, frac in zip(parents, fractions):
+        par.normalize()
+        flat_fracs += [frac] * len(par)
+    for (new_nuc, new_frac), (old_nuc, old_frac), fraction in zip(
+        new_mat, it.chain(*parents), flat_fracs
+    ):
+        assert new_nuc == old_nuc
+        assert new_nuc is not old_nuc
+        assert new_frac == pytest.approx(old_frac * fraction)
+    if starting_num is None:
+        starting_num = mats.starting_number
+    if step is None:
+        step = mats.step
+    if starting_num not in [p.number for p in parents]:
+        assert new_mat.number == starting_num
+    else:
+        assert (new_mat.number - starting_num) % step == 0

@@ -115,112 +115,6 @@ class TestNuclide:
         assert isotope.meta_state == meta
         assert isotope.library == Library(library)
 
-    nuclide_strat = (
-        st.integers(1, 118),
-        st.floats(2.1, 2.7),
-        st.integers(0, 4),
-        st.integers(0, 999),
-        # based on Table B.1 of the 6.3.1 manual
-        # ignored `t` because that requires an `MT`
-        st.sampled_from(
-            [c for c in "cdmgpuyehporsa"]
-        ),  # lazy way to avoid so many quotation marks
-        st.booleans(),
-    )
-
-    @given(*nuclide_strat)
-    def test_fancy_names_pbt(
-        _, Z, A_multiplier, meta, library_base, library_extension, hyphen
-    ):
-        # avoid Am-242 metastable legacy
-        A = int(Z * A_multiplier)
-        element = Element(Z)
-        assume(not (Z == 95 and A == 242))
-        # ignore H-*m* as it's nonsense
-        assume(not (Z == 1 and meta > 0))
-        for lim_Z, lim_A in Nuclide._BOUNDING_CURVE:
-            if Z <= lim_Z:
-                break
-        assume(A <= lim_A)
-        library = f"{library_base:02}{library_extension}"
-        inputs = [
-            f"{Z* 1000 + A}{f'm{meta}' if meta > 0 else ''}.{library}",
-            f"{Z* 1000 + A}{f'm{meta}' if meta > 0 else ''}",
-            f"{element.symbol}{'-' if hyphen else ''}{A}{f'm{meta}' if meta > 0 else ''}.{library}",
-            f"{element.symbol}{'-' if hyphen else ''}{A}{f'm{meta}' if meta > 0 else ''}",
-        ]
-
-        if meta:
-            inputs.append(f"{Z* 1000 + A + 300 + 100 * meta}.{library}")
-        note(inputs)
-        for input in inputs:
-            note(input)
-            isotope = Nuclide(input)
-            assert isotope.A == A
-            assert isotope.Z == Z
-            assert isotope.meta_state == meta
-            if "." in input:
-                assert isotope.library == Library(library)
-                new_isotope = Nuclide(Z=Z, A=A, meta_state=meta, library=library)
-            else:
-                assert isotope.library == Library("")
-                new_isotope = Nuclide(Z=Z, A=A, meta_state=meta)
-            # test eq and lt
-            assert new_isotope == isotope
-            new_isotope = Nuclide(Z=Z, A=A + 5, meta_state=meta)
-            assert new_isotope != isotope
-            assert isotope < new_isotope
-            if library_base < 998:
-                new_isotope = Nuclide(
-                    Z=Z,
-                    A=A,
-                    meta_state=meta,
-                    library=f"{library_base+2:02}{library_extension}",
-                )
-                assert isotope < new_isotope
-            with pytest.raises(TypeError):
-                isotope == "str"
-            with pytest.raises(TypeError):
-                isotope < 5
-
-    @given(*nuclide_strat)
-    def test_valuenode_init(
-        _, Z, A_multiplier, meta, library_base, library_extension, hyphen
-    ):
-        # avoid Am-242 metastable legacy
-        A = int(Z * A_multiplier)
-        element = Element(Z)
-        assume(not (Z == 95 and A == 242))
-        # ignore H-*m* as it's nonsense
-        assume(not (Z == 1 and meta > 0))
-        for lim_Z, lim_A in Nuclide._BOUNDING_CURVE:
-            if Z <= lim_Z:
-                break
-        assume(A <= lim_A)
-        library = f"{library_base:02}{library_extension}"
-        ZAID = Z * 1_000 + A
-        if meta > 0:
-            ZAID += 300 + meta * 100
-
-        inputs = [
-            f"{ZAID}.{library}",
-            f"{ZAID}",
-        ]
-        for input in inputs:
-            note(input)
-            for type in {float, str}:
-                if type == float and "." in input:
-                    continue
-                node = syntax_node.ValueNode(input, type, syntax_node.PaddingNode(" "))
-                nuclide = Nuclide(node=node)
-                assert nuclide.Z == Z
-                assert nuclide.A == A
-                assert nuclide.meta_state == meta
-                if "." in input:
-                    assert str(nuclide.library) == library
-                else:
-                    assert str(nuclide.library) == ""
-
     @pytest.mark.parametrize(
         "kwargs, error",
         [
@@ -282,30 +176,6 @@ class TestLibrary:
             Library("hi")
         with pytest.raises(ValueError):
             Library("00x")
-
-    @given(
-        input_num=st.integers(min_value=0, max_value=999),
-        extra_char=st.characters(min_codepoint=97, max_codepoint=122),
-        lib_extend=st.sampled_from("cdmgpuyehorsa"),
-        capitalize=st.booleans(),
-    )
-    def test_library_mass_init(_, input_num, extra_char, lib_extend, capitalize):
-        if input_num > 100:
-            input = f"{input_num:02d}{extra_char}{lib_extend}"
-        else:
-            input = f"{input_num:02d}{lib_extend}"
-        if capitalize:
-            input = input.upper()
-        note(input)
-        lib = Library(input)
-        assert str(lib) == input, "Original string not preserved."
-        assert repr(lib) == f"Library('{input}')", "Original string not preserved."
-        assert lib.library == input, "Original string not preserved."
-        assert lib.number == input_num, "Library number not preserved."
-        assert lib.suffix == lib_extend, "Library suffix not preserved."
-        lib2 = Library(input)
-        assert lib == lib2, "Equality broke."
-        assert hash(lib) == hash(lib2), "Hashing broke for library."
 
     @pytest.mark.parametrize(
         "input, error", [(5, TypeError), ("hi", ValueError), ("75b", ValueError)]
@@ -423,57 +293,6 @@ class TestNucleus:
         energy += delta * 1 if even_n else -1
         return energy / A
 
-    @example(Z=97, A=185, meta=2)
-    @given(Z=st.integers(1, 99), A=st.integers(0, 300), meta=st.integers(0, 4))
-    def test_nucleus_init_eq_hash(_, Z, A, meta):
-        # avoid metastable elemental
-        assume((A == 0) == (meta == 0))
-        # use SEMF to rule out non-physical nuclides
-        # start caring after iron
-        if Z > 26 and A > 0:
-            assume(
-                _._semi_emper_binding_energy_p_nucleon(Z, A) > 7.5
-            )  # 7.5 MeV per nucleon cutoff
-        nucleus = Nucleus(Element(Z), A, meta)
-        assert nucleus.Z == Z
-        assert nucleus.A == A
-        assert nucleus.meta_state == meta
-        # test eq
-        other = Nucleus(Element(Z), A, meta)
-        assert nucleus == other
-        assert hash(nucleus) == hash(other)
-        assert str(nucleus) == str(other)
-        assert repr(nucleus) == repr(other)
-        with pytest.raises(TypeError):
-            nucleus == 5
-        with pytest.raises(TypeError):
-            nucleus < 5
-        # test not eq
-        if A != 0:
-            new_meta = meta + 1 if meta <= 3 else meta - 1
-            for other in {
-                Nucleus(Element(Z), A + 5, meta),
-                Nucleus(Element(Z), A, new_meta),
-            }:
-                assert nucleus != other
-                assert hash(nucleus) != hash(other)
-                assert str(nucleus) != str(other)
-                assert repr(nucleus) != repr(other)
-                if other.A > A:
-                    assert nucleus < other
-                else:
-                    if new_meta > meta:
-                        assert nucleus < other
-                    elif new_meta < meta:
-                        assert other < nucleus
-        # avoid insane ZAIDs
-        a_ratio = A / Z
-        if a_ratio >= 1.9 and a_ratio < 2.3:
-            nuclide = Nuclide(nucleus.ZAID)
-            assert nuclide.nucleus == nucleus
-            nucleus = Nucleus(Element(Z))
-            assert nucleus.Z == Z
-
     @pytest.mark.parametrize(
         "kwargs, error",
         [
@@ -510,3 +329,187 @@ class TestLibraryType:
         sort_list = sorted(LibraryType)
         answer = [str(lib_type) for lib_type in sort_list]
         assert gold == answer
+
+
+nuclide_strat = (
+    st.integers(1, 118),
+    st.floats(2.1, 2.7),
+    st.integers(0, 4),
+    st.integers(0, 999),
+    # based on Table B.1 of the 6.3.1 manual
+    # ignored `t` because that requires an `MT`
+    st.sampled_from(
+        [c for c in "cdmgpuyehporsa"]
+    ),  # lazy way to avoid so many quotation marks
+    st.booleans(),
+)
+
+
+@given(*nuclide_strat)
+def test_fancy_names_pbt(
+    Z, A_multiplier, meta, library_base, library_extension, hyphen
+):
+    # avoid Am-242 metastable legacy
+    A = int(Z * A_multiplier)
+    element = Element(Z)
+    assume(not (Z == 95 and A == 242))
+    # ignore H-*m* as it's nonsense
+    assume(not (Z == 1 and meta > 0))
+    for lim_Z, lim_A in Nuclide._BOUNDING_CURVE:
+        if Z <= lim_Z:
+            break
+    assume(A <= lim_A)
+    library = f"{library_base:02}{library_extension}"
+    inputs = [
+        f"{Z* 1000 + A}{f'm{meta}' if meta > 0 else ''}.{library}",
+        f"{Z* 1000 + A}{f'm{meta}' if meta > 0 else ''}",
+        f"{element.symbol}{'-' if hyphen else ''}{A}{f'm{meta}' if meta > 0 else ''}.{library}",
+        f"{element.symbol}{'-' if hyphen else ''}{A}{f'm{meta}' if meta > 0 else ''}",
+    ]
+
+    if meta:
+        inputs.append(f"{Z* 1000 + A + 300 + 100 * meta}.{library}")
+    note(inputs)
+    for input in inputs:
+        note(input)
+        isotope = Nuclide(input)
+        assert isotope.A == A
+        assert isotope.Z == Z
+        assert isotope.meta_state == meta
+        if "." in input:
+            assert isotope.library == Library(library)
+            new_isotope = Nuclide(Z=Z, A=A, meta_state=meta, library=library)
+        else:
+            assert isotope.library == Library("")
+            new_isotope = Nuclide(Z=Z, A=A, meta_state=meta)
+        # test eq and lt
+        assert new_isotope == isotope
+        new_isotope = Nuclide(Z=Z, A=A + 5, meta_state=meta)
+        assert new_isotope != isotope
+        assert isotope < new_isotope
+        if library_base < 998:
+            new_isotope = Nuclide(
+                Z=Z,
+                A=A,
+                meta_state=meta,
+                library=f"{library_base+2:02}{library_extension}",
+            )
+            assert isotope < new_isotope
+        with pytest.raises(TypeError):
+            isotope == "str"
+        with pytest.raises(TypeError):
+            isotope < 5
+
+
+@given(*nuclide_strat)
+def test_valuenode_init(Z, A_multiplier, meta, library_base, library_extension, hyphen):
+    # avoid Am-242 metastable legacy
+    A = int(Z * A_multiplier)
+    element = Element(Z)
+    assume(not (Z == 95 and A == 242))
+    # ignore H-*m* as it's nonsense
+    assume(not (Z == 1 and meta > 0))
+    for lim_Z, lim_A in Nuclide._BOUNDING_CURVE:
+        if Z <= lim_Z:
+            break
+    assume(A <= lim_A)
+    library = f"{library_base:02}{library_extension}"
+    ZAID = Z * 1_000 + A
+    if meta > 0:
+        ZAID += 300 + meta * 100
+
+    inputs = [
+        f"{ZAID}.{library}",
+        f"{ZAID}",
+    ]
+    for input in inputs:
+        note(input)
+        for type in {float, str}:
+            if type == float and "." in input:
+                continue
+            node = syntax_node.ValueNode(input, type, syntax_node.PaddingNode(" "))
+            nuclide = Nuclide(node=node)
+            assert nuclide.Z == Z
+            assert nuclide.A == A
+            assert nuclide.meta_state == meta
+            if "." in input:
+                assert str(nuclide.library) == library
+            else:
+                assert str(nuclide.library) == ""
+
+
+@given(
+    input_num=st.integers(min_value=0, max_value=999),
+    extra_char=st.characters(min_codepoint=97, max_codepoint=122),
+    lib_extend=st.sampled_from("cdmgpuyehorsa"),
+    capitalize=st.booleans(),
+)
+def test_library_mass_init(input_num, extra_char, lib_extend, capitalize):
+    if input_num > 100:
+        input = f"{input_num:02d}{extra_char}{lib_extend}"
+    else:
+        input = f"{input_num:02d}{lib_extend}"
+    if capitalize:
+        input = input.upper()
+    note(input)
+    lib = Library(input)
+    assert str(lib) == input, "Original string not preserved."
+    assert repr(lib) == f"Library('{input}')", "Original string not preserved."
+    assert lib.library == input, "Original string not preserved."
+    assert lib.number == input_num, "Library number not preserved."
+    assert lib.suffix == lib_extend, "Library suffix not preserved."
+    lib2 = Library(input)
+    assert lib == lib2, "Equality broke."
+    assert hash(lib) == hash(lib2), "Hashing broke for library."
+
+
+@example(Z=97, A=185, meta=2)
+@given(Z=st.integers(1, 99), A=st.integers(0, 300), meta=st.integers(0, 4))
+def test_nucleus_init_eq_hash(Z, A, meta):
+    # avoid metastable elemental
+    assume((A == 0) == (meta == 0))
+    # use SEMF to rule out non-physical nuclides
+    # start caring after iron
+    if Z > 26 and A > 0:
+        assume(
+            TestNucleus._semi_emper_binding_energy_p_nucleon(Z, A) > 7.5
+        )  # 7.5 MeV per nucleon cutoff
+    nucleus = Nucleus(Element(Z), A, meta)
+    assert nucleus.Z == Z
+    assert nucleus.A == A
+    assert nucleus.meta_state == meta
+    # test eq
+    other = Nucleus(Element(Z), A, meta)
+    assert nucleus == other
+    assert hash(nucleus) == hash(other)
+    assert str(nucleus) == str(other)
+    assert repr(nucleus) == repr(other)
+    with pytest.raises(TypeError):
+        nucleus == 5
+    with pytest.raises(TypeError):
+        nucleus < 5
+    # test not eq
+    if A != 0:
+        new_meta = meta + 1 if meta <= 3 else meta - 1
+        for other in {
+            Nucleus(Element(Z), A + 5, meta),
+            Nucleus(Element(Z), A, new_meta),
+        }:
+            assert nucleus != other
+            assert hash(nucleus) != hash(other)
+            assert str(nucleus) != str(other)
+            assert repr(nucleus) != repr(other)
+            if other.A > A:
+                assert nucleus < other
+            else:
+                if new_meta > meta:
+                    assert nucleus < other
+                elif new_meta < meta:
+                    assert other < nucleus
+    # avoid insane ZAIDs
+    a_ratio = A / Z
+    if a_ratio >= 1.9 and a_ratio < 2.3:
+        nuclide = Nuclide(nucleus.ZAID)
+        assert nuclide.nucleus == nucleus
+        nucleus = Nucleus(Element(Z))
+        assert nucleus.Z == Z

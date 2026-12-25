@@ -306,21 +306,25 @@ class TestLattice:
             del cell.lattice
 
 
+def make_simple_fill():
+    list_node = syntax_node.ListNode("num")
+    list_node.append(syntax_node.ValueNode("5", float))
+    classifier = syntax_node.ClassifierNode()
+    classifier.prefix = syntax_node.ValueNode("fill", str)
+    tree = syntax_node.SyntaxNode(
+        "fill",
+        {
+            "classifier": classifier,
+            "seperator": syntax_node.ValueNode("=", str),
+            "data": list_node,
+        },
+    )
+    return Fill(in_cell_block=True, key="fill", value=tree)
+
+
 class TestFill:
     def setup_method(self):
-        list_node = syntax_node.ListNode("num")
-        list_node.append(syntax_node.ValueNode("5", float))
-        classifier = syntax_node.ClassifierNode()
-        classifier.prefix = syntax_node.ValueNode("fill", str)
-        tree = syntax_node.SyntaxNode(
-            "fill",
-            {
-                "classifier": classifier,
-                "seperator": syntax_node.ValueNode("=", str),
-                "data": list_node,
-            },
-        )
-        self.simple_fill = Fill(in_cell_block=True, key="fill", value=tree)
+        self.simple_fill = make_simple_fill()
 
     def test_universes_detached_from_problem_raises(self):
         cell = Cell("1 0 -1 lat=1 fill= 0:1 0:1 0:0 1 0 1", jit_parse=False)
@@ -538,19 +542,6 @@ class TestFill:
         with pytest.raises(MalformedInputError):
             fill1.merge(fill2)
 
-    @given(
-        indices=st.lists(st.integers(-(2**20), 2**20), min_size=3, max_size=3),
-        width=st.lists(st.integers(1, 2**20), min_size=3, max_size=3),
-    )
-    def test_fill_index_setter(self, indices, width):
-        fill = self.simple_fill.clone()
-        fill.multiple_universes = True
-        fill.min_index = indices
-        end = np.array(indices) + np.array(width)
-        fill.max_index = end
-        assert fill.min_index == indices
-        assert (fill.max_index == end).all()
-
     @pytest.mark.parametrize(
         "attr, value, expected_exc",
         [
@@ -563,57 +554,12 @@ class TestFill:
         ],
     )
     def test_fill_index_bad_setter(self, attr, value, expected_exc):
-        fill = self.simple_fill.clone()
+        fill = make_simple_fill().clone()
         with pytest.raises(expected_exc):
             setattr(fill, attr, value)
 
-    @given(
-        universes=st.lists(st.integers(0, 1_000_000), min_size=1, max_size=10),
-        y_len=st.integers(1, 10),
-        z_len=st.integers(1, 10),
-        fill_amount=st.floats(0.9, 1.0),
-    )
-    @pytest.mark.filterwarnings("ignore")
-    def test_fill_multi_unis(self, universes, y_len, z_len, fill_amount):
-        fill = self.simple_fill.clone()
-        universes = np.array(
-            [[[Universe(u) for u in universes]] * y_len]
-            * (int(z_len * fill_amount) + 1)
-        )
-        fill.multiple_universes = True
-        fill.universes = universes
-        assert (fill.universes == universes).all()
-        assert (fill.min_index == np.array([0, 0, 0])).all()
-        assert (fill.max_index == np.array(universes.shape) - np.array([1, 1, 1])).all()
-        self.verify_export(fill)
-
     def verify_export(self, fill):
-        output = fill.format_for_mcnp_input((6, 3, 0))
-        print(output)
-        cell = montepy.Cell("1 0 -2 " + "\n".join(output))
-        new_fill = cell.fill
-        for attr in [
-            "multiple_universes",
-            "old_universe_numbers",
-            "old_universe_number",
-        ]:
-            old_val = getattr(fill, attr)
-            if "old" in attr:
-                if attr.endswith("s"):
-                    old_val = getattr(fill, "universes")
-                    if old_val is not None:
-                        numberer = np.vectorize(lambda u: u.number)
-                        old_val = numberer(old_val)
-                else:
-                    old_val = getattr(fill, "universe")
-                    if old_val is not None:
-                        old_val = old_val.number
-            new_val = getattr(new_fill, attr)
-            print(attr, old_val, new_val)
-            if isinstance(old_val, np.ndarray):
-                assert (old_val == new_val).all()
-            else:
-                assert old_val == new_val
+        verify_fill_export(fill)
 
 
 def test_cell_universe_nullify_no_problem():
@@ -798,3 +744,66 @@ def test_universe_grab_cells_from_jit_parse_claims_matching_cells():
     universe.link_to_problem(problem)
     universe.grab_cells_from_jit_parse()
     assert [c.number for c in universe.cells] == [1]
+
+
+def verify_fill_export(fill):
+    output = fill.format_for_mcnp_input((6, 3, 0))
+    print(output)
+    cell = montepy.Cell("1 0 -2 " + "\n".join(output))
+    new_fill = cell.fill
+    for attr in [
+        "multiple_universes",
+        "old_universe_numbers",
+        "old_universe_number",
+    ]:
+        old_val = getattr(fill, attr)
+        if "old" in attr:
+            if attr.endswith("s"):
+                old_val = getattr(fill, "universes")
+                if old_val is not None:
+                    numberer = np.vectorize(lambda u: u.number)
+                    old_val = numberer(old_val)
+            else:
+                old_val = getattr(fill, "universe")
+                if old_val is not None:
+                    old_val = old_val.number
+        new_val = getattr(new_fill, attr)
+        print(attr, old_val, new_val)
+        if isinstance(old_val, np.ndarray):
+            assert (old_val == new_val).all()
+        else:
+            assert old_val == new_val
+
+
+@given(
+    indices=st.lists(st.integers(-(2**20), 2**20), min_size=3, max_size=3),
+    width=st.lists(st.integers(1, 2**20), min_size=3, max_size=3),
+)
+def test_fill_index_setter(indices, width):
+    fill = make_simple_fill().clone()
+    fill.multiple_universes = True
+    fill.min_index = indices
+    end = np.array(indices) + np.array(width)
+    fill.max_index = end
+    assert fill.min_index == indices
+    assert (fill.max_index == end).all()
+
+
+@given(
+    universes=st.lists(st.integers(0, 1_000_000), min_size=1, max_size=10),
+    y_len=st.integers(1, 10),
+    z_len=st.integers(1, 10),
+    fill_amount=st.floats(0.9, 1.0),
+)
+@pytest.mark.filterwarnings("ignore")
+def test_fill_multi_unis(universes, y_len, z_len, fill_amount):
+    fill = make_simple_fill().clone()
+    universes = np.array(
+        [[[Universe(u) for u in universes]] * y_len] * (int(z_len * fill_amount) + 1)
+    )
+    fill.multiple_universes = True
+    fill.universes = universes
+    assert (fill.universes == universes).all()
+    assert (fill.min_index == np.array([0, 0, 0])).all()
+    assert (fill.max_index == np.array(universes.shape) - np.array([1, 1, 1])).all()
+    verify_fill_export(fill)
