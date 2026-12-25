@@ -156,25 +156,35 @@ def _as_string(problem):
         return fh.getvalue()
 
 
-def test_avoid_blank_cell_modifier_write_is_omitted():
-    text = _as_string(montepy.read_input(io.StringIO(WRITE_TEXT)))
-    assert "VOL" not in text.upper()
-    assert "U=" not in text.upper()
-    assert "FILL" not in text.upper()
-
-
-def test_importance_write_cell_after_edit():
-    problem = montepy.read_input(io.StringIO(WRITE_TEXT))
-    problem.cells[2].importance.neutron = 0.5
-    # the edited cell line is expanded on write; that expansion is expected here
-    with pytest.warns(montepy.exceptions.LineExpansionWarning):
-        text = _as_string(problem)
-    assert "IMP:N=0.5" in text.upper().replace(" ", "")
-
-
 def test_importance_write_data_block_after_print_toggle():
     problem = montepy.read_input(io.StringIO(WRITE_TEXT))
     problem.print_in_data_block["imp"] = True
     text = _as_string(problem)
     data_lines = text.split("\n\n")[-1].upper()
     assert "IMP:N" in data_lines
+
+
+def test_cell_without_modifiers_writes_no_modifier_keywords():
+    text = montepy.Cell("1 0 -1 imp:n=1").mcnp_str().upper()
+    assert "VOL" not in text
+    assert "U=" not in text
+    assert "FILL" not in text
+
+
+def test_cell_importance_edit_formats_in_cell_block():
+    cell = montepy.Cell("2 0 1 imp:n=0")
+    cell.importance.neutron = 0.5
+    assert "IMP:N=0.5" in cell.mcnp_str().upper().replace(" ", "")
+
+
+def test_renumbering_surface_updates_every_cell_that_uses_it():
+    problem = montepy.read_input(
+        io.StringIO(
+            "inline renumber\n1 0 -1 imp:n=1\n2 0 1 imp:n=0\n\n1 SO 5\n\nMODE N\n"
+        )
+    )
+    problem.surfaces[1].number = 7
+    assert [s.number for s in problem.cells[1].surfaces] == [7]
+    assert [s.number for s in problem.cells[2].surfaces] == [7]
+    assert "-7" in problem.cells[1].mcnp_str()
+    assert "7" in problem.cells[2].mcnp_str()

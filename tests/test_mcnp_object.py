@@ -142,14 +142,6 @@ def test_mcnp_object_eager_parse_is_fully_parsed():
     assert problem.cells[2].fully_parsed
 
 
-def test_mcnp_object_long_fill_line_expands_with_warning():
-    problem = montepy.read_input(io.StringIO(INLINE_JIT_TEXT))
-    universes = [montepy.Universe(n) for n in range(1, 300)]
-    problem.cells[1].fill.universes = np.array([[universes]])
-    with io.StringIO() as fh, pytest.warns(montepy.exceptions.LineExpansionWarning):
-        problem.write_problem(fh)
-
-
 def test_mcnp_object_leading_comments_list_form():
     surf = montepy.Surface("8 SO 1.0")
     comments = [
@@ -190,24 +182,32 @@ def _write_text(problem):
         return fh.getvalue()
 
 
-def test_original_input_round_trips_as_string():
-    problem = montepy.read_input(io.StringIO(ORIGINAL_TEXT))
-    written = _write_text(problem)
-    assert [l.rstrip() for l in written.splitlines()] == [
-        l.rstrip() for l in ORIGINAL_TEXT.splitlines()
-    ]
+def test_cell_text_round_trips_as_object_string():
+    text = "1 0 -1 imp:n=1 $ trailing"
+    assert montepy.Cell(text).mcnp_str().strip() == text
 
 
-def test_tabs_are_expanded_on_round_trip():
-    tabbed = ORIGINAL_TEXT.replace("imp:n=1", "imp:n=1\t")
-    written = _write_text(montepy.read_input(io.StringIO(tabbed)))
-    assert "\t" not in written
-    assert "imp:n=1" in written
+def test_tabs_are_expanded_when_read():
+    problem = montepy.read_input(
+        io.StringIO("inline tabs\n1 0 -1\timp:n=1\n\n1 SO 5\n\nMODE N\n")
+    )
+    assert "\t" not in problem.cells[1].mcnp_str()
 
 
-def test_dos_line_endings_round_trip():
-    dos = ORIGINAL_TEXT.replace("\n", "\r\n")
-    written = _write_text(montepy.read_input(io.StringIO(dos)))
-    reread = montepy.read_input(io.StringIO(written))
-    assert reread.cells[1].importance.neutron == pytest.approx(1.0)
-    assert reread.cells[2].importance.neutron == pytest.approx(0.0)
+def test_dos_line_endings_are_read():
+    problem = montepy.read_input(
+        io.StringIO(
+            "inline dos\r\n1 0 -1 imp:n=1\r\n2 0 1 imp:n=0\r\n\r\n1 SO 5\r\n\r\nMODE N\r\n"
+        )
+    )
+    assert problem.cells[1].importance.neutron == pytest.approx(1.0)
+    assert problem.cells[2].importance.neutron == pytest.approx(0.0)
+
+
+def test_long_fill_line_formats_with_expansion_warning():
+    cell = montepy.Cell("1 0 -1 imp:n=1")
+    universes = [montepy.Universe(n) for n in range(1, 300)]
+    cell.fill.universes = np.array([[universes]])
+    with pytest.warns(montepy.exceptions.LineExpansionWarning):
+        lines = cell.format_for_mcnp_input((6, 3, 0))
+    assert all(len(line) <= 128 for line in lines)

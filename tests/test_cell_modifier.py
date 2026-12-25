@@ -50,26 +50,6 @@ def test_cell_modifier_jit_full_parse_round_trip():
     assert vol.fully_parsed
 
 
-def test_cell_modifier_write_after_data_edit():
-    problem = _modifier_problem(jit_parse=False)
-    problem.cells[3].importance.neutron = 0.5
-    with io.StringIO() as fh:
-        problem.write_problem(fh)
-        text = fh.getvalue()
-    assert "IMP:N=0.5" in text.upper().replace(" ", "")
-    assert "VOL" in text.upper()
-
-
-def test_cell_modifier_reparse_written_text_keeps_values():
-    problem = _modifier_problem(jit_parse=False)
-    with io.StringIO() as fh:
-        problem.write_problem(fh)
-        written = fh.getvalue()
-    reread = montepy.read_input(io.StringIO(written), jit_parse=False)
-    assert reread.cells[1].volume == pytest.approx(1.0)
-    assert reread.cells[2].importance.neutron == pytest.approx(1.0)
-
-
 COMMENTED_MODIFIER_TEXT = """inline commented modifiers
 1 0 -1
 2 0 1

@@ -511,3 +511,11 @@ def test_cell_invert_requires_number():
         ~Cell()
     cell = Cell("5 0 -1")
     assert ~cell is not None
+
+
+def test_cell_surfaces_resolve_pointers_from_problem():
+    problem = montepy.MCNP_Problem("")
+    problem.surfaces.append(montepy.Surface("1 SO 5"))
+    cell = Cell("1 0 -1")
+    problem.cells.append(cell)
+    assert [s.number for s in cell.surfaces] == [1]
