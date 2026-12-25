@@ -698,3 +698,103 @@ def test_universe_renumber_updates_cell_universe_reference():
     uni.number = 8
     assert cell.universe is uni
     assert cell.universe.number == 8
+
+
+def _read_universe_problem(text):
+    return montepy.read_input(io.StringIO(text), jit_parse=False)
+
+
+_UNIVERSE_BASE = "t\n1 0 -1\n2 0 1\n3 0 -2\n\n1 SO 5\n2 SO 9\n\nMODE N\n"
+
+
+def test_universe_data_block_jump_keeps_cell_universe():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 1 J -2\nMODE N")
+    )
+    assert [c.universe.number for c in problem.cells] == [1, 0, 2]
+
+
+def test_universe_data_block_values_assign_each_cell():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 5 6\nMODE N")
+    )
+    assert [c.universe.number for c in problem.cells] == [4, 5, 6]
+    assert [u.number for u in problem.universes] == [4, 5, 6]
+
+
+def test_universe_data_block_negative_value_sets_not_truncated():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 -5 6\nMODE N")
+    )
+    assert problem.cells[2]._universe.not_truncated is True
+    assert problem.cells[1]._universe.not_truncated is False
+
+
+def test_universe_data_block_old_numbers_are_recorded():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 5 6\nMODE N")
+    )
+    universe_input = next(
+        d for d in problem.data_inputs if type(d).__name__ == "UniverseInput"
+    )
+    assert universe_input.old_numbers == [4, 5, 6]
+
+
+def test_cell_block_universe_has_information_only_when_nonzero():
+    problem = _read_universe_problem(
+        "t\n1 0 -1 u=7\n2 0 1\n\n1 SO 5\n2 SO 9\n\nMODE N\n"
+    )
+    assert problem.cells[1]._universe.has_information is True
+    assert problem.cells[2]._universe.has_information is False
+
+
+def test_edited_cell_universe_is_written_to_data_block():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 5 6\nMODE N")
+    )
+    problem.cells[1].universe = montepy.Universe(8)
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    reread = _read_universe_problem(buffer.getvalue())
+    assert [c.universe.number for c in reread.cells] == [8, 5, 6]
+
+
+def test_edited_cell_universe_is_written_in_cell_block():
+    problem = _read_universe_problem(
+        "t\n1 0 -1 u=7\n2 0 1\n\n1 SO 5\n2 SO 9\n\nMODE N\n"
+    )
+    problem.cells[1].universe = montepy.Universe(8)
+    assert "u=8" in problem.cells[1].mcnp_str()
+
+
+def test_universe_cells_generator_lists_members():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 5 4\nMODE N")
+    )
+    assert [c.number for c in problem.universes[4].cells] == [1, 3]
+
+
+def test_universe_cells_without_problem_is_empty():
+    assert list(montepy.Universe(3).cells) == []
+
+
+def test_universe_claim_single_cell_and_list():
+    problem = _read_universe_problem(
+        _UNIVERSE_BASE.replace("MODE N", "U 4 5 6\nMODE N")
+    )
+    target = montepy.Universe(9)
+    target.claim(problem.cells[1])
+    assert problem.cells[1].universe.number == 9
+    target.claim([problem.cells[2], problem.cells[3]])
+    assert [c.universe.number for c in problem.cells] == [9, 9, 9]
+
+
+def test_universe_grab_cells_from_jit_parse_claims_matching_cells():
+    problem = montepy.read_input(
+        io.StringIO("t\n1 0 -1 u=9\n2 0 1\n\n1 SO 5\n2 SO 9\n\nMODE N\n"),
+        jit_parse=True,
+    )
+    universe = montepy.Universe(9)
+    universe.link_to_problem(problem)
+    universe.grab_cells_from_jit_parse()
+    assert [c.number for c in universe.cells] == [1]

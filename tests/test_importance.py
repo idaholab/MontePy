@@ -332,3 +332,173 @@ class TestImportance:
         """Test that new cells have default importance of 1.0 (Issue #735)"""
         cell = montepy.Cell()
         assert cell.importance.neutron == 1.0
+
+
+_IMP_BASE = "t\n1 0 -1\n2 0 1\n3 0 -2\n\n1 SO 5\n2 SO 9\n\n"
+
+
+def _read_imp(text):
+    return montepy.read_input(io.StringIO(text), jit_parse=False)
+
+
+def test_cell_importance_has_information_only_when_set():
+    problem = _read_imp(_IMP_BASE + "MODE N\n")
+    assert problem.cells[1].importance.has_information is False
+    problem.cells[1].importance.neutron = 0.5
+    assert problem.cells[1].importance.has_information is True
+
+
+def test_combined_particle_data_applies_to_each_cell():
+    problem = _read_imp(_IMP_BASE + "IMP:N,P 1 2 3\nMODE N P\n")
+    assert [(c.importance.neutron, c.importance.photon) for c in problem.cells] == [
+        (1.0, 1.0),
+        (2.0, 2.0),
+        (3.0, 3.0),
+    ]
+
+
+def test_data_block_importance_edit_is_written_and_reread():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3\nIMP:P 1 1 4\nMODE N P\n")
+    problem.cells[2].importance.neutron = 4
+    problem.cells[1].importance.photon = 7
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    assert "IMP:P 7 1 4" in buffer.getvalue()
+    reread = _read_imp(buffer.getvalue())
+    assert [(c.importance.neutron, c.importance.photon) for c in reread.cells] == [
+        (1.0, 7.0),
+        (4.0, 1.0),
+        (3.0, 4.0),
+    ]
+
+
+def test_data_block_importance_all_and_item_setters():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3\nIMP:P 1 1 4\nMODE N P\n")
+    importance = next(
+        d for d in problem.data_inputs if type(d).__name__ == "Importance"
+    )
+    importance.all = 0.5
+    assert [importance[p] for p in importance] == [0.5, 0.5]
+    importance[montepy.Particle.PHOTON] = 2
+    assert importance[montepy.Particle.PHOTON] == 2
+
+
+def test_cell_importance_all_setter_sets_every_problem_particle():
+    cell = _read_imp(_IMP_BASE + "IMP:N 1 2 3 $ note\nIMP:P 1 1 1\nMODE N P\n").cells[1]
+    cell.importance.all = 3
+    assert cell.importance.neutron == 3
+    assert cell.importance.photon == 3
+
+
+def test_importance_for_particle_outside_mode_warns():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3\nMODE N\n")
+    importance = next(
+        d for d in problem.data_inputs if type(d).__name__ == "Importance"
+    )
+    with pytest.warns(montepy.exceptions.ParticleTypeNotInProblem):
+        importance[montepy.Particle.PHOTON]
+
+
+@pytest.mark.parametrize("jit_parse", [False, True])
+@pytest.mark.parametrize(
+    "block, expected_tail",
+    [
+        ("IMP:N 1 2 3 $ note\nMODE N\n", ["IMP:N 1 5 3 $ note", "MODE N"]),
+        (
+            "IMP:N 1 2 3\nIMP:P 1 1 4 $ note\nMODE N P\n",
+            ["IMP:N 1 5 3", "IMP:P 1 1 4 $ note", "MODE N P"],
+        ),
+        (
+            "IMP:N 1 2 3\nc about mode\nMODE N\n",
+            ["IMP:N 1 5 3", "c about mode", "MODE N"],
+        ),
+    ],
+)
+def test_data_block_comments_stay_with_their_inputs_on_write(
+    block, expected_tail, jit_parse
+):
+    problem = montepy.read_input(io.StringIO(_IMP_BASE + block), jit_parse=jit_parse)
+    if jit_parse:
+        problem.cells[1].importance.neutron
+    problem.cells[2].importance.neutron = 5
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    assert buffer.getvalue().splitlines()[-len(expected_tail) :] == expected_tail
+
+
+def test_combined_importance_split_is_written_and_reread():
+    problem = _read_imp(_IMP_BASE + "IMP:N,P 1 2 3\nMODE N P\n")
+    problem.cells[1].importance.neutron = 5
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    # The order of the split lines depends on set iteration, so compare them unordered.
+    lines = buffer.getvalue().splitlines()
+    assert sorted(lines[-3:-1]) == ["IMP:N 5 2 3", "IMP:P 1 2 3"]
+    assert lines[-1] == "MODE N P"
+    reread = _read_imp(buffer.getvalue())
+    assert [(c.importance.neutron, c.importance.photon) for c in reread.cells] == [
+        (5.0, 1.0),
+        (2.0, 2.0),
+        (3.0, 3.0),
+    ]
+
+
+def test_combined_importance_stays_combined_when_values_match():
+    problem = _read_imp(_IMP_BASE + "IMP:N,P 1 2 3\nMODE N P\n")
+    for cell in problem.cells:
+        cell.importance.neutron = 5
+        cell.importance.photon = 5
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    assert "IMP:N,P 5 5 5" in buffer.getvalue()
+
+
+def test_new_particle_importance_is_written_to_data_block():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3\nMODE N P\n")
+    for cell in problem.cells:
+        cell.importance.photon = 2
+    buffer = io.StringIO()
+    problem.write_problem(buffer)
+    assert "imp:p 2.0 2.0 2.0" in buffer.getvalue().lower()
+
+
+def test_cell_importance_fills_missing_problem_particle_with_default():
+    problem = _read_imp(
+        "t\n1 0 -1 imp:n=2\n2 0 1 imp:n=1\n\n1 SO 5\n2 SO 9\n\nMODE N P\n"
+    )
+    assert problem.cells[1].mcnp_str().split() == [
+        "1",
+        "0",
+        "-1",
+        "imp:n=2",
+        "imp:p=1.0",
+    ]
+
+
+def test_cell_importance_edit_for_missing_particle_is_written():
+    problem = _read_imp(
+        "t\n1 0 -1 imp:n=2\n2 0 1 imp:n=1\n\n1 SO 5\n2 SO 9\n\nMODE N P\n"
+    )
+    problem.cells[1].importance.photon = 3
+    assert "imp:p=3.0" in problem.cells[1].mcnp_str()
+
+
+def test_data_importance_trailing_comment_deletion_keeps_values():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3 $ note\nMODE N\n")
+    importance = next(
+        d for d in problem.data_inputs if type(d).__name__ == "Importance"
+    )
+    importance._delete_trailing_comment()
+    assert [problem.cells[i].importance.neutron for i in (1, 2, 3)] == [1.0, 2.0, 3.0]
+
+
+def test_data_importance_clear_data_removes_particles_only_in_data_block():
+    problem = _read_imp(_IMP_BASE + "IMP:N 1 2 3\nMODE N\n")
+    importance = next(
+        d for d in problem.data_inputs if type(d).__name__ == "Importance"
+    )
+    importance._clear_data()
+    assert list(importance) == []
+    cell_importance = problem.cells[1].importance
+    cell_importance._clear_data()
+    assert cell_importance.neutron == 1.0

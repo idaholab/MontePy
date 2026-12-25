@@ -438,3 +438,71 @@ def test_classifier_start_comment():
         "      92235.50c     5.0E-01",
     ]
     data = parse_data("\n".join(lines))
+
+
+def _read_data(text):
+    return montepy.read_input(io.StringIO(text), jit_parse=False)
+
+
+@pytest.mark.parametrize(
+    "line, message",
+    [
+        ("TR  1 0 0", "does not contain a valid number"),
+        ("IMP5:N 1", "cannot have a number"),
+        ("VOL5 1", "cannot have a number"),
+        ("VOL:N 1", "cannot have a particle classifier"),
+    ],
+)
+def test_malformed_data_name_rejected_on_read(line, message):
+    text = f"t\n1 0 -1\n\n1 SO 5\n\n{line}\nMODE N\n"
+    with pytest.raises(MalformedInputError, match=message):
+        _read_data(text)
+
+
+def test_transform_prefix_modifier_is_parsed():
+    problem = _read_data(
+        "t\n1 0 -1\n\n1 SO 5\n\n*TR5 0 0 0 1 0 0 0 1 0 0 0 1 1\nMODE N\n"
+    )
+    transform_input = next(
+        d for d in problem.data_inputs if isinstance(d, transform.Transform)
+    )
+    assert transform_input.prefix_modifier == "*"
+
+
+def test_generic_data_input_has_no_particle_classifiers():
+    problem = _read_data("t\n1 0 -1\n\n1 SO 5\n\nXX5 1 0 0\nMODE N\n")
+    generic = problem.data_inputs[0]
+    assert generic.particle_classifiers is None
+
+
+def test_data_inputs_sort_by_prefix_then_number():
+    problem = _read_data(
+        "t\n1 0 -1\n\n1 SO 5\n\nTR2 0 0 0 1 0 0 0 1 0 0 0 1 1\nTR1 1 0 0 1 0 0 0 1 0 0 0 1 1\nMODE N\n"
+    )
+    transforms = [d for d in problem.data_inputs if isinstance(d, transform.Transform)]
+    assert [t.number for t in sorted(transforms)] == [1, 2]
+
+
+def test_forbidden_data_input_is_parroted_not_parsed():
+    problem = _read_data("t\n1 0 -1\n\n1 SO 5\n\nSDEF ERG=1\nMODE N\n")
+    sdef = next(
+        d for d in problem.data_inputs if type(d).__name__ == "ForbiddenDataInput"
+    )
+    with pytest.raises(UnsupportedFeature, match="not supported yet"):
+        sdef.data
+    assert any("SDEF" in line for line in sdef.format_for_mcnp_input((6, 3, 0)))
+
+
+def test_forbidden_data_input_error_carries_its_input():
+    problem = _read_data("t\n1 0 -1\n\n1 SO 5\n\nSDEF ERG=1\nMODE N\n")
+    sdef = next(
+        d for d in problem.data_inputs if type(d).__name__ == "ForbiddenDataInput"
+    )
+    with pytest.raises(UnsupportedFeature) as caught:
+        sdef.data
+    assert isinstance(caught.value.input, Input)
+
+
+def test_prefix_only_data_input_default_tree_has_padded_prefix():
+    blank = montepy.data_inputs.mode.Mode()
+    assert blank.classifier.prefix.value is not None

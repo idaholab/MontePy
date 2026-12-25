@@ -491,7 +491,7 @@ class ForbiddenDataInput(DataInputAbstract):
             f"Inputs of type: {self.classifier.prefix} are not supported yet "
             "due to their complex syntax."
             "These will be written out correctly, but cannot be edited",
-            input,
+            self._input,
         )
 
     @property
