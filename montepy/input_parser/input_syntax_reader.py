@@ -1,4 +1,5 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+import contextlib
 from collections import deque
 import itertools
 import io
@@ -44,7 +45,8 @@ def read_input_syntax(input_file, mcnp_version=DEFAULT_VERSION, replace=True):
     global reading_queue
     reading_queue = deque()
     if input_file.is_stream:
-        context = input_file
+        # the caller owns a provided stream, so it must not be closed here
+        context = contextlib.nullcontext(input_file)
     else:
         context = input_file.open("r", replace=replace)
     with context as fh:
