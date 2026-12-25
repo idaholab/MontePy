@@ -1,5 +1,5 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
-from hypothesis import given, note, strategies as st
+from hypothesis import example, given, note, strategies as st
 import pytest
 
 import montepy
@@ -231,6 +231,10 @@ def test_malformed_init(line):
         Cell(input, jit_parse=False)
 
 
+@example(True, True, True, 0, 1, 1, 1)
+@example(True, False, False, 5, -3, 2, 4)
+@example(False, True, False, -1, 0, 1, 1)
+@example(False, False, True, 7, 2, 3, 5)
 @given(
     st.booleans(),
     st.booleans(),
@@ -471,6 +475,8 @@ def test_cell_not_truncated_universe_zero():
     assert cell.not_truncated is True
 
 
+@example(1)
+@example(99_999)
 @given(st.integers(min_value=1, max_value=99_999))
 def test_cell_old_universe_number(number):
     cell = Cell(f"1 0 -1 u={number}")
@@ -495,6 +501,8 @@ def test_cell_lattice_type_and_deprecations():
     assert cell.lattice_type is None
 
 
+@example(1e-3)
+@example(1e6)
 @given(st.floats(min_value=1e-3, max_value=1e6, allow_nan=False, allow_infinity=False))
 def test_cell_volume_set_and_delete(volume):
     cell = Cell("1 0 -1")

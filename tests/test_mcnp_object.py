@@ -5,13 +5,15 @@ import pickle
 import re
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import example, given, strategies as st
 
 import montepy
 from montepy.exceptions import *
 from montepy.input_parser.mcnp_input import Input
 
 
+@example(1)
+@example(99_999)
 @given(st.integers(min_value=1, max_value=99_999))
 def test_mcnp_object_number_round_trip(number):
     surf = montepy.Surface(f"{number} SO 5")
