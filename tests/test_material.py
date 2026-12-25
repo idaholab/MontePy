@@ -891,3 +891,93 @@ class TestDefaultLib:
 
     def test_dl_str(_, dl):
         str(dl)
+
+
+class TestMaterialsCollectionQueues:
+    def _tsl(self, text="Mt20 grph.20t"):
+        return ThermalScatteringLaw(Input([text], BlockType.DATA))
+
+    def test_thermal_law_queued_until_parent_material_appears(self):
+        materials = montepy.Materials()
+        law = self._tsl()
+        materials.append(law)
+        assert 20 in materials._tsl_queue
+        material = montepy.Material()
+        material.number = 20
+        materials.append(material)
+        assert material.thermal_scattering is law
+        assert materials._tsl_queue == {}
+
+    def test_thermal_law_with_existing_parent_links_immediately(self):
+        materials = montepy.Materials()
+        material = montepy.Material()
+        material.number = 20
+        materials.append(material)
+        law = self._tsl()
+        materials.append(law)
+        assert material.thermal_scattering is law
+        assert materials._tsl_queue == {}
+
+    def test_unmatched_thermal_law_fails_finalize(self):
+        materials = montepy.Materials()
+        materials.append(self._tsl())
+        with pytest.raises(
+            MalformedInputError, match="no parent material with number: 20"
+        ):
+            materials.finalize_init()
+
+
+class TestMaterialsContainment:
+    def _problem(self):
+        problem = montepy.MCNP_Problem("")
+        material = montepy.Material()
+        material.number = 1
+        material.add_nuclide(montepy.Nuclide("1001.80c"), 1.0)
+        problem.materials.append(material)
+        return problem
+
+    def test_containing_any_mixes_element_and_nuclide(self):
+        problem = self._problem()
+        found = list(
+            problem.materials.get_containing_any(
+                montepy.Element(1), montepy.Nuclide("1001.80c")
+            )
+        )
+        assert [m.number for m in found] == [1]
+
+    def test_containing_all_requires_every_nuclide(self):
+        problem = self._problem()
+        found = list(
+            problem.materials.get_containing_all(
+                montepy.Nuclide("1001.80c"), montepy.Nuclide("8016.80c")
+            )
+        )
+        assert found == []
+
+
+class TestMaterialsMixErrors:
+    def _mat(self, number, atom=False):
+        material = montepy.Material()
+        material.number = number
+        material.is_atom_fraction = atom
+        material.add_nuclide(montepy.Nuclide("1001.80c"), 1.0)
+        return material
+
+    def test_mix_requires_materials(self):
+        with pytest.raises(ValueError, match="must be non-empty"):
+            montepy.MCNP_Problem("").materials.mix([], [])
+
+    def test_mix_requires_matching_fraction_lengths(self):
+        with pytest.raises(ValueError, match="Length of materials and fractions"):
+            montepy.MCNP_Problem("").materials.mix([self._mat(1)], [1.0, 2.0])
+
+    def test_mix_requires_same_fraction_type(self):
+        with pytest.raises(ValueError, match="same is_atom_fraction"):
+            montepy.MCNP_Problem("").materials.mix(
+                [self._mat(1), self._mat(2, atom=True)], [0.5, 0.5]
+            )
+
+    def test_mix_uses_given_starting_number_and_step(self):
+        problem = montepy.MCNP_Problem("")
+        mixed = problem.materials.mix([self._mat(1)], [1.0], starting_number=50, step=5)
+        assert mixed.number == 50
