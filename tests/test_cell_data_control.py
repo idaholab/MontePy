@@ -9,7 +9,7 @@ from montepy._cell_data_control import CellDataPrintController
 
 
 def _problem():
-    return montepy.read_input(os.path.join("tests", "inputs", "test.imcnp"))
+    return montepy.MCNP_Problem("")
 
 
 def test_print_controller_type():

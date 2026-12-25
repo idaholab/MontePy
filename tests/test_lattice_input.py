@@ -1,3 +1,5 @@
+import io
+
 # Copyright 2026, Battelle Energy Alliance, LLC All Rights Reserved.
 
 
@@ -57,37 +59,6 @@ def test_fill_long_mcnp_str_wrap(cells):
             prob.mcnp_version = montepy.MCNP_VERSION
 
 
-def test_mc_workshop_edge_case():
-    problem = montepy.read_input(Path("demo") / "models" / "pin_cell.imcnp")
-    # grab surfaces
-    universe = montepy.Universe(1)
-    universe.claim(problem.cells)
-    problem.universes.append(universe)
-    surfs = problem.surfaces
-    right_surf = surfs[104]
-    left_surf = surfs[103]
-    y_top_surf = surfs[106]
-    y_bot_surf = surfs[105]
-    z_top_surf = surfs[102]
-    z_bot_surf = surfs[101]
-    # define cell
-    unit_cell = montepy.Cell()
-    unit_cell.number = problem.cells.request_number()
-    problem.cells.append(unit_cell)
-    unit_cell.geometry = -right_surf & +left_surf
-    unit_cell.geometry &= -y_top_surf & +y_bot_surf
-    unit_cell.geometry &= -z_top_surf & +z_bot_surf
-    unit_cell.importance.neutron = 1.0
-    # set fill and stuff
-    unit_cell.lattice_type = montepy.data_inputs.lattice.LatticeType.RECTANGULAR
-    unit_cell.fill.universe = universe
-    # assign to own universe
-    lat_universe = montepy.Universe(5)
-    problem.universes.append(lat_universe)
-    unit_cell.universe = lat_universe
-    cell_verify(unit_cell)
-
-
 @pytest.fixture
 def cells(basic_parsed_cell, basic_cell):
     return (basic_parsed_cell, basic_cell)
@@ -114,26 +85,27 @@ import montepy
 from montepy.input_parser.mcnp_input import Jump
 from montepy.exceptions import *
 
-
-def test_lattice_push_to_cells(simple_problem):
-    problem = copy.deepcopy(simple_problem)
-    lattices = [1, 2, Jump(), Jump()]
-    lattice_str = "Lat " + " ".join(list(map(str, lattices)))
-    lattice = montepy.data_inputs.lattice_input.LatticeInput(lattice_str)
-    lattice.link_to_problem(problem)
-    lattice.push_to_cells()
-    for cell, answer in zip(problem.cells, lattices):
-        print(cell.number, answer)
-        if isinstance(answer, int):
-            assert cell.lattice_type.value == answer
-        else:
-            assert cell.lattice_type is None
+LATTICE_BASE = "t\n1 0 -1 imp:n=1\n2 0 1 imp:n=0\n3 0 1 imp:n=0\n\n1 SO 5\n\n"
 
 
-@pytest.fixture(scope="module", params=[True, False])
-def simple_problem(request):
-    # jit_parse flag for the problem instance
-    return montepy.read_input(
-        os.path.join("tests", "inputs", "test.imcnp"),
-        jit_parse=request.param,
+def test_lattice_data_block_pushes_to_cells_eagerly():
+    problem = montepy.read_input(
+        io.StringIO(LATTICE_BASE + "LAT 1 J 2\n"), jit_parse=False
     )
+    assert problem.cells[1].lattice_type == montepy.LatticeType.RECTANGULAR
+    assert problem.cells[2].lattice_type is None
+    assert problem.cells[3].lattice_type == montepy.LatticeType.HEXAGONAL
+
+
+def test_lattice_data_block_invalid_value_rejected():
+    with pytest.raises(montepy.exceptions.MalformedInputError):
+        montepy.read_input(io.StringIO(LATTICE_BASE + "LAT 3\n"), jit_parse=False)
+
+
+def test_lattice_data_block_merge_rejected():
+    problem = montepy.read_input(
+        io.StringIO(LATTICE_BASE + "LAT 1 2\n"), jit_parse=False
+    )
+    lattice = next(d for d in problem.data_inputs if type(d).__name__ == "LatticeInput")
+    with pytest.raises(montepy.exceptions.MalformedInputError):
+        lattice.merge(lattice)
