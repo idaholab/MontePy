@@ -136,3 +136,42 @@ def test_importance_rewrite_as_string():
     cell_text = _write_to_string(problem)
     assert "IMP:N 1 2 3" not in cell_text.upper()
     assert "IMP:N=2" in cell_text.upper().replace(" ", "")
+
+
+def test_cell_block_modifier_formats_with_and_without_problem():
+    loose = montepy.Cell("1 0 -1 imp:n=2")
+    assert isinstance(loose.importance.format_for_mcnp_input((6, 3, 0)), list)
+    problem = montepy.read_input(io.StringIO(ROUND_TRIP_TEXT), jit_parse=False)
+    importance = problem.cells[2].importance
+    assert isinstance(importance.format_for_mcnp_input((6, 3, 0)), list)
+    assert "IMP:N=2" in importance.mcnp_str((6, 3, 0)).upper().replace(" ", "")
+
+
+def test_data_block_modifier_formats_after_each_edit():
+    problem = _modifier_problem(jit_parse=False)
+    vol = next(d for d in problem.data_inputs if type(d).__name__ == "Volume")
+    before = vol.format_for_mcnp_input((6, 3, 0))
+    problem.cells[3].importance.neutron = 0.5
+    after = problem.cells[3].importance.format_for_mcnp_input((6, 3, 0))
+    assert before
+    assert isinstance(after, list)
+
+
+def test_cell_modifier_original_lines_for_cell_block():
+    cell = montepy.Cell("1 0 -1 imp:n=3")
+    assert "imp:n=3" in "\n".join(cell.importance._original_lines()).lower()
+
+
+def test_cell_block_importance_worth_printing_when_all_or_none():
+    problem = montepy.read_input(io.StringIO(ROUND_TRIP_TEXT), jit_parse=False)
+    importance = problem.cells[1].importance
+    problem.print_in_data_block._set_all_or_none("imp", True)
+    assert importance._is_worth_printing
+
+
+def test_data_block_volume_worth_printing_when_cells_have_volume():
+    problem = montepy.read_input(io.StringIO("t\n1 0 -1\n2 0 1\n\n1 SO 5\n\nMODE N\n"))
+    problem.cells[1].volume = 4.0
+    data_volume = montepy.data_inputs.volume.Volume()
+    data_volume.link_to_problem(problem)
+    assert data_volume._is_worth_printing

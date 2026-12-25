@@ -527,3 +527,31 @@ def test_cell_surfaces_resolve_pointers_from_problem():
     cell = Cell("1 0 -1")
     problem.cells.append(cell)
     assert [s.number for s in cell.surfaces] == [1]
+
+
+def test_cell_complementing_this_lists_complement_cells():
+    problem = montepy.MCNP_Problem("")
+    problem.surfaces.append(montepy.Surface("1 SO 5"))
+    outer = Cell("1 0 -1")
+    complement = Cell("2 0 #1")
+    problem.cells.append(outer)
+    problem.cells.append(complement)
+    assert [c.number for c in outer.cells_complementing_this] == [2]
+    assert list(complement.cells_complementing_this) == []
+
+
+def test_cell_volume_mcnp_calc_property():
+    assert Cell("1 0 -1").volume_mcnp_calc is True
+    assert Cell("1 0 -1 vol=2").volume_mcnp_calc is False
+
+
+def test_cell_remove_duplicate_surfaces():
+    problem = montepy.MCNP_Problem("")
+    keep = montepy.Surface("1 SO 5")
+    dupe = montepy.Surface("2 SO 5")
+    problem.surfaces.append(keep)
+    problem.surfaces.append(dupe)
+    cell = Cell("1 0 -1 2")
+    problem.cells.append(cell)
+    cell.remove_duplicate_surfaces({2: (dupe, keep)})
+    assert [s.number for s in cell.surfaces] == [1]

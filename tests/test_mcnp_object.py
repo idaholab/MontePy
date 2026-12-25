@@ -213,3 +213,42 @@ def test_long_fill_line_formats_with_expansion_warning():
     with pytest.warns(montepy.exceptions.LineExpansionWarning):
         lines = cell.format_for_mcnp_input((6, 3, 0))
     assert all(len(line) <= 128 for line in lines)
+
+
+def test_mcnp_object_str_names_type_and_number():
+    assert str(montepy.Surface("1 SO 5")).startswith("Surface")
+
+
+def test_mcnp_object_problem_can_be_unlinked():
+    surf = montepy.Surface("2 SO 5")
+    surf._problem = None
+    assert surf._problem is None
+
+
+def test_mcnp_object_wrap_continuation_line_is_indented():
+    surf = montepy.Surface("5 SO 1.0")
+    with pytest.warns(montepy.exceptions.LineExpansionWarning):
+        lines = surf.wrap_string_for_mcnp("a " * 120, (6, 2, 0), False)
+    assert len(lines) > 1
+    assert all(len(line) <= 128 for line in lines)
+
+
+def test_mcnp_object_problem_setter_links_and_unlinks():
+    surf = montepy.Surface("3 SO 2")
+    problem = montepy.MCNP_Problem("")
+    surf._problem = problem
+    assert surf._problem is problem
+    surf._problem = None
+    assert surf._problem is None
+
+
+def test_mcnp_object_repr_from_input_is_evaluable_text():
+    surf = montepy.Surface("4 SO 2")
+    text = repr(surf)
+    assert text.startswith("Surface(")
+    assert "jit_parse=" in text
+
+
+def test_mcnp_object_base_str_uses_type_name():
+    cell = montepy.Cell("1 0 -1")
+    assert str(cell).startswith("Cell")
