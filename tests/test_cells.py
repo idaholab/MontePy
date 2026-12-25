@@ -138,3 +138,43 @@ def test_cells_grab_repeated_importance_warns_when_checking(inline_problem):
     with pytest.warns(UserWarning):
         inline_problem.cells.grab_input(imp, inline_problem, check_input=True)
         inline_problem.cells.grab_input(imp, inline_problem, check_input=True)
+
+
+WRITE_TEXT = """inline write
+1 0 -1 imp:n=1
+2 0 1 imp:n=0
+
+1 SO 5
+
+MODE N
+"""
+
+
+def _as_string(problem):
+    with io.StringIO() as fh:
+        problem.write_problem(fh)
+        return fh.getvalue()
+
+
+def test_avoid_blank_cell_modifier_write_is_omitted():
+    text = _as_string(montepy.read_input(io.StringIO(WRITE_TEXT)))
+    assert "VOL" not in text.upper()
+    assert "U=" not in text.upper()
+    assert "FILL" not in text.upper()
+
+
+def test_importance_write_cell_after_edit():
+    problem = montepy.read_input(io.StringIO(WRITE_TEXT))
+    problem.cells[2].importance.neutron = 0.5
+    # the edited cell line is expanded on write; that expansion is expected here
+    with pytest.warns(montepy.exceptions.LineExpansionWarning):
+        text = _as_string(problem)
+    assert "IMP:N=0.5" in text.upper().replace(" ", "")
+
+
+def test_importance_write_data_block_after_print_toggle():
+    problem = montepy.read_input(io.StringIO(WRITE_TEXT))
+    problem.print_in_data_block["imp"] = True
+    text = _as_string(problem)
+    data_lines = text.split("\n\n")[-1].upper()
+    assert "IMP:N" in data_lines

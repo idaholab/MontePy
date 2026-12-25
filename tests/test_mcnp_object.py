@@ -171,3 +171,43 @@ def test_mcnp_object_clone_is_independent_copy():
 
 def test_mcnp_object_repr_without_input():
     assert repr(montepy.Cell()).startswith("Cell(")
+
+
+ORIGINAL_TEXT = """inline original
+c a comment before the cells
+1 0 -1 imp:n=1 $ trailing
+2 0 1 imp:n=0
+
+1 SO 5
+
+MODE N
+"""
+
+
+def _write_text(problem):
+    with io.StringIO() as fh:
+        problem.write_problem(fh)
+        return fh.getvalue()
+
+
+def test_original_input_round_trips_as_string():
+    problem = montepy.read_input(io.StringIO(ORIGINAL_TEXT))
+    written = _write_text(problem)
+    assert [l.rstrip() for l in written.splitlines()] == [
+        l.rstrip() for l in ORIGINAL_TEXT.splitlines()
+    ]
+
+
+def test_tabs_are_expanded_on_round_trip():
+    tabbed = ORIGINAL_TEXT.replace("imp:n=1", "imp:n=1\t")
+    written = _write_text(montepy.read_input(io.StringIO(tabbed)))
+    assert "\t" not in written
+    assert "imp:n=1" in written
+
+
+def test_dos_line_endings_round_trip():
+    dos = ORIGINAL_TEXT.replace("\n", "\r\n")
+    written = _write_text(montepy.read_input(io.StringIO(dos)))
+    reread = montepy.read_input(io.StringIO(written))
+    assert reread.cells[1].importance.neutron == pytest.approx(1.0)
+    assert reread.cells[2].importance.neutron == pytest.approx(0.0)

@@ -106,3 +106,53 @@ def test_cell_modifier_edited_cell_volume_writes():
         text = fh.getvalue()
     reread = montepy.read_input(io.StringIO(text), jit_parse=False)
     assert reread.cells[3].volume == pytest.approx(6.0)
+
+
+ROUND_TRIP_TEXT = """inline round trip
+1 0 -1 vol=2
+2 0 1
+3 0 1
+
+1 SO 5
+
+MODE N
+IMP:N 1 2 3
+"""
+
+
+def _write_to_string(problem):
+    with io.StringIO() as fh:
+        problem.write_problem(fh)
+        return fh.getvalue()
+
+
+def test_read_write_cycle_is_stable_as_string():
+    text = _write_to_string(montepy.read_input(io.StringIO(ROUND_TRIP_TEXT)))
+    again = _write_to_string(montepy.read_input(io.StringIO(text)))
+    assert again == text
+
+
+def test_write_then_reread_matches_values():
+    problem = montepy.read_input(io.StringIO(ROUND_TRIP_TEXT))
+    reread = montepy.read_input(io.StringIO(_write_to_string(problem)))
+    for num in problem.cells.numbers:
+        assert reread.cells[num].number == num
+        gold_universe = problem.cells[num].universe
+        test_universe = reread.cells[num].universe
+        assert (gold_universe is None) == (test_universe is None)
+        assert problem.cells[num].volume == reread.cells[num].volume
+    for surf in problem.surfaces:
+        assert reread.surfaces[surf.number].number == surf.number
+    assert reread.cells[3].importance.neutron == pytest.approx(3.0)
+
+
+def test_importance_rewrite_as_string():
+    problem = montepy.read_input(io.StringIO(ROUND_TRIP_TEXT))
+    problem.print_in_data_block["imp"] = True
+    data_text = _write_to_string(problem)
+    assert "IMP:N 1 2 3" in data_text.upper()
+    problem = montepy.read_input(io.StringIO(data_text))
+    problem.print_in_data_block["imp"] = False
+    cell_text = _write_to_string(problem)
+    assert "IMP:N 1 2 3" not in cell_text.upper()
+    assert "IMP:N=2" in cell_text.upper().replace(" ", "")
