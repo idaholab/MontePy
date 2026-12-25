@@ -272,7 +272,8 @@ class Materials(NumberedDataObjectCollection):
         All materials must use the same fraction type, either atom fraction or mass fraction.
         The fractions given to this method are interpreted in that way as well.
 
-        This new material will automatically be added to this collection.
+        The new material is returned, and is not added to this collection.
+        Use :meth:`append` to add it.
 
         Examples
         --------
