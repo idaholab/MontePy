@@ -75,3 +75,38 @@ def test_ascii_script(ascii_files, flag):
             ]
         )
         self.assertNotEqual(ret_code.returncode, 0)
+
+
+from montepy._scripts import change_to_ascii
+
+_MIXED_BYTES = "1 0 -1 $ caf\u00e9\n2 SO 5\n".encode("utf8")
+
+
+def _convert(tmp_path, args):
+    in_file = tmp_path / "in.imcnp"
+    out_file = tmp_path / "out.imcnp"
+    in_file.write_bytes(_MIXED_BYTES)
+    change_to_ascii.main(args + [str(in_file), str(out_file)])
+    return out_file.read_bytes()
+
+
+def test_change_to_ascii_default_deletes_non_ascii(tmp_path):
+    assert _convert(tmp_path, []) == b"1 0 -1 $ caf\n2 SO 5\n"
+
+
+def test_change_to_ascii_delete_flag_matches_default(tmp_path):
+    assert _convert(tmp_path, ["-d"]) == b"1 0 -1 $ caf\n2 SO 5\n"
+
+
+def test_change_to_ascii_whitespace_flag_replaces_with_space(tmp_path):
+    assert _convert(tmp_path, ["-w"]) == b"1 0 -1 $ caf \n2 SO 5\n"
+
+
+def test_change_to_ascii_rejects_both_flags(tmp_path):
+    with pytest.raises(SystemExit):
+        change_to_ascii.main(["-d", "-w", "a", "b"])
+
+
+def test_change_to_ascii_requires_both_files():
+    with pytest.raises(SystemExit):
+        change_to_ascii.define_args(["only_one"])

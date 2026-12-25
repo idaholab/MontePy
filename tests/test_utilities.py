@@ -123,3 +123,164 @@ def test_make_prop_val_node_self_referential_type():
     assert holder._val.value is other
     with pytest.raises(TypeError):
         holder.val = "not a _SelfTyped"
+
+
+from types import SimpleNamespace
+
+from montepy import exceptions as _exc
+from montepy import utilities as _util
+
+
+class _ValueHolder:
+    """Minimal host for the property factories: stores a value node."""
+
+    def __init__(self, value):
+        self._amount = SimpleNamespace(value=value)
+
+    @_util.make_prop_val_node(
+        "_amount", types=(int, float), base_type=float, deletable=True
+    )
+    def amount(self):
+        return None
+
+    @_util.make_prop_val_node("_amount")
+    def read_only(self):
+        return None
+
+
+class _PointerHolder:
+    """Host for the pointer factories, with a problem that has a universes mapping."""
+
+    def __init__(self, number, problem=None):
+        self._number = number
+        self._problem = problem
+        self._universe = None
+
+    @_util.prop_pointer_from_problem("_universe", "_number", "universes", (object,))
+    def universe(self):
+        return None
+
+
+class _Universes(dict):
+    pass
+
+
+class _Problem:
+    def __init__(self, universes):
+        self.universes = universes
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("C a comment", True),
+        ("c lowercase", True),
+        ("C\n", True),
+        ("C", True),
+        ("  C indented comment", True),
+        ("1 0 -1", False),
+        ("   ", False),
+    ],
+)
+def test_is_comment_recognizes_c_style_lines(line, expected):
+    assert _util.is_comment(line) is expected
+
+
+def test_val_node_property_reads_and_converts_on_set():
+    holder = _ValueHolder(2)
+    assert holder.amount == 2
+    holder.amount = 3
+    assert holder.amount == 3.0
+    assert isinstance(holder.amount, float)
+
+
+def test_val_node_property_rejects_wrong_type():
+    holder = _ValueHolder(2)
+    with pytest.raises(TypeError, match="amount must be of type"):
+        holder.amount = "four"
+
+
+def test_val_node_property_delete_clears_value():
+    holder = _ValueHolder(2)
+    del holder.amount
+    assert holder.amount is None
+
+
+def test_val_node_property_without_types_is_read_only():
+    holder = _ValueHolder(2)
+    with pytest.raises(AttributeError):
+        holder.read_only = 5
+
+
+class _NotParsed:
+    def __init__(self):
+        self._not_parsed = True
+        self.parsed_count = 0
+
+    def full_parse(self):
+        self.parsed_count += 1
+        del self._not_parsed
+
+    @_util.needs_full_ast
+    def work(self):
+        return "done"
+
+
+def test_needs_full_ast_parses_before_running():
+    obj = _NotParsed()
+    assert obj.work() == "done"
+    assert obj.parsed_count == 1
+    assert obj.work() == "done"
+    assert obj.parsed_count == 1
+
+
+class _OtherPointerHolder:
+    """Like _PointerHolder, but not the universe pointer, so zero means no object."""
+
+    def __init__(self, number, problem):
+        self._number = number
+        self._problem = problem
+        self._other = None
+
+    @_util.prop_pointer_from_problem("_other", "_number", "universes", (object,))
+    def other(self):
+        return None
+
+
+def test_pointer_property_returns_from_problem_and_zero_is_none():
+    universe = object()
+    problem = _Problem(_Universes({7: universe}))
+    assert _PointerHolder(7, problem).universe is universe
+    assert _OtherPointerHolder(0, problem).other is None
+
+
+class _PlainPointer:
+    def __init__(self):
+        self._target = None
+
+    @_util.make_prop_pointer("_target", types=(str, int), base_type=str, deletable=True)
+    def target(self):
+        return None
+
+
+def test_plain_pointer_setter_coerces_and_deleter_clears():
+    holder = _PlainPointer()
+    holder.target = 5
+    assert holder.target == "5"
+    del holder.target
+    assert holder.target is None
+
+
+def test_plain_pointer_setter_rejects_wrong_type():
+    with pytest.raises(TypeError, match="target must be of type"):
+        _PlainPointer().target = 2.5
+
+
+def test_pointer_property_missing_object_is_broken_link():
+    problem = _Problem(_Universes({}))
+    with pytest.raises(_exc.BrokenObjectLinkError):
+        _PointerHolder(9, problem).universe
+
+
+def test_pointer_property_without_problem_is_none():
+    assert _PointerHolder(7, None).universe is None
