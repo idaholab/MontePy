@@ -18,5 +18,7 @@ def test_get_max_line_length():
         constants.get_max_line_length()
         == constants.LINE_LENGTH[constants.DEFAULT_VERSION]
     )
-    with pytest.raises(montepy.exceptions.UnsupportedFeature):
+    with pytest.raises(
+        montepy.exceptions.UnsupportedFeature, match=r"MCNP Version \(6, 0, 0\)"
+    ):
         constants.get_max_line_length((6, 0, 0))

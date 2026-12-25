@@ -513,3 +513,30 @@ def test_nucleus_init_eq_hash(Z, A, meta):
         assert nuclide.nucleus == nucleus
         nucleus = Nucleus(Element(Z))
         assert nucleus.Z == Z
+
+
+def test_nucleus_str_ground_state_has_no_meta_suffix():
+    assert str(Nucleus(Element(1), 1)) == " H-1    "
+
+
+def test_nucleus_str_metastable_shows_meta_state():
+    assert str(Nucleus(Element(43), 99, 1)) == "Tc-99 m1"
+
+
+def test_nuclide_str_without_library_shows_empty_parentheses():
+    assert str(Nuclide("1001")) == " H-1       ()"
+
+
+def test_nuclide_str_with_library():
+    assert str(Nuclide("1001.80c")) == " H-1     (80c)"
+
+
+def test_nuclide_format_follows_str():
+    nuclide = Nuclide("1001.80c")
+    assert format(nuclide) == str(nuclide)
+    assert format(nuclide, ">20") == "       H-1     (80c)"
+
+
+def test_library_hashes_distinguish_libraries():
+    libraries = ["80c", "31c", "00c", "50c"]
+    assert len({hash(Library(lib)) for lib in libraries}) == len(libraries)

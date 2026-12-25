@@ -52,6 +52,12 @@ def test_print_controller_all_or_none():
     assert controller._get_all_or_none("never_set_key") is False
 
 
+def test_print_controller_all_or_none_defaults_to_true():
+    controller = _problem().print_in_data_block
+    controller._set_all_or_none("imp")
+    assert controller._get_all_or_none("IMP") is True
+
+
 def test_print_controller_pickle_drops_problem_reference():
     problem = _problem()
     controller = problem.print_in_data_block
@@ -62,3 +68,11 @@ def test_print_controller_pickle_drops_problem_reference():
     controller.link_to_problem(other)
     assert controller._problem() is other
     assert controller["imp"] is True
+
+
+def test_print_controller_getstate_without_problem_reference():
+    controller = _problem().print_in_data_block
+    controller["imp"] = True
+    del controller._problem
+    state = controller.__getstate__()
+    assert state["_print_data"] == {"imp": True}

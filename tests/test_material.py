@@ -1,6 +1,7 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 from hypothesis import assume, given, note, strategies as st, settings, HealthCheck
 import pathlib
+import re
 import pytest
 
 import montepy
@@ -488,7 +489,7 @@ Pu-239   (80c) 0.1
         assert output == answers
 
     def test_material_comp_init(_):
-        with pytest.raises(DeprecationWarning):
+        with pytest.raises(DeprecationWarning, match="removed in MontePy 1.0.0"):
             MaterialComponent(Nuclide("1001"), 0.1)
 
     def test_mat_comp_init_warn(_):
@@ -992,3 +993,70 @@ def test_mat_add_nuclide(Z, a_multiplier, fraction):
         mat.add_nuclide(Nuclide("1001.80c"), "hi")
     with pytest.raises(ValueError):
         mat.add_nuclide(Nuclide("1001.80c"), -1.0)
+
+
+def test_materials_containing_applies_threshold_to_each_material():
+    problem = montepy.MCNP_Problem("")
+    material = montepy.Material()
+    material.number = 1
+    material.add_nuclide(montepy.Nuclide("1001.80c"), 0.5)
+    material.add_nuclide(montepy.Nuclide("8016.80c"), 0.5)
+    problem.materials.append(material)
+    assert [m.number for m in problem.materials.get_containing_all("1001.80c")] == [1]
+    assert list(problem.materials.get_containing_all("1001.80c", threshold=0.6)) == []
+
+
+def test_materials_containing_applies_strict_to_each_material():
+    problem = montepy.MCNP_Problem("")
+    material = montepy.Material()
+    material.number = 1
+    material.add_nuclide(montepy.Nuclide("1001.80c"), 1.0)
+    problem.materials.append(material)
+    assert [m.number for m in problem.materials.get_containing_any("H")] == [1]
+    assert list(problem.materials.get_containing_any("H", strict=True)) == []
+
+
+def test_thermal_scattering_blank_defaults():
+    thermal = ThermalScatteringLaw()
+    assert thermal.old_number == -1
+    assert thermal.thermal_scattering_laws == []
+    message = (
+        f"No thermal scattering laws given for thermal scattering {hex(id(thermal))}"
+    )
+    with pytest.raises(montepy.exceptions.IllegalState, match=re.escape(message)):
+        thermal.validate()
+
+
+def test_thermal_scattering_validate_names_parent_material():
+    material = Material()
+    material.number = 3
+    thermal = ThermalScatteringLaw()
+    thermal._link_to_parent(material)
+    with pytest.raises(
+        montepy.exceptions.IllegalState,
+        match=r"No thermal scattering laws given for MT3\.",
+    ):
+        thermal.validate()
+
+
+def test_thermal_scattering_rejects_particle_classifier():
+    with pytest.raises(montepy.exceptions.ParsingError):
+        ThermalScatteringLaw(
+            Input(["mt:n 20 grph.20t"], BlockType.DATA), jit_parse=False
+        )
+
+
+def test_thermal_scattering_linked_lazy_card_formats_parent_number():
+    material = Material()
+    material.number = 7
+    thermal = ThermalScatteringLaw(Input(["Mt20 grph.20t"], BlockType.DATA))
+    thermal._link_to_parent(material)
+    assert thermal.format_for_mcnp_input((6, 2, 0))[0].split()[0].lower() == "mt7"
+
+
+def test_thermal_scattering_detached_format_message():
+    thermal = ThermalScatteringLaw(Input(["Mt20 grph.20t"], BlockType.DATA))
+    with pytest.raises(
+        MalformedInputError, match="MT20 input is detached from a parent material"
+    ):
+        thermal.format_for_mcnp_input((6, 2, 0))

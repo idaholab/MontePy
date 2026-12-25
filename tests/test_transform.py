@@ -230,3 +230,12 @@ def test_link_to_collection_already_linked_raises():
     other_collection = Transforms()
     with pytest.raises(IllegalState):
         transform._link_to_collection(other_collection)
+
+
+def test_transforms_collection_links_to_given_problem():
+    from montepy.transforms import Transforms
+
+    problem = montepy.MCNP_Problem("")
+    transforms = Transforms([], problem)
+    assert transforms._problem is problem
+    assert Transforms()._problem is None

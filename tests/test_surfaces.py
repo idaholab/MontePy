@@ -1518,17 +1518,120 @@ def test_find_duplicate_surfaces():
 
 
 @pytest.mark.parametrize(
-    "Class",
+    "Class, public_name, in_str",
     [
-        montepy.surfaces.axis_plane.AxisPlane,
-        montepy.surfaces.cylinder_on_axis.CylinderOnAxis,
-        montepy.surfaces.cylinder_par_axis.CylinderParAxis,
-        montepy.surfaces.general_plane.GeneralPlane,
-        montepy.surfaces.general_sphere.GeneralSphere,
-        montepy.surfaces.sphere_at_origin.SphereAtOrigin,
-        montepy.surfaces.sphere_on_axis.SphereOnAxis,
+        (montepy.surfaces.axis_plane.AxisPlane, "AxisPlane", "1 PZ 0.0"),
+        (
+            montepy.surfaces.cylinder_on_axis.CylinderOnAxis,
+            "CylinderOnAxis",
+            "2 CZ 10.0",
+        ),
+        (
+            montepy.surfaces.cylinder_par_axis.CylinderParAxis,
+            "CylinderParAxis",
+            "3 C/Z 4 3 5",
+        ),
+        (montepy.surfaces.general_plane.GeneralPlane, "GeneralPlane", "6 p 1 2 3 4"),
+        (
+            montepy.surfaces.general_sphere.GeneralSphere,
+            "GeneralSphere",
+            "16 S -1 2 -3.0 1",
+        ),
+        (
+            montepy.surfaces.sphere_at_origin.SphereAtOrigin,
+            "SphereAtOrigin",
+            "17 1 so 1.e-1",
+        ),
+        (montepy.surfaces.sphere_on_axis.SphereOnAxis, "SphereOnAxis", "18 sx -0.2 +1"),
     ],
 )
-def test_surface_deprecation(Class):
+def test_surface_deprecation(Class, public_name, in_str):
+    expected = (
+        "Submodule access to this class is deprecated. "
+        f"Use montepy.{public_name} instead."
+    )
+    with pytest.warns(DeprecationWarning) as record:
+        surf = Class(in_str, jit_parse=False)
+    assert [str(w.message) for w in record] == [expected]
+    assert surf.number == int(in_str.split()[0])
     with pytest.warns(DeprecationWarning):
-        Class(number=5)
+        assert Class(number=5).number == 5
+
+
+def test_parse_surface_is_just_in_time_by_default():
+    # a malformed surface fails at parse time only when JIT parsing is off
+    surf = surface_builder("1 PZ")
+    assert isinstance(surf, ZPlane)
+    with pytest.raises(montepy.exceptions.ParsingError):
+        surface_builder("1 PZ", jit_parse=False)
+
+
+@pytest.mark.parametrize(
+    "in_str, Class",
+    [
+        ("1 CX 5", XCylinder),
+        ("2 C/X 0 0 5", XCylinderParAxis),
+        ("3 PZ 5", ZPlane),
+    ],
+)
+def test_parse_surface_prefers_specific_classes(in_str, Class):
+    assert type(surface_builder(in_str, jit_parse=False)) is Class
+
+
+@pytest.mark.parametrize(
+    "in_str, Class",
+    [
+        ("4 P 1 2 3 4", GeneralPlane),
+        ("5 SO 5", SphereAtOrigin),
+        ("6 S -1 2 -3 1", GeneralSphere),
+        ("7 SQ 1 2 3 4 5 6 7 8 9 10", AxisAlignedQuadric),
+        ("8 BOX 0 0 0 1 0 0 0 1 0 0 0 1", Box),
+    ],
+)
+def test_parse_surface_uses_generic_classes(in_str, Class):
+    surf = surface_builder(in_str, jit_parse=False)
+    assert type(surf) is Class
+    assert surf.number == int(in_str.split()[0])
+
+
+def test_parse_surface_accepts_lowercase_types():
+    surf = surface_builder("9 pz 5", jit_parse=False)
+    assert type(surf) is ZPlane
+    assert surf.number == 9
+
+
+def test_parse_surface_falls_back_when_light_parse_fails(monkeypatch):
+    def broken_light_parse(cls, input):
+        raise ValueError("light parser gave up")
+
+    monkeypatch.setattr(Surface, "_peek_light_parse", classmethod(broken_light_parse))
+    surf = surface_builder("3 PZ 5", jit_parse=False)
+    assert type(surf) is ZPlane
+    assert surf.number == 3
+    assert surf.location == 5.0
+
+
+def test_parse_surface_without_dedicated_class_honours_jit():
+    assert type(surface_builder("1 X")) is Surface
+    with pytest.raises(montepy.exceptions.ParsingError):
+        surface_builder("1 X", jit_parse=False)
+
+
+def test_fallback_dispatches_generic_types(monkeypatch):
+    def broken_light_parse(cls, input):
+        raise ValueError("light parser gave up")
+
+    monkeypatch.setattr(Surface, "_peek_light_parse", classmethod(broken_light_parse))
+    surf = surface_builder("4 P 1 2 3 4", jit_parse=False)
+    assert type(surf) is GeneralPlane
+    assert surf.number == 4
+
+
+def test_fallback_honours_jit_parse(monkeypatch):
+    def broken_light_parse(cls, input):
+        raise ValueError("light parser gave up")
+
+    monkeypatch.setattr(Surface, "_peek_light_parse", classmethod(broken_light_parse))
+    assert type(surface_builder("1 PZ")) is ZPlane
+    with pytest.raises(montepy.exceptions.ParsingError):
+        surface_builder("1 PZ", jit_parse=False)

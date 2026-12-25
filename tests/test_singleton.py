@@ -31,3 +31,5 @@ def test_singleton_deepcopy_returns_same_object():
     group = _Group(3)
     assert copy.deepcopy(group) is group
     assert copy.deepcopy([group])[0] is group
+    first, second = copy.deepcopy([group, group])
+    assert first is group and second is group

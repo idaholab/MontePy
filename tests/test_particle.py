@@ -29,3 +29,8 @@ def test_library_type_ordering_equality_and_hash(a, b):
     assert (a < b) == (a.value < b.value)
     if a == b:
         assert hash(a) == hash(b)
+
+
+def test_particle_and_library_type_hashes_distinguish_members():
+    assert len({hash(p) for p in Particle}) == len(Particle)
+    assert len({hash(lib) for lib in LibraryType}) == len(LibraryType)

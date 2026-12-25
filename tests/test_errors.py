@@ -1,3 +1,5 @@
+import warnings
+
 import pytest
 
 import montepy
@@ -48,6 +50,26 @@ class TestErrorExceptionDeprecation:
     def test_deprecated_error(_):
         with pytest.warns(FutureWarning):
             montepy.errors.ParsingError
+
+    def test_deprecated_error_message_names_both_modules(_):
+        with pytest.warns(
+            FutureWarning,
+            match=r"^montepy\.errors\.ParsingError will be deprecated\. "
+            r"Instead, use montepy\.exceptions\.ParsingError$",
+        ):
+            montepy.errors.ParsingError
+
+    def test_deprecated_error_warning_points_at_caller(_):
+        with pytest.warns(FutureWarning) as record:
+            montepy.errors.ParsingError
+        assert record[0].filename == __file__
+
+    def test_magic_attributes_do_not_warn(_):
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            with pytest.raises(AttributeError):
+                montepy.errors.__not_a_real_attribute__
+        assert not [w for w in record if issubclass(w.category, FutureWarning)]
 
 
 from types import SimpleNamespace

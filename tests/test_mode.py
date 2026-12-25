@@ -114,3 +114,26 @@ def test_set_mode():
         mode.set(["n", Particle.PHOTON])
     with pytest.raises(ValueError):
         mode.set([Particle.PHOTON, "n"])
+
+
+def test_mode_rejects_particle_classifier():
+    from montepy.exceptions import MalformedInputError
+
+    with pytest.raises(MalformedInputError, match="cannot have a particle classifier"):
+        Mode(Input(["mode:n n"], BlockType.DATA), jit_parse=False)
+
+
+def test_mode_non_string_particle_message():
+    # ``set`` type-checks its input first, so this guard is only reached directly.
+    mode = Mode()
+    with pytest.raises(TypeError, match="Mode particle must be a str. 5 given."):
+        mode._parse_and_override_particle_modes([5])
+
+
+def test_mode_remove_and_add_update_written_output():
+    mode = Mode("mode n p", jit_parse=False)
+    mode.remove("p")
+    assert mode.format_for_mcnp_input((6, 2, 0))[0].lower().split() == ["mode", "n"]
+    mode.add("p")
+    mode.remove("n")
+    assert mode.format_for_mcnp_input((6, 2, 0))[0].lower().split() == ["mode", "p"]

@@ -80,5 +80,14 @@ def test_comment_collection_search_regex_bytes_and_bad_type():
     comments = CommentCollection([syntax_node.CommentNode("c abc")])
     assert len(comments.search(re.compile(b"abc"))) == 1
     assert len(comments.search(re.compile("ab+c"))) == 1
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="pattern must be a str, or a compiled pattern"):
         comments.search(5)
+
+
+def test_comment_collection_slice_returns_collection():
+    nodes = [syntax_node.CommentNode(f"c {i}") for i in range(3)]
+    comments = CommentCollection(nodes)
+    sliced = comments[0:2]
+    assert isinstance(sliced, CommentCollection)
+    assert list(sliced) == nodes[:2]
+    assert list(comments[1:]) == nodes[1:]

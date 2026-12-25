@@ -506,3 +506,57 @@ def test_forbidden_data_input_error_carries_its_input():
 def test_prefix_only_data_input_default_tree_has_padded_prefix():
     blank = montepy.data_inputs.mode.Mode()
     assert blank.classifier.prefix.value is not None
+
+
+def test_parse_data_is_just_in_time_by_default():
+    from montepy.data_inputs.mode import Mode
+
+    assert type(parse_data("mode 1")) is Mode
+    with pytest.raises(TypeError):
+        parse_data("mode 1", jit_parse=False)
+
+
+def test_parse_data_dispatches_by_prefix():
+    from montepy.data_inputs.data_input import DataInput
+    from montepy.data_inputs.importance import Importance
+    from montepy.data_inputs.material import Material
+
+    assert type(parse_data("imp:n 1")) is Importance
+    material = parse_data("m1 1001.80c 1")
+    assert type(material) is Material
+    assert material.number == 1
+    unknown = parse_data("ptrac file=asc")
+    assert type(unknown) is DataInput
+    assert unknown.prefix == "ptrac"
+
+
+def test_parse_data_gives_cell_modifiers_their_problem():
+    problem = montepy.MCNP_Problem("")
+    importance = parse_data("imp:n 1", problem=problem)
+    assert importance._problem is problem
+
+
+def test_parse_data_fallback_dispatches_and_honours_jit(monkeypatch):
+    from montepy.data_inputs.data_input import DataInput
+    from montepy.data_inputs.material import Material
+    from montepy.data_inputs.mode import Mode
+
+    def broken_light_parse(cls, input):
+        raise ValueError("light parser gave up")
+
+    monkeypatch.setattr(DataInput, "_peek_light_parse", classmethod(broken_light_parse))
+    material = parse_data("m2 1001.80c 1")
+    assert type(material) is Material
+    assert material.number == 2
+    unknown = parse_data("ptrac file=asc")
+    assert type(unknown) is DataInput
+    assert unknown.prefix == "ptrac"
+    assert type(parse_data("mode 1")) is Mode
+    with pytest.raises(TypeError):
+        parse_data("mode 1", jit_parse=False)
+
+
+def test_parse_data_unknown_prefix_honours_jit():
+    assert type(parse_data("ptrac file=")) is DataInput
+    with pytest.raises(montepy.exceptions.ParsingError):
+        parse_data("ptrac file=", jit_parse=False)
