@@ -1,7 +1,5 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
-import copy
 from io import StringIO
-import re
 from hypothesis import given, strategies
 import pytest
 
@@ -12,13 +10,10 @@ from montepy.input_parser.mcnp_input import Input, Jump, Message, ReadInput, Tit
 from montepy.input_parser.block_type import BlockType
 from montepy.input_parser.tokens import CellLexer, DataLexer, MCNP_Lexer
 from montepy.input_parser.input_file import MCNP_InputFile
-from montepy.input_parser.parser_base import MCNP_Parser
-from montepy.input_parser.shortcuts import Shortcuts
-from montepy.input_parser import syntax_node
+from tests._parser_fixtures import ShortcutTestFixture
 from montepy.particle import Particle
 from montepy.utilities import fortran_float
 from montepy.exceptions import UndefinedBlock
-import warnings
 
 lat = montepy.data_inputs.lattice.LatticeType
 st = montepy.surfaces.surface_type.SurfaceType
@@ -152,12 +147,6 @@ def test_shortcut_contains(testee, outcome):
     input = Input(["1 0 2R"], BlockType.CELL)
     node = parser.parse(input.tokenize())
     assert (testee in node) == outcome, "Contains result was incorrect."
-
-
-class ShortcutTestFixture(MCNP_Parser):
-    @_("number_sequence", "shortcut_sequence")
-    def shortcut_magic(self, p):
-        return p[0]
 
 
 class TestSyntaxParsing:

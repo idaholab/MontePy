@@ -1,24 +1,17 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 import copy
-from io import StringIO
 import re
-from hypothesis import given, strategies
+import warnings
+
 import pytest
 
 import montepy
-from montepy.exceptions import *
-from montepy.input_parser import input_syntax_reader
-from montepy.input_parser.mcnp_input import Input, Jump, Message, ReadInput, Title
-from montepy.input_parser.block_type import BlockType
-from montepy.input_parser.tokens import CellLexer, DataLexer, MCNP_Lexer
-from montepy.input_parser.input_file import MCNP_InputFile
-from montepy.input_parser.parser_base import MCNP_Parser
-from montepy.input_parser.shortcuts import Shortcuts
+from montepy.exceptions import LineExpansionWarning
 from montepy.input_parser import syntax_node
-from montepy.particle import Particle
-from montepy.utilities import fortran_float
-from montepy.exceptions import UndefinedBlock
-import warnings
+from montepy.input_parser.block_type import BlockType
+from montepy.input_parser.mcnp_input import Input, Jump
+from montepy.input_parser.shortcuts import Shortcuts
+from tests._parser_fixtures import ShortcutTestFixture
 
 lat = montepy.data_inputs.lattice.LatticeType
 st = montepy.surfaces.surface_type.SurfaceType
@@ -1161,12 +1154,6 @@ tests = {
 }
 
 
-class ShortcutTestFixture(MCNP_Parser):
-    @_("number_sequence", "shortcut_sequence")
-    def shortcut_magic(self, p):
-        return p[0]
-
-
 @pytest.mark.parametrize("test, answer", tests.items())
 def test_shortcut_expansion_valid(test, answer):
     parser = ShortcutTestFixture()
@@ -1252,7 +1239,13 @@ def test_shortcut_format(in_str, answer):
     input = Input([in_str], BlockType.CELL)
     shortcut = parser.parse(input.tokenize())
     assert shortcut.format() == answer
-    # try jump with empty jump shortcut
+
+
+@pytest.mark.parametrize("in_str", ["2J", "J"])
+def test_empty_jump_shortcut_formats_to_empty_string(in_str):
+    parser = ShortcutTestFixture()
+    shortcut = parser.parse(Input([in_str], BlockType.CELL).tokenize())
+    assert isinstance(shortcut, syntax_node.ShortcutNode)
     shortcut.nodes.clear()
     assert shortcut.format() == ""
 
