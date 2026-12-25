@@ -436,3 +436,78 @@ def verify_export(cell):
                 assert old_attr == new_attr
         else:
             assert new_attr is None
+
+
+def test_cell_universe_without_problem_resets():
+    cell = Cell("1 0 -1")
+    cell.universe = montepy.Universe(3)
+    assert cell.universe.number == 3
+    cell.universe = None
+    assert cell.universe is None
+    cell.universe = montepy.Universe(3)
+    del cell.universe
+    assert cell.universe is None
+
+
+def test_cell_universe_none_with_problem():
+    problem = montepy.MCNP_Problem("")
+    problem.surfaces.append(montepy.Surface("1 SO 5"))
+    cell = Cell("1 0 -1")
+    problem.cells.append(cell)
+    cell.universe = montepy.Universe(3)
+    cell.universe = None
+    assert cell.universe is problem.universes[0]
+    assert 0 in problem.universes.numbers
+
+
+def test_cell_not_truncated_universe_zero():
+    cell = Cell("1 0 -1")
+    cell.universe = montepy.Universe(0)
+    assert cell.not_truncated is False
+    with pytest.raises(ValueError):
+        cell.not_truncated = True
+    cell.universe = montepy.Universe(2)
+    cell.not_truncated = True
+    assert cell.not_truncated is True
+
+
+@given(st.integers(min_value=1, max_value=99_999))
+def test_cell_old_universe_number(number):
+    cell = Cell(f"1 0 -1 u={number}")
+    assert cell.old_universe_number == number
+
+
+def test_cell_lattice_type_and_deprecations():
+    cell = Cell("1 0 -1")
+    cell.lattice_type = montepy.LatticeType.HEXAHEDRAL
+    assert cell.lattice_type == montepy.LatticeType.HEXAHEDRAL
+    with pytest.warns(DeprecationWarning):
+        assert cell.lattice == montepy.LatticeType.HEXAHEDRAL
+    with pytest.warns(DeprecationWarning):
+        cell.lattice = montepy.LatticeType.RECTANGULAR
+    assert cell.lattice_type == montepy.LatticeType.RECTANGULAR
+    del cell.lattice_type
+    assert cell.lattice_type is None
+    with pytest.warns(DeprecationWarning):
+        cell.lattice = montepy.LatticeType.HEXAHEDRAL
+    with pytest.warns(DeprecationWarning):
+        del cell.lattice
+    assert cell.lattice_type is None
+
+
+@given(st.floats(min_value=1e-3, max_value=1e6, allow_nan=False, allow_infinity=False))
+def test_cell_volume_set_and_delete(volume):
+    cell = Cell("1 0 -1")
+    cell.volume = volume
+    assert cell.volume == pytest.approx(volume)
+    assert cell.volume_is_set
+    del cell.volume
+    assert cell.volume is None
+    assert not cell.volume_is_set
+
+
+def test_cell_invert_requires_number():
+    with pytest.raises(montepy.exceptions.IllegalState):
+        ~Cell()
+    cell = Cell("5 0 -1")
+    assert ~cell is not None
