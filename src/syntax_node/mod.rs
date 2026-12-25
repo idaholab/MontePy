@@ -10,32 +10,28 @@ pub mod constants {
 #[pymodule]
 pub mod syntax_node {
 
-    pub use crate::syntax_node::padding_node::{CommentNodeRust, PaddingNodeRust};
-    pub use crate::syntax_node::value_node::ValueNodeRust;
+    pub use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+    pub use crate::syntax_node::value_node::ValueNode;
     use indexmap::IndexMap;
     use pyo3::prelude::*;
     use pyo3::types::PyType;
     use std::collections::HashMap;
 
     pub enum SyntaxNodeEnum {
-        SyntaxNode(SyntaxNodeRust),
-        ValueNode(ValueNodeRust),
-        PaddingNode(PaddingNodeRust),
+        SyntaxNode(SyntaxNode),
+        ValueNode(ValueNode),
+        PaddingNode(PaddingNode),
     }
 
     pub trait Node {
-        fn format(&self) -> PyResult<String>;
+        fn format(&self) -> String;
     }
 
-    #[pyclass(subclass)]
-    pub struct SyntaxNodeRust {
+    pub struct SyntaxNode {
         _nodes: IndexMap<String, SyntaxNodeEnum>,
     }
 
-    #[pymethods]
-    impl SyntaxNodeRust {}
-
-    impl SyntaxNodeRust {
+    impl SyntaxNode {
         //pub fn new(nodes: IndexMap<String, SyntaxNodeEnum>) -> Self {
         //    Self { _nodes: nodes }
         //}

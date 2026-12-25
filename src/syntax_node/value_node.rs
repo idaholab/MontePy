@@ -1,4 +1,4 @@
-use crate::syntax_node::padding_node::PaddingNodeRust;
+use crate::syntax_node::padding_node::PaddingNode;
 use crate::syntax_node::syntax_node::Node;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
@@ -11,18 +11,15 @@ enum ValueType {
     Str(String),
 }
 
-#[pyclass(subclass)]
-pub struct ValueNodeRust {
+pub struct ValueNode {
     _value: ValueType,
     _token: String,
     _og_value: ValueType,
-    _padding: Option<PaddingNodeRust>,
+    _padding: Option<PaddingNode>,
     _never_pad: bool,
 }
 
-#[pymethods]
-impl ValueNodeRust {
-    #[new]
+impl ValueNode {
     pub fn new(
         token: String,
         _node_type: &Bound<'_, PyType>,
@@ -49,12 +46,6 @@ impl ValueNodeRust {
         }
         Ok(())
     }
-    pub fn format(&self) -> PyResult<String> {
-        Node::format(self)
-    }
-}
-
-impl ValueNodeRust {
     pub fn new_str(token: String, never_pad: Option<bool>) -> Self {
         let never_pad_bool = if let Some(cont) = never_pad {
             cont
@@ -71,19 +62,19 @@ impl ValueNodeRust {
     }
 }
 
-impl Node for ValueNodeRust {
-    fn format(&self) -> PyResult<String> {
+impl Node for ValueNode {
+    fn format(&self) -> String {
         match self._value {
-            ValueType::Str(ref str_value) => Ok(str_value.to_string()),
-            ValueType::Int(int_value) => Ok(format!("{}", int_value)),
-            ValueType::Float(float_value) => Ok(format!("{}", float_value)),
+            ValueType::Str(ref str_value) => str_value.to_string(),
+            ValueType::Int(int_value) => format!("{}", int_value),
+            ValueType::Float(float_value) => format!("{}", float_value),
             ValueType::NegatableId(int_value, is_neg) => {
                 let mult = if is_neg { -1 } else { 1 };
-                Ok(format!("{}", int_value as i32 * mult))
+                format!("{}", int_value as i32 * mult)
             }
             ValueType::NegatableFloat(float_value, is_neg) => {
                 let mult = if is_neg { -1.0 } else { 1.0 };
-                Ok(format!("{}", float_value * mult))
+                format!("{}", float_value * mult)
             }
         }
     }
