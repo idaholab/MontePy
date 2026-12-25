@@ -22,7 +22,6 @@ class MCNP_Lexer(Lexer):
         KEYWORD,
         LIBRARY_SUFFIX,
         LOG_INTERPOLATE,
-        MESSAGE,
         MODIFIER,
         MULTIPLY,
         NUM_INTERPOLATE,
@@ -180,12 +179,6 @@ class MCNP_Lexer(Lexer):
     NULL = r"0+"
     """Zero number."""
 
-    @_(r"MESSAGE:.*\s")
-    def MESSAGE(self, t):
-        """A message block."""
-        self.lineno += t.value.count("\n")
-        return t
-
     _EXPRESSIONS = {
         "INTERPOLATE": re.compile(r"^\d*I$", re.I),
         "JUMP": re.compile(r"^\d*J$", re.I),
@@ -272,7 +265,6 @@ class ParticleLexer(MCNP_Lexer):
         JUMP,
         KEYWORD,
         LOG_INTERPOLATE,
-        MESSAGE,
         MULTIPLY,
         NUMBER,
         NUMBER_WORD,
@@ -349,7 +341,6 @@ class CellLexer(ParticleLexer):
         JUMP,
         KEYWORD,
         LOG_INTERPOLATE,
-        MESSAGE,
         MULTIPLY,
         NUMBER,
         NULL,
@@ -375,7 +366,6 @@ class DataLexer(ParticleLexer):
         KEYWORD,
         LOG_INTERPOLATE,
         MODIFIER,
-        MESSAGE,
         MULTIPLY,
         NUMBER,
         NULL,
@@ -487,7 +477,6 @@ class SurfaceLexer(MCNP_Lexer):
         JUMP,
         KEYWORD,
         LOG_INTERPOLATE,
-        MESSAGE,
         MULTIPLY,
         NUMBER,
         NUMBER_WORD,
