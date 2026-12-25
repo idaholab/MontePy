@@ -1,0 +1,81 @@
+name: Mutation testing (report only)
+
+# Report-only: this job never blocks a pull request. It mutates each module
+# and runs only that module's dedicated test file (tests/module_test_map.toml),
+# so a survivor means that file does not check the mutated code.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.list.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - id: list
+        run: echo "modules=$(python tests/mutation_run.py list)" >> "$GITHUB_OUTPUT"
+
+  mutate:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        module: ${{ fromJson(needs.plan.outputs.modules) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install --upgrade pip
+      - run: pip install ".[test]" "mutmut==3.10.0"
+      - name: mutate ${{ matrix.module }}
+        run: python tests/mutation_run.py run "${{ matrix.module }}" --out mutation-results
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() }}
+        with:
+          name: mutation-${{ strategy.job-index }}
+          path: mutation-results/
+          if-no-files-found: warn
+
+  summary:
+    needs: mutate
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: mutation-*
+          path: all-results
+          merge-multiple: true
+      - name: write summary
+        run: python tests/mutation_run.py summarize all-results >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mutation-summary
+          path: all-results/
+          if-no-files-found: warn
