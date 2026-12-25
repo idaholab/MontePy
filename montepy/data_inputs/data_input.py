@@ -122,7 +122,7 @@ class DataInputAbstract(MCNP_Object):
         self._input_number = classifier.number
         self._number = self._input_number
         if classifier.particles:
-            self._particles = classifier.particles.particles
+            self._particles = classifier.particles.ordered_particles
         self._modifier = classifier.modifier
         self.__enforce_name(input)
 
@@ -280,7 +280,7 @@ class DataInputAbstract(MCNP_Object):
         self._input_number = self._classifier.number
         self._prefix = self._classifier._prefix.value
         if self._classifier.particles:
-            self._particles = self._classifier.particles.particles
+            self._particles = self._classifier.particles.ordered_particles
         self._modifier = self._classifier.modifier
 
     def __enforce_name(self, input):

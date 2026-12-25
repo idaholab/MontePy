@@ -431,15 +431,27 @@ def test_combined_importance_split_is_written_and_reread():
     problem.cells[1].importance.neutron = 5
     buffer = io.StringIO()
     problem.write_problem(buffer)
-    # The order of the split lines depends on set iteration, so compare them unordered.
-    lines = buffer.getvalue().splitlines()
-    assert sorted(lines[-3:-1]) == ["IMP:N 5 2 3", "IMP:P 1 2 3"]
-    assert lines[-1] == "MODE N P"
+    assert buffer.getvalue().splitlines()[-3:] == [
+        "IMP:N 5 2 3",
+        "IMP:P 1 2 3",
+        "MODE N P",
+    ]
     reread = _read_imp(buffer.getvalue())
     assert [(c.importance.neutron, c.importance.photon) for c in reread.cells] == [
         (5.0, 1.0),
         (2.0, 2.0),
         (3.0, 3.0),
+    ]
+
+
+def test_particle_classifiers_keep_input_order():
+    problem = _read_imp(_IMP_BASE + "IMP:P,N 1 2 3\nMODE N P\n")
+    importance = next(
+        d for d in problem.data_inputs if type(d).__name__ == "Importance"
+    )
+    assert importance.particle_classifiers == [
+        montepy.Particle.PHOTON,
+        montepy.Particle.NEUTRON,
     ]
 
 

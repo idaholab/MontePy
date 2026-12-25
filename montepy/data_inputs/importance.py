@@ -99,7 +99,7 @@ class Importance(CellModifierInput):
                     f"Cell importance must be a number ≥ 0. {val.value} was given"
                 )
             self._explicitly_set = True
-            self._part_combos.append(self.particle_classifiers)
+            self._part_combos.append(set(self.particle_classifiers))
             for particle in self.particle_classifiers:
                 self._particle_importances[particle] = self._in_value
 
@@ -115,7 +115,7 @@ class Importance(CellModifierInput):
                     input, f"Importances must be ≥ 0 value: {node} given"
                 )
         self._explicitly_set = True
-        self._part_combos.append(self.particle_classifiers)
+        self._part_combos.append(set(self.particle_classifiers))
         for particle in self.particle_classifiers:
             self._particle_importances[particle] = copy.deepcopy(self._tree)
             self._real_tree[particle] = self._particle_importances[particle]

@@ -1639,6 +1639,21 @@ class ParticleNode(SyntaxNodeBase):
         """
         return self._particles
 
+    @property
+    def ordered_particles(self) -> list[Particle]:
+        """The particles in this node in a deterministic order.
+
+        The order is the order the particles were given in the input, followed by any
+        particles added later in the order they were added. This does not depend on
+        hashing, so it is stable from run to run.
+
+        Returns
+        -------
+        list[Particle]
+            the particles being used.
+        """
+        return list(self._particles_sorted)
+
     @particles.setter
     @args_checked
     def particles(self, values: list[Particle] | set[Particle]):
