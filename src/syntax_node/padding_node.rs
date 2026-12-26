@@ -62,3 +62,9 @@ enum PaddingContentType {
 pub struct PaddingNode {
     _nodes: Vec<PaddingContentType>,
 }
+
+impl Node for PaddingNode {
+    fn format(&self) -> String {
+        "".to_string()
+    }
+}

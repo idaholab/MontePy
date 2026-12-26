@@ -56,10 +56,36 @@ impl Clone for StrSpan {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Sign {
+    Plus,
+    #[default]
+    Blank,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ValueFormatter {
+    pub value_length: usize,
+    pub zero_padding: usize,   // int and float
+    pub sign: Sign,            // int and float
+    pub float: Option<FloatValueFormatter>, // Some only for float
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FloatValueFormatter {
+    pub precision: usize,
+    pub divider: char,
+    pub exponent_length: usize,
+    pub exponent_zero_pad: usize,
+    pub as_int: bool,
+    pub is_scientific: bool,
+}
+
 pub struct ValueNode {
     _value: ValueType,
     _token: StrSpan,
     _og_value: ValueType,
+    _formatter: Option<ValueFormatter>,
     _padding: Option<PaddingNode>,
     _never_pad: bool,
 }
@@ -72,6 +98,7 @@ impl ValueNode {
             _og_value: ValueType::Str(token.to_string()),
             _token: token,
             _padding: padding,
+            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -88,6 +115,7 @@ impl ValueNode {
             _og_value: ValueType::Float(flt_value),
             _token: token,
             _padding: padding,
+            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -104,6 +132,7 @@ impl ValueNode {
             _og_value: ValueType::Int(int_value),
             _token: token,
             _padding: padding,
+            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -177,19 +206,29 @@ impl ValueNode {
 
 impl Node for ValueNode {
     fn format(&self) -> String {
-        match self._value {
+        let pad_str = if let Some(ref pad) = self._padding {
+            pad.format()
+        } else { "".to_string() };
+        let value = match self._value {
             ValueType::Str(ref str_value) => str_value.to_string(),
             ValueType::Int(int_value) => format!("{}", int_value),
-            ValueType::Float(float_value) => format!("{}", float_value),
+            ValueType::Float(float_value) => self.format_float(float_value),
             ValueType::NegatableId(int_value, is_neg) => {
                 let mult = if is_neg { -1 } else { 1 };
                 format!("{}", int_value as i64 * mult)
             }
             ValueType::NegatableFloat(float_value, is_neg) => {
                 let mult = if is_neg { -1.0 } else { 1.0 };
-                format!("{}", float_value * mult)
+                self.format_float(float_value * mult)
             }
-        }
+        };
+        format!("{}{}", value, pad_str)
+    }
+}
+
+impl ValueNode {
+    fn format_float(&self, value: f64) -> String {
+        "".to_string()
     }
 }
 
