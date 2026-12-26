@@ -6,9 +6,9 @@ pub mod mcnp_input {
     use std::sync::Arc;
 
     pub enum BlockType {
-        cell,
-        surface,
-        data,
+        Cell,
+        Surface,
+        Data,
     }
 
     pub struct Input {

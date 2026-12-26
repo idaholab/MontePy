@@ -65,7 +65,7 @@ pub struct ValueNode {
 }
 
 impl ValueNode {
-    pub fn as_str(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
+    pub fn new_as_str(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
         Self {
             _value: ValueType::Str(token.to_string()),
             // copied to avoid pointer to something mutable
@@ -75,6 +75,66 @@ impl ValueNode {
             _never_pad: never_pad,
         }
     }
+
+    pub fn new_as_f64(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
+        let flt_value = token.to_str().parse::<f64>().unwrap_or_else(|_| {
+            panic!(
+                "Given value: {}, can't be interpreted as a number",
+                token.to_str()
+            )
+        });
+        Self {
+            _value: ValueType::Float(flt_value),
+            _og_value: ValueType::Float(flt_value),
+            _token: token,
+            _padding: padding,
+            _never_pad: never_pad,
+        }
+    }
+
+    pub fn new_as_i64(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
+        let int_value = token.to_str().parse::<i64>().unwrap_or_else(|_| {
+            panic!(
+                "Given value: {}, can't be interpreted as an integer",
+                token.to_str()
+            )
+        });
+        Self {
+            _value: ValueType::Int(int_value),
+            _og_value: ValueType::Int(int_value),
+            _token: token,
+            _padding: padding,
+            _never_pad: never_pad,
+        }
+    }
+
+    pub fn set_value(&mut self, value: ValueType) {
+        self._value = value;
+    }
+
+    pub fn get_value_as_str(&self) -> Option<&str> {
+        match self._value {
+            ValueType::Str(ref str_val) => Some(str_val),
+            _ => None,
+        }
+    }
+
+    pub fn get_value_as_f64(&self) -> Option<f64> {
+        match self._value {
+            ValueType::Float(flt_value) => Some(flt_value),
+            ValueType::NegatableFloat(flt_value, _) => Some(flt_value),
+            _ => None,
+        }
+    }
+
+    pub fn get_value_as_i64(&self) -> Option<i64> {
+        match self._value {
+            ValueType::Int(int_value) => Some(int_value),
+            ValueType::NegatableId(int_value, _) => Some(int_value as i64),
+            _ => None,
+        }
+    }
+
     pub fn convert_to_int(&mut self) {
         if let ValueType::Str(str_value) = &self._value {
             let flt_value = str_value.parse::<f64>().unwrap();
@@ -83,6 +143,34 @@ impl ValueNode {
         if let ValueType::Float(flt_value) = self._value {
             let int_value = flt_value as i64;
             self._value = ValueType::Int(int_value);
+        }
+    }
+
+    pub fn set_is_negatable_id(&mut self, set_neg: bool) {
+        match (&self._value, set_neg) {
+            (ValueType::Int(int_value), true) => {
+                let is_neg = *int_value < 0;
+                self._value = ValueType::NegatableId(int_value.abs() as u64, is_neg);
+            }
+            (ValueType::NegatableId(int_value, is_neg), false) => {
+                let mult = if *is_neg { -1 } else { 1 };
+                self._value = ValueType::Int(mult * *int_value as i64);
+            }
+            _ => (),
+        }
+    }
+
+    pub fn set_is_negatable_float(&mut self, set_neg: bool) {
+        match (&self._value, set_neg) {
+            (ValueType::Float(flt_value), true) => {
+                let is_neg = *flt_value < 0.0;
+                self._value = ValueType::NegatableFloat(flt_value.abs(), is_neg);
+            }
+            (ValueType::NegatableFloat(flt_value, is_neg), false) => {
+                let mult = if *is_neg { -1.0 } else { 1.0 };
+                self._value = ValueType::Float(mult * *flt_value);
+            }
+            _ => (),
         }
     }
 }
@@ -102,5 +190,71 @@ impl Node for ValueNode {
                 format!("{}", float_value * mult)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod test_str_span {
+    use super::*;
+
+    fn gen_long_str() -> Arc<str> {
+        let long = "very very very long string";
+        Arc::<str>::from(long)
+    }
+
+    #[test]
+    fn test_span_init() {
+        const START: usize = 5;
+        const END: usize = 7;
+        let str_ref = gen_long_str();
+        let span = StrSpan::new(&str_ref, START, END);
+        assert!(std::ptr::eq(str_ref.as_ref(), span.clone_ptr().as_ref()));
+        assert_eq!(span.start(), START);
+        assert_eq!(span.end(), END);
+    }
+
+    #[test]
+    fn test_span_str() {
+        const START: usize = 5;
+        const END: usize = 7;
+        let str_ref = gen_long_str();
+        let span = StrSpan::new(&str_ref, START, END);
+        let span_str = span.to_str();
+        assert_eq!(&str_ref[START..END], span_str);
+    }
+
+    #[test]
+    fn test_span_sub_slice() {
+        const START: usize = 5;
+        const END: usize = 12;
+        const NEW_END: usize = 7;
+        let str_ref = gen_long_str();
+        let span = StrSpan::new(&str_ref, START, END);
+        let span = span.sub_slice(START, NEW_END);
+        assert_eq!(&str_ref[START..NEW_END], span.to_str());
+    }
+
+    #[test]
+    fn test_span_string() {
+        const START: usize = 5;
+        const END: usize = 7;
+        let str_ref = gen_long_str();
+        let span = StrSpan::new(&str_ref, START, END);
+        let span_str = span.to_string();
+        assert_eq!(str_ref[START..END].to_string(), span_str);
+    }
+}
+
+#[cfg(test)]
+mod test_value_node {
+    use super::*;
+
+    fn gen_span(stuff: &str) -> StrSpan {
+        StrSpan::new(&Arc::<str>::from(stuff), 0, stuff.len())
+    }
+
+    #[test]
+    fn test_value_init() {
+        let node = ValueNode::new_as_str(gen_span("hi"), None, false);
     }
 }

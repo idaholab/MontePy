@@ -1,8 +1,8 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
 use crate::syntax_node::syntax_node::{Node, SyntaxNode, SyntaxNodeEnum};
 use crate::syntax_node::value_node::{StrSpan, ValueNode};
-use regex::{Match, RegexBuilder};
-use std::sync::Arc;
+use regex::{Match, Regex, RegexBuilder};
+use std::sync::LazyLock;
 
 pub struct CommentNode {
     _node: SyntaxNode,
@@ -11,23 +11,25 @@ pub struct CommentNode {
 
 impl CommentNode {
     pub fn new(token: StrSpan) -> Self {
-        let re = RegexBuilder::new(
-            format!(
-                r"?P<delim>(\s{{0,{}}}C\s?)|(\$\s?))(?P<contents>.*)",
-                BLANK_SPACE_CONTINUE - 1
+        const RE: LazyLock<Regex> = LazyLock::new(|| {
+            RegexBuilder::new(
+                format!(
+                    r"?P<delim>(\s{{0,{}}}C\s?)|(\$\s?))(?P<contents>.*)",
+                    BLANK_SPACE_CONTINUE - 1
+                )
+                .as_str(),
             )
-            .as_str(),
-        )
-        .case_insensitive(true)
-        .build()
-        .unwrap();
+            .case_insensitive(true)
+            .build()
+            .unwrap()
+        });
         let match_to_node = |re_match: Match| -> ValueNode {
             let start = token.start() + re_match.start();
             let end = token.start() + re_match.end();
-            ValueNode::as_str(token.sub_slice(start, end), None, false)
+            ValueNode::new_as_str(token.sub_slice(start, end), None, false)
         };
         let is_dollar = token.to_string().contains("$");
-        if let Some(captures) = re.captures(token.to_str()) {
+        if let Some(captures) = RE.captures(token.to_str()) {
             let delim = match_to_node(captures.name("delim").unwrap());
             let contents = match_to_node(captures.name("contents").unwrap());
             Self {

@@ -1,4 +1,5 @@
 use pyo3::prelude::*;
+mod list_node;
 mod padding_node;
 mod value_node;
 
@@ -13,9 +14,6 @@ pub mod syntax_node {
     pub use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
     pub use crate::syntax_node::value_node::ValueNode;
     use indexmap::IndexMap;
-    use pyo3::prelude::*;
-    use pyo3::types::PyType;
-    use std::collections::HashMap;
 
     pub enum SyntaxNodeEnum {
         SyntaxNode(SyntaxNode),
