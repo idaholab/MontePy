@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 
+mod mcnp_input;
 mod syntax_node;
 
 // Python code using MontePy is not yet safe to run without the GIL.

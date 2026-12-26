@@ -1,10 +1,8 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
 use crate::syntax_node::syntax_node::{Node, SyntaxNode, SyntaxNodeEnum};
-use crate::syntax_node::value_node::ValueNode;
-use pyo3::exceptions::PyValueError;
-use pyo3::prelude::*;
-use pyo3::types::PyType;
-use regex::RegexBuilder;
+use crate::syntax_node::value_node::{StrSpan, ValueNode};
+use regex::{Match, RegexBuilder};
+use std::sync::Arc;
 
 pub struct CommentNode {
     _node: SyntaxNode,
@@ -12,7 +10,7 @@ pub struct CommentNode {
 }
 
 impl CommentNode {
-    pub fn new(token: String) -> Self {
+    pub fn new(token: StrSpan) -> Self {
         let re = RegexBuilder::new(
             format!(
                 r"?P<delim>(\s{{0,{}}}C\s?)|(\$\s?))(?P<contents>.*)",
@@ -23,14 +21,15 @@ impl CommentNode {
         .case_insensitive(true)
         .build()
         .unwrap();
+        let match_to_node = |re_match: Match| -> ValueNode {
+            let start = token.start() + re_match.start();
+            let end = token.start() + re_match.end();
+            ValueNode::as_str(token.sub_slice(start, end), None, false)
+        };
         let is_dollar = token.to_string().contains("$");
-        if let Some(captures) = re.captures(&token) {
-            let delim =
-                ValueNode::new_str(captures.name("delim").unwrap().as_str().to_string(), None);
-            let contents = ValueNode::new_str(
-                captures.name("contents").unwrap().as_str().to_string(),
-                None,
-            );
+        if let Some(captures) = re.captures(token.to_str()) {
+            let delim = match_to_node(captures.name("delim").unwrap());
+            let contents = match_to_node(captures.name("contents").unwrap());
             Self {
                 _node: SyntaxNode::new(
                     vec!["delim", "contents"],
@@ -42,7 +41,7 @@ impl CommentNode {
                 _is_dollar: is_dollar,
             }
         } else {
-            panic!("Invalid comment given: {}", token);
+            panic!("Invalid comment given: {}", token.to_str());
         }
     }
 }
