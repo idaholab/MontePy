@@ -1,7 +1,9 @@
 use crate::syntax_node::padding_node::PaddingNode;
 use crate::syntax_node::syntax_node::Node;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 enum ValueType {
     Int(i64),
     Float(f64),
@@ -10,6 +12,7 @@ enum ValueType {
     Str(String),
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct StrSpan {
     real_str: Arc<str>,
     start: usize,
@@ -56,14 +59,14 @@ impl Clone for StrSpan {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub enum Sign {
     Plus,
     #[default]
     Blank,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct ValueFormatter {
     pub value_length: usize,
     pub zero_padding: usize,   // int and float
@@ -71,7 +74,7 @@ pub struct ValueFormatter {
     pub float: Option<FloatValueFormatter>, // Some only for float
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct FloatValueFormatter {
     pub precision: usize,
     pub divider: char,
@@ -81,6 +84,7 @@ pub struct FloatValueFormatter {
     pub is_scientific: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ValueNode {
     _value: ValueType,
     _token: StrSpan,
@@ -295,5 +299,137 @@ mod test_value_node {
     #[test]
     fn test_value_init() {
         let node = ValueNode::new_as_str(gen_span("hi"), None, false);
+    }
+
+    #[test]
+    fn test_new_as_str_getters() {
+        let node = ValueNode::new_as_str(gen_span("hi"), None, false);
+        assert_eq!(node.get_value_as_str(), Some("hi"));
+        assert_eq!(node.get_value_as_f64(), None);
+        assert_eq!(node.get_value_as_i64(), None);
+    }
+
+    #[test]
+    fn test_new_as_f64_getters() {
+        let node = ValueNode::new_as_f64(gen_span("2.5"), None, false);
+        assert_eq!(node.get_value_as_f64(), Some(2.5));
+        assert_eq!(node.get_value_as_str(), None);
+        assert_eq!(node.get_value_as_i64(), None);
+    }
+
+    #[test]
+    fn test_new_as_i64_getters() {
+        let node = ValueNode::new_as_i64(gen_span("-7"), None, false);
+        assert_eq!(node.get_value_as_i64(), Some(-7));
+        assert_eq!(node.get_value_as_f64(), None);
+        assert_eq!(node.get_value_as_str(), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "Given value: abc, can't be interpreted as a number")]
+    fn test_new_as_f64_bad_token_panics_with_token() {
+        let _ = ValueNode::new_as_f64(gen_span("abc"), None, false);
+    }
+
+    #[test]
+    #[should_panic(expected = "Given value: 1.5, can't be interpreted as an integer")]
+    fn test_new_as_i64_bad_token_panics_with_token() {
+        let _ = ValueNode::new_as_i64(gen_span("1.5"), None, false);
+    }
+
+    #[test]
+    fn test_new_keeps_token_and_never_pad() {
+        let node = ValueNode::new_as_i64(gen_span("12"), None, true);
+        assert_eq!(node._token.to_str(), "12");
+        assert!(node._never_pad);
+        assert!(node._padding.is_none());
+        assert!(node._formatter.is_none());
+    }
+
+    #[test]
+    fn test_set_value() {
+        let mut node = ValueNode::new_as_str(gen_span("hi"), None, false);
+        node.set_value(ValueType::Int(3));
+        assert_eq!(node.get_value_as_i64(), Some(3));
+        assert_eq!(node.get_value_as_str(), None);
+        // original value is kept separately
+        assert!(matches!(node._og_value, ValueType::Str(ref s) if s == "hi"));
+    }
+
+    #[test]
+    fn test_convert_to_int_from_str_truncates() {
+        let mut node = ValueNode::new_as_str(gen_span("1.5"), None, false);
+        node.convert_to_int();
+        assert_eq!(node.get_value_as_i64(), Some(1));
+    }
+
+    #[test]
+    fn test_convert_to_int_from_float_truncates_toward_zero() {
+        let mut node = ValueNode::new_as_f64(gen_span("2.7"), None, false);
+        node.convert_to_int();
+        assert_eq!(node.get_value_as_i64(), Some(2));
+
+        let mut node = ValueNode::new_as_f64(gen_span("-2.7"), None, false);
+        node.convert_to_int();
+        assert_eq!(node.get_value_as_i64(), Some(-2));
+    }
+
+    #[test]
+    fn test_convert_to_int_noop_on_int() {
+        let mut node = ValueNode::new_as_i64(gen_span("4"), None, false);
+        node.convert_to_int();
+        assert_eq!(node.get_value_as_i64(), Some(4));
+    }
+
+    #[test]
+    fn test_negatable_id_round_trip() {
+        let mut node = ValueNode::new_as_i64(gen_span("-5"), None, false);
+        node.set_is_negatable_id(true);
+        assert!(matches!(node._value, ValueType::NegatableId(5, true)));
+        node.set_is_negatable_id(false);
+        assert_eq!(node.get_value_as_i64(), Some(-5));
+    }
+
+    #[test]
+    fn test_negatable_id_getter_returns_magnitude() {
+        // sign is held separately on purpose; the getter is always positive
+        let mut node = ValueNode::new_as_i64(gen_span("-5"), None, false);
+        node.set_is_negatable_id(true);
+        assert_eq!(node.get_value_as_i64(), Some(5));
+    }
+
+    #[test]
+    fn test_negatable_id_ignores_positive_without_flag() {
+        let mut node = ValueNode::new_as_i64(gen_span("5"), None, false);
+        node.set_is_negatable_id(false);
+        assert!(matches!(node._value, ValueType::Int(5)));
+    }
+
+    #[test]
+    fn test_negatable_float_round_trip() {
+        let mut node = ValueNode::new_as_f64(gen_span("-2.5"), None, false);
+        node.set_is_negatable_float(true);
+        assert!(matches!(node._value, ValueType::NegatableFloat(v, true) if v == 2.5));
+        node.set_is_negatable_float(false);
+        assert!(matches!(node._value, ValueType::Float(v) if v == -2.5));
+    }
+
+    #[test]
+    fn test_format_str() {
+        let node = ValueNode::new_as_str(gen_span("hi"), None, false);
+        assert_eq!(node.format(), "hi");
+    }
+
+    #[test]
+    fn test_format_int() {
+        let node = ValueNode::new_as_i64(gen_span("42"), None, false);
+        assert_eq!(node.format(), "42");
+    }
+
+    #[test]
+    fn test_format_negatable_id() {
+        let mut node = ValueNode::new_as_i64(gen_span("-5"), None, false);
+        node.set_is_negatable_id(true);
+        assert_eq!(node.format(), "-5");
     }
 }

@@ -3,7 +3,9 @@ use crate::syntax_node::syntax_node::{Node, SyntaxNode, SyntaxNodeEnum};
 use crate::syntax_node::value_node::{StrSpan, ValueNode};
 use regex::{Match, Regex, RegexBuilder};
 use std::sync::LazyLock;
+use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CommentNode {
     _node: SyntaxNode,
     _is_dollar: bool,
@@ -54,11 +56,13 @@ impl Node for CommentNode {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 enum PaddingContentType {
     WhiteSpace(String),
     Comment(CommentNode),
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PaddingNode {
     _nodes: Vec<PaddingContentType>,
 }

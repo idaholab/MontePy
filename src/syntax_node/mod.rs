@@ -14,7 +14,9 @@ pub mod syntax_node {
     pub use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
     pub use crate::syntax_node::value_node::ValueNode;
     use indexmap::IndexMap;
+    use serde::{Serialize, Deserialize};
 
+    #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {
         SyntaxNode(SyntaxNode),
         ValueNode(ValueNode),
@@ -25,7 +27,9 @@ pub mod syntax_node {
         fn format(&self) -> String;
     }
 
+    #[derive(Clone, Debug, Serialize, Deserialize)]
     pub struct SyntaxNode {
+        #[serde(with = "indexmap::map::serde_seq")]
         _nodes: IndexMap<String, SyntaxNodeEnum>,
     }
 
