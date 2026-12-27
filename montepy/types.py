@@ -17,132 +17,203 @@ def _require(ok, x, description):
 
 def positive(x):
     r"""
-    A higher-order function to be used with ``beartype`` to ensure a value is positive,
-    i.e., :math:`x\gt 0`.
+    Check that a value is positive, i.e., :math:`x\gt 0`.
+
+    This is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
     Example
     ^^^^^^^
 
-    .. code-block:: python
+    .. testcode::
 
         from numbers import Real
         from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: Annotated[Real, Is[positive]]):
+        def foo(a: Annotated[Real, Is[ty.positive]]):
             pass
 
+    Parameters
+    ----------
+    x : numbers.Real
+        The value to check.
+
+    Returns
+    -------
+    bool
+        ``True`` if the value is positive.
+
+    Raises
+    ------
+    ValueError
+        If the value is not positive.
     """
     return _require(x > 0, x, "positive")
 
 
 def negative(x):
     r"""
-    A higher-order function to be used with ``beartype`` to ensure a value is negative,
-    i.e., :math:`x\lt 0`.
+    Check that a value is negative, i.e., :math:`x\lt 0`.
+
+    This is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
     Example
     ^^^^^^^
 
-    .. code-block:: python
+    .. testcode::
 
         from numbers import Real
         from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: Annotated[Real, Is[negative]]):
+        def foo(a: Annotated[Real, Is[ty.negative]]):
             pass
 
+    Parameters
+    ----------
+    x : numbers.Real
+        The value to check.
+
+    Returns
+    -------
+    bool
+        ``True`` if the value is negative.
+
+    Raises
+    ------
+    ValueError
+        If the value is not negative.
     """
     return _require(x < 0, x, "negative")
 
 
 def non_positive(x):
     r"""
-    A higher-order function to be used with ``beartype`` to ensure a value is non-positive,
-    i.e., :math:`x\leq 0`.
+    Check that a value is non-positive, i.e., :math:`x\leq 0`.
+
+    This is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
     Example
     ^^^^^^^
 
-    .. code-block:: python
+    .. testcode::
 
         from numbers import Real
         from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: Annotated[Real, Is[non_positive]]):
+        def foo(a: Annotated[Real, Is[ty.non_positive]]):
             pass
 
+    Parameters
+    ----------
+    x : numbers.Real
+        The value to check.
+
+    Returns
+    -------
+    bool
+        ``True`` if the value is non-positive.
+
+    Raises
+    ------
+    ValueError
+        If the value is not non-positive.
     """
     return _require(x <= 0, x, "non-positive")
 
 
 def non_negative(x):
     r"""
-    A higher-order function to be used with ``beartype`` to ensure a value is non-negative,
-    i.e., :math:`x\geq 0`.
+    Check that a value is non-negative, i.e., :math:`x\geq 0`.
+
+    This is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
     Example
     ^^^^^^^
 
-    .. code-block:: python
+    .. testcode::
 
         from numbers import Real
         from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: Annotated[Real, Is[non_negative]]):
+        def foo(a: Annotated[Real, Is[ty.non_negative]]):
             pass
 
+    Parameters
+    ----------
+    x : numbers.Real
+        The value to check.
+
+    Returns
+    -------
+    bool
+        ``True`` if the value is non-negative.
+
+    Raises
+    ------
+    ValueError
+        If the value is not non-negative.
     """
     return _require(x >= 0, x, "non-negative")
 
 
 def less_than(maximum: Real, equality=False):
     r"""
-    A higher-order function for use with ``beartype`` to enforce a value being less than a value.
+    Make a check that a value is less than a maximum.
+
+    This is a higher-order function: it takes the maximum, and returns the function that checks a value.
+    That function is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
+    Example
+    ^^^^^^^
 
-    Examples
-    ^^^^^^^^
-    This can be used to annotate a value
+    .. testcode::
 
-    .. code-block:: python
-
-        import numbers
-        import typing
+        from numbers import Real
+        from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: typing.Annotated[numbers.Real, Is[less_than(5)]]):
+        def foo(a: Annotated[Real, Is[ty.less_than(5)]]):
             pass
 
     Parameters
     ----------
-    maximum: Real
-        The maximum value to be tested against.
-    equality: bool
-        if true test for :math:`x\leq m` rather than :math:`x\lt m`
+    maximum : Real
+        The maximum value to compare against.
+    equality : bool
+        If true test for :math:`x\leq m` rather than :math:`x\lt m`.
+
+    Returns
+    -------
+    Callable
+        A function that takes a value, returns ``True`` if it passes, and raises ``ValueError`` otherwise.
     """
 
     def wrapper(x):
@@ -155,32 +226,39 @@ def less_than(maximum: Real, equality=False):
 
 def greater_than(minimum: Real, equality: bool = False):
     r"""
-    A higher-order function for use with ``beartype`` to enforce a value being greater than a value.
+    Make a check that a value is greater than a minimum.
+
+    This is a higher-order function: it takes the minimum, and returns the function that checks a value.
+    That function is used in a type hint through beartype's ``Is``.
 
     .. versionadded:: 1.6.0
 
+    Example
+    ^^^^^^^
 
-    Examples
-    ^^^^^^^^
-    This can be used to annotate a value
+    .. testcode::
 
-    .. code-block:: python
-
-        import numbers
-        import typing
+        from numbers import Real
+        from typing import Annotated
         from beartype.vale import Is
-        from montepy.utilities import *
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: typing.Annotated[numbers.Real, Is[greater_than(5)]]):
+        def foo(a: Annotated[Real, Is[ty.greater_than(5)]]):
             pass
 
     Parameters
     ----------
-    minimum: Real
-        The minimum value to be tested against.
-    equality: bool
-        if true test for :math:`x\geq m` rather than :math:`x\gt m`
+    minimum : Real
+        The minimum value to compare against.
+    equality : bool
+        If true test for :math:`x\geq m` rather than :math:`x\gt m`.
+
+    Returns
+    -------
+    Callable
+        A function that takes a value, returns ``True`` if it passes, and raises ``ValueError`` otherwise.
     """
 
     def wrapper(x):
@@ -196,10 +274,13 @@ _ITEM_CONF = BeartypeConf(violation_door_type=TypeError)
 
 def every(item_hint):
     r"""
-    A validator for use with ``Annotated`` that checks every item of a collection.
+    Make a check that every item of a collection matches a type hint.
 
     beartype only checks one randomly chosen item of a container.
     This checks all of them, and reports which item is invalid.
+
+    This is a higher-order function: it takes the type hint of the items,
+    and returns a validator that is used directly in ``Annotated``, without ``Is``.
 
     One-shot iterators, such as generators, are not checked, as doing so would use them up.
 
@@ -208,16 +289,25 @@ def every(item_hint):
     Example
     ^^^^^^^
 
-    .. code-block:: python
+    .. testcode::
+
+        from typing import Annotated
+        from montepy.utilities import beartype
+        import montepy.types as ty
 
         @beartype
-        def foo(a: Annotated[list, every(PositiveInt)]):
+        def foo(a: Annotated[list, ty.every(ty.PositiveInt)]):
             pass
 
     Parameters
     ----------
-    item_hint: type
+    item_hint : type
         The type hint every item must satisfy.
+
+    Returns
+    -------
+    beartype.vale.Is
+        The validator.
     """
 
     def check(items):
