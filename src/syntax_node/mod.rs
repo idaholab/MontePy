@@ -12,8 +12,8 @@ pub mod constants {
 #[pymodule]
 pub mod syntax_node {
 
-    pub use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
-    pub use crate::syntax_node::value_node::{StrSpan, ValueError, ValueNode, ValueType};
+    use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
+    use crate::syntax_node::value_node::{StrSpan, ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
@@ -76,9 +76,6 @@ pub mod syntax_node {
     }
 
     impl SyntaxNode {
-        //pub fn new(nodes: IndexMap<String, SyntaxNodeEnum>) -> Self {
-        //    Self { _nodes: nodes }
-        //}
         pub fn new(keys: Vec<&str>, values: Vec<SyntaxNodeEnum>) -> Self {
             let mut tree = IndexMap::<String, SyntaxNodeEnum>::new();
             for (key, value) in keys.into_iter().zip(values) {
@@ -142,13 +139,15 @@ pub mod syntax_node {
                     } else if token_type.is(&py_str) {
                         ValueType::Str(None)
                     } else {
-                        panic!("Only int, float, and str are allowed types.")
+                        Err(PyValueError::new_err(
+                            "Only int, float, and str are allowed types.",
+                        ))?
                     };
                     match padding {
                         None => Ok(Self::wrap(ValueNode::blank(kind, never_pad))),
-                        Some(ref pad) => Ok(Self::wrap(ValueNode::new_from_value(
+                        Some(_) => Ok(Self::wrap(ValueNode::new_from_value(
                             kind,
-                            Self::rewrap_pad(padding),
+                            Self::shared_pad(padding),
                             never_pad,
                         )?)),
                     }
@@ -157,19 +156,19 @@ pub mod syntax_node {
                     if token_type.is(&py_int) {
                         Ok(Self::wrap(ValueNode::new_as_i64(
                             whole_span(token),
-                            Self::rewrap_pad(padding),
+                            Self::shared_pad(padding),
                             never_pad,
                         )?))
                     } else if token_type.is(&py_float) {
                         Ok(Self::wrap(ValueNode::new_as_f64(
                             whole_span(token),
-                            Self::rewrap_pad(padding),
+                            Self::shared_pad(padding),
                             never_pad,
                         )?))
                     } else if token_type.is(&py_str) {
                         Ok(Self::wrap(ValueNode::new_as_str(
                             whole_span(token),
-                            Self::rewrap_pad(padding),
+                            Self::shared_pad(padding),
                             never_pad,
                         )))
                     } else {
@@ -186,13 +185,10 @@ pub mod syntax_node {
 
     impl ValueNodeWrap {
         fn wrap(node: ValueNode) -> Self {
-            Self(Arc::<Mutex<ValueNode>>::new(Mutex::new(node)))
+            Self(share(node))
         }
-        fn rewrap_pad(node: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
-            match node {
-                Some(node) => Some(node.0.clone()),
-                None => None,
-            }
+        fn shared_pad(node: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
+            node.map(|pad| pad.0.clone())
         }
     }
 
