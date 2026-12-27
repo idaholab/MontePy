@@ -25,6 +25,8 @@ one-line summary or a bare issue link.
   agent wrote or helped write the code. List the model(s) actually running, the
   harness, and the reasoning effort. If you can't tell the effort setting, ask the
   user. Never guess.
+- **Do not tick any other boxes.** The self-review attestation can only be completed by
+  a human, and is the human taking responsibility for the code.
 - **Base PRs on `develop`** (`main` is only for releases).
 - **Run the checks before opening a PR**: `black`, tests with `coverage run -m pytest`
   and `coverage report`, docstrings, type hints, and `.. versionadded::`/
