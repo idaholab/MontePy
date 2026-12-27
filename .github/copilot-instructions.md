@@ -251,7 +251,7 @@ doc/                  # Sphinx documentation
 
 ## LLM Code Contribution Standards
 
-**Agents must not create pull requests or issues through the API or CLI. A human must write them by hand** (see `AGENTS.md`). Prepare the change so the human's PR meets the checklist in `.github/pull_request_template.md`, which includes:
+Agents may open issues (especially bug reports) and pull requests, and may help with translations. Every issue and PR must use the template in full (`.github/ISSUE_TEMPLATE/` or `.github/pull_request_template.md`) with a real body and clean escaping. Discussion in comments stays human-driven: agents draft comments for the user rather than carrying on threads (see `AGENTS.md`). Prepare the change so the PR meets the checklist in `.github/pull_request_template.md`, which includes:
 - **LLM Disclosure**: Must declare whether the author is an LLM, and if LLM/AI was used to generate code, the model(s), harness, and reasoning effort used
 - **Documentation**: Docstrings, type hints, and `.. versionadded::`/`.. versionchanged::` directives on all changes
 - **Code Style Compliance**: Must confirm black formatting and test coverage
