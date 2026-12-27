@@ -1,9 +1,10 @@
 use crate::syntax_node::number_format::{self, is_close};
 use crate::syntax_node::padding_node::PaddingNode;
-use crate::syntax_node::syntax_node::Node;
+use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Tolerances};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum ValueType {
@@ -81,6 +82,17 @@ impl fmt::Display for SetValueError {
 }
 
 impl std::error::Error for SetValueError {}
+
+static SCIENTIFIC_FINDER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?x)^
+        [+\-]?                         # leading sign if any
+        (?P<significand>\d+\.*\d*)      # the actual number
+        (?:(?P<e>[eE])[+\-]?|[+\-])     # the sign is optional only after an e
+        (?P<exponent>\d+)",
+    )
+    .unwrap()
+});
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StrSpan {
@@ -346,6 +358,8 @@ impl ValueNode {
         }
         if let ValueType::Float(flt_value) = self._value {
             self._value = ValueType::Int(flt_value.map(|value| value as i64));
+            // the formatter was for a float
+            self._formatter = None;
         }
     }
 
@@ -377,30 +391,180 @@ impl ValueNode {
 }
 
 impl Node for ValueNode {
-    fn format(&self) -> String {
-        let value = match &self._value {
-            ValueType::Str(value) | ValueType::EnumStr(value) => value.clone(),
-            ValueType::Float(value) => value.map(|value| self.format_float(value)),
-            ValueType::NegatableFloat(..) => self
-                ._value
-                .signed_float()
-                .map(|value| self.format_float(value)),
-            ValueType::Int(_) | ValueType::NegatableId(..) => {
-                self._value.signed_int().map(|value| value.to_string())
-            }
-        };
+    /// Writes the value the way its original token was written.
+    ///
+    /// The formatter is worked out from the token the first time a changed value is
+    /// formatted, and is then kept.
+    fn format(&mut self, tolerances: Tolerances) -> Formatted {
+        if !self.value_changed(tolerances.rel_tol, tolerances.abs_tol) {
+            let token = self._token.as_ref().map_or("", StrSpan::to_str);
+            let padding = self
+                ._padding
+                .as_ref()
+                .map(|padding| padding.format_from(0))
+                .unwrap_or_default();
+            return (format!("{token}{padding}"), None);
+        }
         // an unset value writes nothing, not even its padding
-        let Some(value) = value else {
-            return String::new();
-        };
-        let padding = self._padding.as_ref().map(Node::format).unwrap_or_default();
-        format!("{value}{padding}")
+        if !self._value.has_value() {
+            return (String::new(), None);
+        }
+        let mut formatter = self._formatter.unwrap_or_else(|| self.reverse_engineer());
+        let value = self.format_value(&mut formatter, tolerances);
+        self._formatter = Some(formatter);
+        self.pad(value, formatter.value_length)
     }
 }
 
 impl ValueNode {
-    fn format_float(&self, value: f64) -> String {
-        "".to_string()
+    /// Works out how the original token was formatted.
+    fn reverse_engineer(&self) -> ValueFormatter {
+        let mut formatter = ValueFormatter::default();
+        let Some(token) = self._token.as_ref().map(StrSpan::to_str) else {
+            return formatter;
+        };
+        formatter.value_length = token.chars().count();
+        if let Some(padding) = &self._padding {
+            if padding.len() > 0 && padding.is_space(0) {
+                formatter.value_length += padding.text(0).map_or(0, |text| text.chars().count());
+            }
+        }
+        if matches!(self._value, ValueType::Str(_) | ValueType::EnumStr(_)) {
+            return formatter;
+        }
+        let mut leading = token.len() - token.trim_start_matches(['0', '+', '-']).len();
+        if token.starts_with(['+', '-']) {
+            leading = leading.saturating_sub(1);
+            if token.starts_with('+') {
+                formatter.sign = Sign::Plus;
+            } else if !self._never_pad {
+                formatter.sign = Sign::Space;
+            }
+        }
+        if leading > 0 {
+            formatter.zero_padding = token.len();
+        }
+        if matches!(
+            self._value,
+            ValueType::Float(_) | ValueType::NegatableFloat(..)
+        ) {
+            Self::reverse_engineer_float(token, &mut formatter);
+        }
+        formatter
+    }
+
+    fn reverse_engineer_float(token: &str, formatter: &mut ValueFormatter) {
+        let mut float = FloatValueFormatter::default();
+        let mut significand = token;
+        if let Some(captures) = SCIENTIFIC_FINDER.captures(token) {
+            float.is_scientific = true;
+            significand = captures.name("significand").map_or("", |m| m.as_str());
+            float.divider = match captures.name("e").map(|m| m.as_str()) {
+                Some("e") => Exponent::Lower,
+                Some(_) => Exponent::Upper,
+                None => Exponent::Fortran,
+            };
+            // room for the "e", the exponent's sign, and its two digits
+            formatter.zero_padding += 4;
+            let exponent = &captures["exponent"];
+            if exponent.starts_with('0') {
+                float.exponent_length = exponent.len();
+                float.exponent_zero_pad = exponent.len();
+            }
+        }
+        match significand.split_once('.') {
+            Some((_, decimals)) => float.precision = decimals.len(),
+            None => float.as_int = true,
+        }
+        formatter.float = Some(float);
+    }
+
+    /// The text of the value, without any padding.
+    ///
+    /// Raises the formatter's precision if the value needs more digits than it had.
+    fn format_value(&self, formatter: &mut ValueFormatter, tolerances: Tolerances) -> String {
+        let ValueFormatter {
+            sign,
+            zero_padding,
+            ..
+        } = *formatter;
+        let integer = |value: i64| {
+            let digits = value.unsigned_abs().to_string();
+            number_format::zero_fill(sign.prefix(value < 0), &digits, digits.len(), zero_padding)
+        };
+        if let Some(value) = self._value.signed_int() {
+            return integer(value);
+        }
+        let Some(value) = self._value.signed_float() else {
+            return self.get_value_as_str().unwrap_or_default().to_string();
+        };
+        let prefix = sign.prefix(value.is_sign_negative());
+        let magnitude = value.abs();
+        let rel_tol = tolerances.format_rel_tol;
+        let Some(float) = &mut formatter.float else {
+            let digits = number_format::general(magnitude, rel_tol);
+            return number_format::zero_fill(prefix, &digits, digits.len(), zero_padding);
+        };
+        let nearest = value.round_ties_even();
+        if float.as_int && is_close(nearest, value, tolerances.rel_tol, tolerances.abs_tol) {
+            return integer(nearest as i64);
+        }
+        if !float.is_scientific {
+            let (digits, precision) = number_format::fixed(magnitude, float.precision, rel_tol);
+            float.precision = precision;
+            return number_format::zero_fill(prefix, &digits, digits.len(), zero_padding);
+        }
+        let (significand, exponent, precision) =
+            number_format::scientific(magnitude, float.precision, rel_tol);
+        float.precision = precision;
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        let digits = format!(
+            "{:0>width$}",
+            exponent.unsigned_abs(),
+            width = float.exponent_zero_pad
+        );
+        // zero filling counts an "e" and at least two exponent digits, as Python does
+        let length = significand.len() + 2 + exponent.unsigned_abs().to_string().len().max(2);
+        let text = format!(
+            "{significand}{}{exponent_sign}{digits:<width$}",
+            float.divider,
+            width = float.exponent_length
+        );
+        number_format::zero_fill(prefix, &text, length, zero_padding)
+    }
+
+    /// Adds the padding after a changed value, keeping the original width if it fits.
+    fn pad(&self, value: String, value_length: usize) -> Formatted {
+        let mut ends_line = false;
+        let mut space = "";
+        let mut rest = String::new();
+        if let Some(padding) = self._padding.as_ref().filter(|padding| padding.len() > 0) {
+            // a newline before any comment
+            ends_line = (0..padding.len())
+                .map_while(|i| padding.text(i))
+                .any(|text| text == "\n");
+            if padding.is_space(0) {
+                // keep a space if the value used up the room and nothing else separates it
+                let separated = padding.len() > 1
+                    && (padding.is_space(1) || padding.text(1) == Some("\n"));
+                if value.chars().count() >= value_length && !separated {
+                    space = " ";
+                }
+                rest = padding.format_from(1);
+            } else {
+                rest = padding.format_from(0);
+            }
+        }
+        let width = if self._never_pad { 0 } else { value_length };
+        let text = format!("{value:<width$}{space}");
+        let expanded = text.chars().count() > value_length && self._token.is_some() && !ends_line;
+        let expansions = expanded.then(|| {
+            vec![LineExpansion {
+                og_value: self._token.as_ref().map(StrSpan::to_string).unwrap_or_default(),
+                new_value: value,
+            }]
+        });
+        (text + &rest, expansions)
     }
 }
 
@@ -462,6 +626,10 @@ mod test_value_node {
 
     fn gen_span(stuff: &str) -> StrSpan {
         StrSpan::new(&Arc::<str>::from(stuff), 0, stuff.len())
+    }
+
+    fn text(node: &mut ValueNode) -> String {
+        node.format(Tolerances::default()).0
     }
 
     #[test]
@@ -671,21 +839,21 @@ mod test_value_node {
 
     #[test]
     fn test_format_str() {
-        let node = ValueNode::new_as_str(gen_span("hi"), None, false);
-        assert_eq!(node.format(), "hi");
+        let mut node = ValueNode::new_as_str(gen_span("hi"), None, false);
+        assert_eq!(text(&mut node), "hi");
     }
 
     #[test]
     fn test_format_int() {
-        let node = ValueNode::new_as_i64(gen_span("42"), None, false);
-        assert_eq!(node.format(), "42");
+        let mut node = ValueNode::new_as_i64(gen_span("42"), None, false);
+        assert_eq!(text(&mut node), "42");
     }
 
     #[test]
     fn test_format_negatable_id() {
         let mut node = ValueNode::new_as_i64(gen_span("-5"), None, false);
         node.set_is_negatable_id(true);
-        assert_eq!(node.format(), "-5");
+        assert_eq!(text(&mut node), "-5");
     }
 
     #[test]
@@ -705,12 +873,114 @@ mod test_value_node {
         assert_eq!(node.set_value(ValueType::Float(Some(1.0))), Err(SetValueError::TypeChanged));
         assert_eq!(node.set_value(ValueType::Int(Some(5))), Ok(()));
         assert!(node.value_changed(1e-9, 0.0));
-        assert_eq!(node.format(), "5");
+        assert_eq!(text(&mut node), "5");
     }
 
     #[test]
     fn test_unset_value_formats_as_nothing() {
-        let node = ValueNode::new_from_value(ValueType::Int(None), None, false);
-        assert_eq!(node.format(), "");
+        let mut node = ValueNode::new_from_value(ValueType::Int(None), None, false);
+        assert_eq!(text(&mut node), "");
+    }
+}
+
+#[cfg(test)]
+mod test_format {
+    //! Cases ported from `tests/test_syntax_parsing.py`.
+    use super::*;
+
+    fn gen_span(stuff: &str) -> StrSpan {
+        StrSpan::new(&Arc::<str>::from(stuff), 0, stuff.len())
+    }
+
+    fn padding(parts: &[&str]) -> PaddingNode {
+        let mut padding = PaddingNode::new(parts[0]);
+        for part in &parts[1..] {
+            padding.append(part);
+        }
+        padding
+    }
+
+    macro_rules! format_case {
+        ($name:ident, $node:expr, $value:expr, $expected:expr, $expands:expr) => {
+            #[test]
+            fn $name() {
+                let mut node = $node;
+                node.set_value($value).unwrap();
+                let (text, expansions) = node.format(Tolerances::default());
+                assert_eq!(text, $expected);
+                assert_eq!(expansions.is_some(), $expands);
+            }
+        };
+    }
+
+    format_case!(int_same_width, ValueNode::new_as_i64(gen_span("1"), None, false), ValueType::Int(Some(5)), "5", false);
+    format_case!(negatable_id_same_width, { let mut node = ValueNode::new_as_i64(gen_span("1"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(5), false), "5", false);
+    format_case!(int_sign_space, ValueNode::new_as_i64(gen_span("-1"), None, false), ValueType::Int(Some(2)), " 2", false);
+    format_case!(negatable_id_sign_space, { let mut node = ValueNode::new_as_i64(gen_span("-1"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(2), false), " 2", false);
+    format_case!(int_negative, ValueNode::new_as_i64(gen_span("-1"), None, false), ValueType::Int(Some(-2)), "-2", false);
+    format_case!(negatable_id_negative, { let mut node = ValueNode::new_as_i64(gen_span("-1"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(2), true), "-2", false);
+    format_case!(int_plus, ValueNode::new_as_i64(gen_span("+1"), None, false), ValueType::Int(Some(5)), "+5", false);
+    format_case!(negatable_id_plus, { let mut node = ValueNode::new_as_i64(gen_span("+1"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(5), false), "+5", false);
+    format_case!(int_zero_padded, ValueNode::new_as_i64(gen_span("0001"), None, false), ValueType::Int(Some(5)), "0005", false);
+    format_case!(negatable_id_zero_padded, { let mut node = ValueNode::new_as_i64(gen_span("0001"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(5), false), "0005", false);
+    format_case!(int_jump, ValueNode::new_as_i64(gen_span("j"), None, false), ValueType::Int(Some(5)), "5 ", false);
+    format_case!(negatable_id_jump, { let mut node = ValueNode::new_as_i64(gen_span("j"), None, false); node.set_is_negatable_id(true); node }, ValueType::NegatableId(Some(5), false), "5 ", false);
+    format_case!(int_padding_one_space, ValueNode::new_as_i64(gen_span("1"), Some(padding(&[" "])), false), ValueType::Int(Some(10)), "10 ", true);
+    format_case!(int_padding_two_spaces, ValueNode::new_as_i64(gen_span("1"), Some(padding(&["  "])), false), ValueType::Int(Some(10)), "10 ", false);
+    format_case!(int_padding_newline, ValueNode::new_as_i64(gen_span("1"), Some(padding(&["\n"])), false), ValueType::Int(Some(10)), "10\n", false);
+    format_case!(int_padding_comment_line, ValueNode::new_as_i64(gen_span("1"), Some(padding(&[" ", "\n", "c hi"])), false), ValueType::Int(Some(10)), "10\nc hi", false);
+    format_case!(int_padding_comment_line_long, ValueNode::new_as_i64(gen_span("1"), Some(padding(&[" ", "\n", "c hi"])), false), ValueType::Int(Some(100)), "100\nc hi", false);
+    format_case!(int_padding_space_newline, ValueNode::new_as_i64(gen_span("1"), Some(padding(&["  ", "\n"])), false), ValueType::Int(Some(10)), "10 \n", false);
+    format_case!(float_unchanged, ValueNode::new_as_f64(gen_span("1.23"), None, false), ValueType::Float(Some(1.23)), "1.23", false);
+    format_case!(float_same_width, ValueNode::new_as_f64(gen_span("1.23"), None, false), ValueType::Float(Some(4.56)), "4.56", false);
+    format_case!(float_no_decimal_point, ValueNode::new_as_f64(gen_span("1"), None, false), ValueType::Float(Some(1.5)), "1.5", true);
+    format_case!(float_more_decimals, ValueNode::new_as_f64(gen_span("1.0"), None, false), ValueType::Float(Some(1.05)), "1.05", true);
+    format_case!(float_more_decimals_again, ValueNode::new_as_f64(gen_span("1.0"), None, false), ValueType::Float(Some(1.056)), "1.056", true);
+    format_case!(float_sign_space, ValueNode::new_as_f64(gen_span("-1.23"), None, false), ValueType::Float(Some(4.56)), " 4.56", false);
+    format_case!(float_scientific, ValueNode::new_as_f64(gen_span("1.0e-2"), None, false), ValueType::Float(Some(2.0)), "2.0e+0", false);
+    format_case!(float_scientific_longer, ValueNode::new_as_f64(gen_span("1.0e-2"), None, false), ValueType::Float(Some(1.01e-3)), "1.01e-3", true);
+    format_case!(float_fortran, ValueNode::new_as_f64(gen_span("1.602-19"), None, false), ValueType::Float(Some(6.02e23)), "6.020+23", false);
+    format_case!(float_fortran_exponent_zeros, ValueNode::new_as_f64(gen_span("1.602-0019"), None, false), ValueType::Float(Some(6.02e23)), "6.020+0023", false);
+    format_case!(float_jump, ValueNode::new_as_f64(gen_span("j"), None, false), ValueType::Float(Some(5.4)), "5.4 ", true);
+    format_case!(float_stays_int, ValueNode::new_as_f64(gen_span("1"), None, false), ValueType::Float(Some(2.0)), "2", false);
+    format_case!(float_zero, ValueNode::new_as_f64(gen_span("0.5"), None, false), ValueType::Float(Some(0.0)), "0.0", false);
+    format_case!(float_negative_scientific_to_positive, ValueNode::new_as_f64(gen_span("-1.0e-2"), None, false), ValueType::Float(Some(2.0)), " 2.0e+0", false);
+    format_case!(float_from_scratch_int, ValueNode::new_from_value(ValueType::Float(None), None, false), ValueType::Float(Some(1.0)), "1 ", false);
+    format_case!(float_from_scratch_short, ValueNode::new_from_value(ValueType::Float(None), None, false), ValueType::Float(Some(1.23)), "1.23 ", false);
+    format_case!(float_from_scratch_long, ValueNode::new_from_value(ValueType::Float(None), None, false), ValueType::Float(Some(1.23456789)), "1.23456789 ", false);
+    format_case!(float_from_scratch_max_precision, ValueNode::new_from_value(ValueType::Float(None), None, false), ValueType::Float(Some(1.012345678954321)), "1.012345678954321 ", false);
+    format_case!(float_from_scratch_past_max_precision, ValueNode::new_from_value(ValueType::Float(None), None, false), ValueType::Float(Some(1.0123456789123451)), "1.012345678912345 ", false);
+    format_case!(float_padding_one_space, ValueNode::new_as_f64(gen_span("1.0"), Some(padding(&[" "])), false), ValueType::Float(Some(10.0)), "10.0 ", true);
+    format_case!(str_padding_one_space, ValueNode::new_as_str(gen_span("hi"), Some(padding(&[" "])), false), ValueType::Str(Some("foo".to_string())), "foo ", true);
+    format_case!(float_padding_two_spaces, ValueNode::new_as_f64(gen_span("1.0"), Some(padding(&["  "])), false), ValueType::Float(Some(10.0)), "10.0 ", false);
+    format_case!(str_padding_two_spaces, ValueNode::new_as_str(gen_span("hi"), Some(padding(&["  "])), false), ValueType::Str(Some("foo".to_string())), "foo ", false);
+    format_case!(float_padding_newline, ValueNode::new_as_f64(gen_span("1.0"), Some(padding(&["\n"])), false), ValueType::Float(Some(10.0)), "10.0\n", false);
+    format_case!(str_padding_newline, ValueNode::new_as_str(gen_span("hi"), Some(padding(&["\n"])), false), ValueType::Str(Some("foo".to_string())), "foo\n", false);
+    format_case!(float_padding_comment_line, ValueNode::new_as_f64(gen_span("1.0"), Some(padding(&[" ", "\n", "c hi"])), false), ValueType::Float(Some(10.0)), "10.0\nc hi", false);
+    format_case!(str_padding_comment_line, ValueNode::new_as_str(gen_span("hi"), Some(padding(&[" ", "\n", "c hi"])), false), ValueType::Str(Some("foo".to_string())), "foo\nc hi", false);
+    format_case!(float_padding_space_newline, ValueNode::new_as_f64(gen_span("1.0"), Some(padding(&["  ", "\n"])), false), ValueType::Float(Some(10.0)), "10.0 \n", false);
+    format_case!(str_padding_space_newline, ValueNode::new_as_str(gen_span("hi"), Some(padding(&["  ", "\n"])), false), ValueType::Str(Some("foo".to_string())), "foo \n", false);
+    format_case!(str_longer, ValueNode::new_as_str(gen_span("hi"), None, false), ValueType::Str(Some("foo".to_string())), "foo", true);
+    format_case!(str_cleared, ValueNode::new_as_str(gen_span("hi"), None, false), ValueType::Str(None), "", false);
+    format_case!(int_enum, ValueNode::new_as_i64(gen_span("1"), None, false), ValueType::Int(Some(2)), "2", false);
+    format_case!(str_enum, { let mut node = ValueNode::new_as_str(gen_span("p"), None, false); node.convert_to_enum_str(); node }, ValueType::EnumStr(Some("PZ".to_string())), "PZ", true);
+
+    #[test]
+    fn formatter_is_kept_and_precision_grows() {
+        let mut node = ValueNode::new_as_f64(gen_span("1.0"), None, false);
+        assert!(node._formatter.is_none());
+        node.format(Tolerances::default());
+        assert!(node._formatter.is_none(), "unchanged values don't need one");
+        for (value, expected) in [(1.056, "1.056"), (2.0, "2.000"), (1234.5678, "1234.5678")] {
+            node.set_value(ValueType::Float(Some(value))).unwrap();
+            assert_eq!(node.format(Tolerances::default()).0, expected);
+        }
+    }
+
+    #[test]
+    fn float_noise_is_rounded_off() {
+        let mut node = ValueNode::new_as_f64(gen_span("1.0"), None, false);
+        node.set_value(ValueType::Float(Some(0.1 + 0.2))).unwrap();
+        assert_eq!(node.format(Tolerances::default()).0, "0.3");
     }
 }

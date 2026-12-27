@@ -24,8 +24,39 @@ pub mod syntax_node {
         PaddingNode(PaddingNode),
     }
 
+    /// The tolerances used while formatting. They're passed in because Python can
+    /// change them at runtime.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Tolerances {
+        /// How far a value must move to count as changed.
+        pub rel_tol: f64,
+        pub abs_tol: f64,
+        /// How closely the written text must match the value.
+        pub format_rel_tol: f64,
+    }
+
+    impl Default for Tolerances {
+        fn default() -> Self {
+            Self {
+                rel_tol: 1e-9,
+                abs_tol: 0.0,
+                format_rel_tol: 1e-15,
+            }
+        }
+    }
+
+    /// A value that no longer fits where it was, to be reported as a
+    /// `LineExpansionWarning`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LineExpansion {
+        pub og_value: String,
+        pub new_value: String,
+    }
+
+    pub type Formatted = (String, Option<Vec<LineExpansion>>);
+
     pub trait Node {
-        fn format(&self) -> String;
+        fn format(&mut self, tolerances: Tolerances) -> Formatted;
     }
 
     #[derive(Clone, Debug, Serialize, Deserialize)]

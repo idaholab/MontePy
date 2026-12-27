@@ -1,5 +1,5 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
-use crate::syntax_node::syntax_node::{Node, SyntaxNode, SyntaxNodeEnum};
+use crate::syntax_node::syntax_node::{Formatted, Node, SyntaxNode, SyntaxNodeEnum, Tolerances};
 use crate::syntax_node::value_node::{StrSpan, ValueNode};
 use regex::{Match, Regex, RegexBuilder};
 use std::sync::LazyLock;
@@ -51,8 +51,8 @@ impl CommentNode {
 }
 
 impl Node for CommentNode {
-    fn format(&self) -> String {
-        "".to_string()
+    fn format(&mut self, _tolerances: Tolerances) -> Formatted {
+        ("".to_string(), None)
     }
 }
 
@@ -67,8 +67,39 @@ pub struct PaddingNode {
     _nodes: Vec<PaddingContentType>,
 }
 
+// TODO: padding isn't ported yet. These are what `ValueNode::format` needs.
+impl PaddingNode {
+    pub fn new(_text: &str) -> Self {
+        todo!("padding isn't ported yet")
+    }
+
+    pub fn append(&mut self, _text: &str) {
+        todo!("padding isn't ported yet")
+    }
+
+    /// The number of elements.
+    pub fn len(&self) -> usize {
+        todo!("padding isn't ported yet")
+    }
+
+    /// Whether element `i` is only spaces. A newline doesn't count.
+    pub fn is_space(&self, _i: usize) -> bool {
+        todo!("padding isn't ported yet")
+    }
+
+    /// The text of element `i`, or `None` if it's a comment.
+    pub fn text(&self, _i: usize) -> Option<&str> {
+        todo!("padding isn't ported yet")
+    }
+
+    /// The text of every element from `start` on.
+    pub fn format_from(&self, _start: usize) -> String {
+        todo!("padding isn't ported yet")
+    }
+}
+
 impl Node for PaddingNode {
-    fn format(&self) -> String {
-        "".to_string()
+    fn format(&mut self, _tolerances: Tolerances) -> Formatted {
+        (self.format_from(0), None)
     }
 }
