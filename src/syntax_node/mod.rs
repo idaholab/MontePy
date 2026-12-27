@@ -13,7 +13,7 @@ pub mod constants {
 pub mod syntax_node {
 
     pub use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
-    pub use crate::syntax_node::value_node::ValueNode;
+    pub use crate::syntax_node::value_node::{StrSpan, ValueNode};
     use indexmap::IndexMap;
     use serde::{Serialize, Deserialize};
 
@@ -77,15 +77,62 @@ pub mod syntax_node {
             Self { _nodes: tree }
         }
     }
+
+    impl Node for SyntaxNode {
+        fn format(&mut self, tolerances: Tolerances) -> Formatted {
+            let mut text = String::new();
+            let mut expansions = Vec::new();
+            for node in self._nodes.values_mut() {
+                let (part, warnings) = match node {
+                    // a value that isn't set isn't written, nor is its padding
+                    SyntaxNodeEnum::ValueNode(value) if !value.has_value() => continue,
+                    SyntaxNodeEnum::ValueNode(value) => value.format(tolerances),
+                    SyntaxNodeEnum::SyntaxNode(tree) => tree.format(tolerances),
+                    SyntaxNodeEnum::PaddingNode(padding) => padding.format(tolerances),
+                };
+                text.push_str(&part);
+                expansions.extend(warnings.into_iter().flatten());
+            }
+            (text, (!expansions.is_empty()).then_some(expansions))
+        }
+    }
 }
 
 #[cfg(test)]
 mod test {
     use super::syntax_node::*;
+    use std::sync::Arc;
+
+    fn assert_node<T: Node>(_: &T) {}
 
     #[test]
     fn syntax_node_new_takes_new_keys() {
         let inner = SyntaxNodeEnum::SyntaxNode(SyntaxNode::new(vec![], vec![]));
         SyntaxNode::new(vec!["a"], vec![inner]);
+    }
+
+    #[test]
+    fn every_variant_is_a_node() {
+        // This checks at compile time: a new variant doesn't build until it's
+        // listed here, and listing it requires it to be a `Node`.
+        let _check = |node: &SyntaxNodeEnum| match node {
+            SyntaxNodeEnum::SyntaxNode(inner) => assert_node(inner),
+            SyntaxNodeEnum::ValueNode(inner) => assert_node(inner),
+            SyntaxNodeEnum::PaddingNode(inner) => assert_node(inner),
+        };
+    }
+
+    #[test]
+    fn syntax_node_skips_unset_values() {
+        let value = |text: &str| {
+            let token = StrSpan::new(&Arc::from(text), 0, text.len());
+            SyntaxNodeEnum::ValueNode(ValueNode::new_as_i64(token, None, false))
+        };
+        let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
+        let mut tree = SyntaxNode::new(
+            vec!["a", "b", "inner"],
+            vec![value("1"), value("j"), SyntaxNodeEnum::SyntaxNode(inner)],
+        );
+        assert_eq!(tree.format(Tolerances::default()), ("13".to_string(), None));
     }
 }

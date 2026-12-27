@@ -305,6 +305,10 @@ impl ValueNode {
         to_enum(&mut self._og_value);
     }
 
+    pub fn has_value(&self) -> bool {
+        self._value.has_value()
+    }
+
     /// Whether the value differs from what was first parsed.
     ///
     /// Always true if there's no current or original value. The tolerances apply to floats only.
