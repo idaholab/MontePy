@@ -24,6 +24,11 @@ from montepy.numbered_mcnp_object import Numbered_MCNP_Object, InitInput
 from montepy.particle import LibraryType
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.cell import Cell
 
 MAX_PRINT_ELEMENTS: int = 5
 """
@@ -52,12 +57,12 @@ class _DefaultLibraries:
 
     __slots__ = "_libraries", "_parent"
 
-    @args_checked
-    def __init__(self, parent_mat: montepy.Material):
+    @beartype
+    def __init__(self, parent_mat: Material):
         self._libraries = {}
         self._parent = weakref.ref(parent_mat)
 
-    @args_checked
+    @beartype
     def __getitem__(self, key: str | LibraryType) -> Library | None:
         key = self._validate_key(key)
         try:
@@ -65,7 +70,7 @@ class _DefaultLibraries:
         except KeyError:
             return None
 
-    @args_checked
+    @beartype
     def __setitem__(self, key: str | LibraryType, value: str | Library):
         key = self._validate_key(key)
         if isinstance(value, str):
@@ -78,7 +83,7 @@ class _DefaultLibraries:
             self._libraries[key] = node
         node["data"].value = str(value)
 
-    @args_checked
+    @beartype
     def __delitem__(self, key: str | LibraryType):
         key = self._validate_key(key)
         node = self._libraries.pop(key)
@@ -95,14 +100,14 @@ class _DefaultLibraries:
             yield (lib_type, node["data"].value)
 
     @staticmethod
-    @args_checked
+    @beartype
     def _validate_key(key: str | LibraryType) -> LibraryType:
         if not isinstance(key, LibraryType):
             key = LibraryType(key.upper())
         return key
 
     @staticmethod
-    @args_checked
+    @beartype
     def _generate_default_node(key: LibraryType, val: str) -> syntax_node.SyntaxNode:
         classifier = syntax_node.ClassifierNode()
         classifier.prefix = key.value
@@ -113,7 +118,7 @@ class _DefaultLibraries:
         }
         return syntax_node.SyntaxNode("mat library", ret)
 
-    @args_checked
+    @beartype
     def _load_node(self, key: str | LibraryType, node: syntax_node.SyntaxNode) -> None:
         key = self._validate_key(key)
         self._libraries[key] = node
@@ -124,7 +129,7 @@ class _DefaultLibraries:
     def __setstate__(self, state: dict) -> None:
         self._libraries = state["_libraries"]
 
-    @args_checked
+    @beartype
     def _link_to_parent(self, parent_mat: Material) -> None:
         self._parent = weakref.ref(parent_mat)
 
@@ -147,11 +152,11 @@ class _MatCompWrapper:
 
         return generator()
 
-    @args_checked
+    @beartype
     def __getitem__(self, idx: ty.Integral) -> Any:
         return self._parent[idx][self._index]
 
-    @args_checked
+    @beartype
     def __setitem__(self, idx: ty.Integral, val: Nuclide | ty.PositiveReal):
         new_val = self._setter(self._parent[idx], val)
         self._parent[idx] = new_val
@@ -314,7 +319,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
     def _parent_collections():
         return (("cells", "material", False),)
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput = "",
@@ -348,7 +353,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
             else:
                 self._grab_default(*group)
 
-    @args_checked
+    @beartype
     def _grab_isotope(
         self,
         nuclide: syntax_node.ValueNode,
@@ -371,7 +376,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
         self._nuclei.add(isotope.nucleus)
         self._components.append((isotope, fraction))
 
-    @args_checked
+    @beartype
     def _grab_default(self, param: syntax_node.SyntaxNode) -> None:
         """Grabs and parses default libraris from init process."""
         try:
@@ -489,8 +494,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         """
         pass
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def get_nuclide_library(
         self, nuclide: Nuclide | str, library_type: LibraryType | str
     ) -> Library | None:
@@ -548,8 +553,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             return self._problem.materials.default_libraries[library_type]
         return None
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def __getitem__(self, idx: ty.Integral | slice) -> Any:
         """"""
         if isinstance(idx, ty.Integral):
@@ -570,8 +575,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
         return gen_wrapper()
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def __setitem__(
         self, idx: ty.Integral | slice, newvalue: tuple[Nuclide, ty.NonNegativeReal]
     ) -> None:
@@ -587,8 +592,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
     def __len__(self):
         return len(self._components)
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def __delitem__(self, idx: ty.Integral | slice) -> None:
         if isinstance(idx, ty.Integral):
             self.__delitem(idx)
@@ -602,7 +607,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         if end == 0:
             self.__delitem(0)
 
-    @args_checked
+    @beartype
     def __delitem(self, idx: ty.Integral) -> None:
         comp = self._components[idx]
         element = self[idx][0].element
@@ -629,8 +634,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         self._tree["data"].nodes.remove((comp[0]._tree, comp[1]))
         del self._components[idx]
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def __contains__(self, nuclide: NuclideLike) -> bool:
         if isinstance(nuclide, (str, ty.Integral)):
             nuclide = Nuclide(nuclide)
@@ -654,8 +659,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             element = nuclide
             return element in self._elements
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def append(self, nuclide_frac_pair: tuple[Nuclide, ty.NonNegativeReal]):
         """Appends the tuple to this material.
 
@@ -703,8 +708,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             padding.check_for_graveyard_comments(True)
         add_new_line_padding()
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def change_libraries(self, new_library: str | Library):
         """Change the library for all nuclides in the material.
 
@@ -720,8 +725,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         for nuclide, _ in self:
             nuclide.library = new_library
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def add_nuclide(self, nuclide: NuclideLike, fraction: ty.NonNegativeReal):
         """Add a new component to this material of the given nuclide, and fraction.
 
@@ -738,8 +743,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         nuclide = self._promote_nuclide(nuclide, True)
         self.append((nuclide, fraction))
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def contains_all(
         self,
         *nuclides: NuclideLike,
@@ -816,8 +821,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             *nuclides, bool_func=all, threshold=threshold, strict=strict
         )
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def contains_any(
         self,
         *nuclides: NuclideLike,
@@ -882,7 +887,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         )
 
     @staticmethod
-    @args_checked
+    @beartype
     def _promote_nuclide(
         nuclide: NuclideLike, strict: bool
     ) -> Nuclide | Nucleus | Element:
@@ -903,7 +908,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         strict: bool = False,
     ) -> bool:
         nuclide_finders = []
-        # All checks are now handled by type hints and args_checked
+        # All checks are now handled by type hints and beartype
         for nuclide in nuclides:
             nuclide_finders.append(self._promote_nuclide(nuclide, strict))
 
@@ -1020,7 +1025,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         Generator[float]
         """
 
-        @args_checked
+        @beartype
         def setter(old_val, new_val: ty.NonNegativeReal):
             return (old_val[0], new_val)
 
@@ -1080,7 +1085,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         Generator[Nuclide]
         """
 
-        @args_checked
+        @beartype
         def setter(old_val, new_val: Nuclide):
             return (new_val, old_val[1])
 
@@ -1127,8 +1132,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             return lambda val: getattr(val, attr) == filter_obj
         return lambda val: val == filter_obj
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def find(
         self,
         name: NuclideLike | None = None,
@@ -1250,7 +1255,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             match.
         """
         # nuclide type enforcement handled by `Nuclide`
-        # All checks are now handled by type hints and args_checked
+        # All checks are now handled by type hints and beartype
         if name:
             fancy_nuclide = Nuclide(name)
             if fancy_nuclide.A == 0 and not strict:
@@ -1285,8 +1290,8 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             if found:
                 yield idx, component
 
-    @args_checked
     @needs_full_ast
+    @beartype
     def find_vals(
         self,
         name: str | None = None,
@@ -1371,7 +1376,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         pass
 
     @property
-    def cells(self) -> Generator[montepy.cell.Cell, None, None]:
+    def cells(self) -> Generator[Cell, None, None]:
         """A generator of the cells that use this material.
 
         Returns
@@ -1384,7 +1389,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
                 if cell.material == self:
                     yield cell
 
-    @args_checked
+    @beartype
     def format_for_mcnp_input(self, mcnp_version: ty.VersionType) -> list[str]:
         lines = super().format_for_mcnp_input(mcnp_version)
         return lines
@@ -1401,7 +1406,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             ):
                 node.value = nuclide.mcnp_str()
 
-    @args_checked
+    @beartype
     def add_thermal_scattering(self, law: str) -> None:
         """Adds thermal scattering law to the material
 

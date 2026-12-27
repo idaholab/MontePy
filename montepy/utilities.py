@@ -2,7 +2,6 @@
 
 from montepy.constants import BLANK_SPACE_CONTINUE
 from collections.abc import Callable
-from montepy._check_value import args_checked
 from montepy.exceptions import *
 import montepy.types as ty
 
@@ -12,9 +11,22 @@ import re
 """
 A package for helper universal utility functions
 """
+from beartype import beartype as _beartype, BeartypeConf
+
+_BEARTYPE_CONF = BeartypeConf(
+    violation_param_type=TypeError, violation_return_type=TypeError
+)
 
 
-@args_checked
+def beartype(obj):
+    """Type check ``obj`` with beartype, raising ``TypeError`` on violations.
+
+    Value predicates in :mod:`montepy.types` raise ``ValueError`` themselves.
+    """
+    return _beartype(obj, conf=_BEARTYPE_CONF)
+
+
+@beartype
 def fortran_float(number_string: str | ty.Real):
     """Attempts to convert a FORTRAN formatted float string to a float.
 
@@ -47,7 +59,7 @@ def fortran_float(number_string: str | ty.Real):
             raise ValueError(f"Value Not parsable as float: {number_string}") from e
 
 
-@args_checked
+@beartype
 def is_comment(line: str):
     """Determines if the line is a ``C comment`` style comment.
 

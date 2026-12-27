@@ -20,6 +20,11 @@ from montepy.surfaces import half_space
 from montepy.surfaces.surface_type import SurfaceType
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.surface_collection import Surfaces
 
 
 def _surf_type_validator(self, surf_type):
@@ -283,7 +288,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     def _parent_collections():
         return (("cells", "surfaces", True), ("surfaces", "periodic_surface", False))
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
@@ -551,9 +556,11 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         return ret
 
     @surface_constants.setter
-    @args_checked
     @needs_full_ast
-    def surface_constants(self, constants: ty.Sequence[ty.Real]):
+    @beartype
+    def surface_constants(
+        self, constants: ty.Annotated[ty.Sequence[ty.Real], ty.every(ty.Real)]
+    ):
         if len(constants) != len(self._surface_constants):
             raise ValueError(f"Cannot change the length of the surface constants.")
         for i, value in enumerate(constants):
@@ -737,10 +744,8 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     def __ne__(self, other):
         return not self == other
 
-    @args_checked
-    def find_duplicate_surfaces(
-        self, surfaces: montepy.Surfaces, tolerance: ty.PositiveReal
-    ):
+    @beartype
+    def find_duplicate_surfaces(self, surfaces: Surfaces, tolerance: ty.PositiveReal):
         """Finds all surfaces that are effectively the same as this one.
 
         Parameters

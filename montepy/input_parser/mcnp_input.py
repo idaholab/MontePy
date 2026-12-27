@@ -81,8 +81,8 @@ class ParsingNode(ABC):
         the lines read straight from the input file.
     """
 
-    @args_checked
-    def __init__(self, input_lines: list[str]):
+    @beartype
+    def __init__(self, input_lines: ty.Annotated[list[str], ty.every(str)]):
         self._input_lines = input_lines
 
     @property
@@ -140,7 +140,7 @@ class Input(ParsingNode):
     list
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self, input_lines, block_type: BlockType, input_file=None, lineno=None
     ):
@@ -350,8 +350,8 @@ class Message(ParsingNode):
         the strings of each line in the message block
     """
 
-    @args_checked
-    def __init__(self, input_lines, lines: list[str]):
+    @beartype
+    def __init__(self, input_lines, lines: ty.Annotated[list[str], ty.every(str)]):
         super().__init__(input_lines)
         buff = []
         for line in lines:
@@ -402,7 +402,7 @@ class Title(ParsingNode):
         The string for the title of the problem.
     """
 
-    @args_checked
+    @beartype
     def __init__(self, input_lines, title: str):
         """
         Parameters

@@ -16,6 +16,12 @@ from montepy.data_inputs import (
     volume,
 )
 from montepy.data_inputs import transform
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_object import InitInput
+    from montepy.mcnp_problem import MCNP_Problem
 
 DATA_CLASSES = {
     fill.Fill,
@@ -35,8 +41,8 @@ VERBOTEN = {"de", "sdef", "fmesh"}
 
 
 def parse_data(
-    input: montepy.mcnp_object.InitInput,
-    problem: montepy.MCNP_Problem | None = None,
+    input: InitInput,
+    problem: MCNP_Problem | None = None,
     *,
     jit_parse: bool = True,
 ):

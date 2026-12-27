@@ -32,9 +32,10 @@ class Numbered_MCNP_Object(MCNP_Object):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
+    @beartype
     def __init__(
         self,
-        input: InitInput,
+        input: InitInput | None,
         number: ty.NonNegativeInt | None = None,
         *,
         jit_parse: bool = True,
@@ -46,7 +47,7 @@ class Numbered_MCNP_Object(MCNP_Object):
         self._collection_ref = None
         self._load_init_num(number)
 
-    @args_checked
+    @beartype
     def _load_init_num(self, number: ty.NonNegativeInt | None = None):
         if number is not None:
             self.number = number
@@ -73,7 +74,7 @@ class Numbered_MCNP_Object(MCNP_Object):
 
     @number.setter
     @needs_full_cst
-    @args_checked
+    @beartype
     def number(self, value: ty.NonNegativeInt):
         self._number_validator(value)
         self._number.value = value
@@ -179,8 +180,8 @@ class Numbered_MCNP_Object(MCNP_Object):
         crunchy_data["_collection_ref"] = None
         super().__setstate__(crunchy_data)
 
-    @args_checked
     @needs_full_cst
+    @beartype
     def clone(
         self,
         starting_number: ty.PositiveInt | None = None,

@@ -5,6 +5,7 @@ import copy
 import itertools
 import sly
 from typing import Annotated, Union
+from beartype.vale import Is
 import collections.abc
 import warnings
 
@@ -25,6 +26,12 @@ from montepy.universe import Universe
 from montepy.exceptions import *
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.data_inputs.lattice import LatticeType
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 def _link_geometry_to_cell(self, geom):
@@ -164,12 +171,12 @@ class Cell(Numbered_MCNP_Object):
     _parser = CellParser
     _JitParser = JitCellParser
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
         number: ty.PositiveInt | None = None,
-        problem: montepy.MCNP_Problem | None = None,
+        problem: MCNP_Problem | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -352,9 +359,9 @@ class Cell(Numbered_MCNP_Object):
         return self._universe.universe
 
     @universe.setter
-    @args_checked
     @needs_full_ast
-    def universe(self, value: montepy.Universe | None):
+    @beartype
+    def universe(self, value: Universe | None):
         if value is None:
             if self._problem:
                 if 0 not in self._problem.universes.numbers:
@@ -422,8 +429,8 @@ class Cell(Numbered_MCNP_Object):
         return self._universe.not_truncated
 
     @not_truncated.setter
-    @args_checked
     @needs_full_ast
+    @beartype
     def not_truncated(self, value: bool):
         if self.universe.number == 0 and value:
             raise ValueError("can't specify if cell is truncated for universe 0")
@@ -454,13 +461,15 @@ class Cell(Numbered_MCNP_Object):
         return self._lattice.lattice
 
     @lattice_type.setter
-    @args_checked
     @needs_full_ast
+    @beartype
     def lattice_type(
         self,
         value: (
-            montepy.LatticeType
-            | Annotated[ty.Integral, ty.greater_than(1, True), ty.less_than(2, True)]
+            LatticeType
+            | Annotated[
+                ty.Integral, Is[ty.greater_than(1, True)], Is[ty.less_than(2, True)]
+            ]
             | None
         ) = None,
     ):
@@ -483,9 +492,9 @@ class Cell(Numbered_MCNP_Object):
         return self.lattice_type
 
     @lattice.setter
-    @args_checked
     @needs_full_ast
-    def lattice(self, value: montepy.LatticeType):
+    @beartype
+    def lattice(self, value: LatticeType):
         _lattice_deprecation_warning()
         self.lattice_type = value
 
@@ -510,8 +519,8 @@ class Cell(Numbered_MCNP_Object):
         return self._volume.volume
 
     @volume.setter
-    @args_checked
     @needs_full_cst
+    @beartype
     def volume(self, value: ty.PositiveReal):
         self._volume.volume = value
 
@@ -649,8 +658,8 @@ class Cell(Numbered_MCNP_Object):
         return self._density
 
     @atom_density.setter
-    @args_checked
     @needs_full_cst
+    @beartype
     def atom_density(self, density: ty.PositiveReal):
         self._is_atom_dens = True
         self._density = float(density)
@@ -676,8 +685,8 @@ class Cell(Numbered_MCNP_Object):
         return self._density
 
     @mass_density.setter
-    @args_checked
     @needs_full_cst
+    @beartype
     def mass_density(self, density: ty.PositiveReal):
         self._is_atom_dens = False
         self._density = float(density)
@@ -764,8 +773,8 @@ class Cell(Numbered_MCNP_Object):
         return self._parameters
 
     @parameters.setter
-    @args_checked
     @needs_full_cst
+    @beartype
     def parameters(self, params: dict):
         self._parameters = params
 
@@ -802,8 +811,8 @@ class Cell(Numbered_MCNP_Object):
                     if self in cell.complements:
                         yield cell
 
-    @args_checked
     @needs_full_cst
+    @beartype
     def remove_duplicate_surfaces(self, deleting_dict: dict):
         """Updates old surface numbers to prepare for deleting surfaces.
 
@@ -876,10 +885,10 @@ class Cell(Numbered_MCNP_Object):
         if self.geometry is None or len(self.geometry) == 0:
             raise IllegalState(f"Cell {self.number} has no geometry defined.")
 
-    @args_checked
+    @beartype
     def link_to_problem(
         self,
-        problem: montepy.MCNP_Problem | None = None,
+        problem: MCNP_Problem | None = None,
         *,
         deepcopy: bool = False,
     ):
@@ -994,8 +1003,8 @@ class Cell(Numbered_MCNP_Object):
         ret = "\n".join([l for l in ret.splitlines() if l.strip()])
         return self.wrap_string_for_mcnp(ret, mcnp_version, True)
 
-    @args_checked
     @needs_full_cst
+    @beartype
     def clone(
         self,
         clone_material: bool = False,

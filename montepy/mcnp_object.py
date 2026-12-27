@@ -33,6 +33,11 @@ import montepy
 from montepy._exception_context import _ExceptionContextAdder
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 InitInput = montepy.input_parser.mcnp_input.Input | str
 
@@ -53,7 +58,8 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    def __init__(self, input: InitInput, *, jit_parse: bool = True, **kwargs):
+    @beartype
+    def __init__(self, input: InitInput | None, *, jit_parse: bool = True, **kwargs):
         try:
             self._BLOCK_TYPE
         except AttributeError:
@@ -201,7 +207,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
     @classmethod
     def _peek_light_parse(cls, input: InitInput):
         """Runs ``cls._JitParser`` directly against ``input``, with no
-        instance construction and no ``@args_checked`` validation.
+        instance construction and no ``@beartype`` validation.
 
         For dispatchers that need to read one discriminating field (e.g.
         surface type, data prefix) before picking a concrete subclass.
@@ -359,7 +365,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         """
         pass
 
-    @args_checked
+    @beartype
     def format_for_mcnp_input(self, mcnp_version: ty.VersionType) -> list[str]:
         """Creates a list of strings representing this MCNP_Object that can be
         written to file.
@@ -384,7 +390,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         self._flush_line_expansion_warning(lines, ws)
         return lines
 
-    @args_checked
+    @beartype
     def mcnp_str(self, mcnp_version: ty.VersionType | None = None) -> str:
         """Returns a string of this input as it would appear in an MCNP input file.
 
@@ -472,8 +478,13 @@ The new input was:\n\n"""
 
     @leading_comments.setter
     @needs_full_cst
-    @args_checked
-    def leading_comments(self, comments: ty.Iterable[CommentNode] | CommentNode):
+    @beartype
+    def leading_comments(
+        self,
+        comments: (
+            ty.Annotated[ty.Iterable[CommentNode], ty.every(CommentNode)] | CommentNode
+        ),
+    ):
         if isinstance(comments, CommentNode):
             comments = [comments]
         new_nodes = [node for comment in comments for node in (comment, "\n")]
@@ -487,7 +498,7 @@ The new input was:\n\n"""
         self._tree["start_pad"]._delete_trailing_comment()
 
     @staticmethod
-    @args_checked
+    @beartype
     def wrap_string_for_mcnp(
         string: str,
         mcnp_version: ty.VersionType,
@@ -567,10 +578,10 @@ The new input was:\n\n"""
         """Validates that the object is in a usable state."""
         pass
 
-    @args_checked
+    @beartype
     def link_to_problem(
         self,
-        problem: montepy.mcnp_problem.MCNP_Problem | None = None,
+        problem: MCNP_Problem | None = None,
         *,
         deepcopy: bool = False,
     ):
@@ -591,7 +602,7 @@ The new input was:\n\n"""
             self._problem_ref = weakref.ref(problem)
 
     @property
-    def _problem(self) -> montepy.MCNP_Problem:
+    def _problem(self) -> MCNP_Problem:
         if self._problem_ref is not None:
             return self._problem_ref()
         return None
@@ -647,7 +658,7 @@ The new input was:\n\n"""
         crunchy_data["_problem_ref"] = None
         self.__dict__.update(crunchy_data)
 
-    def clone(self) -> montepy.mcnp_object.MCNP_Object:
+    def clone(self) -> MCNP_Object:
         """Create a new independent instance of this object.
 
         Returns

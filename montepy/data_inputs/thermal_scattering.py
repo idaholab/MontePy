@@ -10,6 +10,11 @@ from montepy import mcnp_object
 from montepy.exceptions import *
 import montepy.types as ty
 from montepy.utilities import *
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.data_inputs.material import Material
 
 
 class ThermalScatteringLaw(DataInputAbstract):
@@ -52,7 +57,7 @@ class ThermalScatteringLaw(DataInputAbstract):
     def __init__(
         self,
         input: InitInput = "",
-        material: montepy.Material | None = None,
+        material: Material | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -123,9 +128,11 @@ class ThermalScatteringLaw(DataInputAbstract):
         return ret
 
     @thermal_scattering_laws.setter
-    @args_checked
     @needs_full_cst
-    def thermal_scattering_laws(self, laws: ty.Iterable[str]):
+    @beartype
+    def thermal_scattering_laws(
+        self, laws: ty.Annotated[ty.Iterable[str], ty.every(str)]
+    ):
         self._scattering_laws.clear()
         for law in laws:
             self._scattering_laws.append(self._generate_default_node(str, law))
@@ -163,8 +170,8 @@ class ThermalScatteringLaw(DataInputAbstract):
                 f"MT{self.old_number} input is detached from a parent material",
             )
 
-    @args_checked
-    def _link_to_parent(self, mat: montepy.Material):
+    @beartype
+    def _link_to_parent(self, mat: Material):
         if mat.thermal_scattering:
             warnings.warn(
                 f"Multiple MT inputs were specified for this material: {self.old_number}.",

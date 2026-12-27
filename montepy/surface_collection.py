@@ -6,6 +6,11 @@ from montepy.numbered_object_collection import NumberedObjectCollection
 from montepy.surfaces.surface import Surface
 from montepy.surfaces.surface_type import SurfaceType
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 def __create_surface_generator(surf_type):
@@ -63,11 +68,11 @@ class Surfaces(NumberedObjectCollection):
         the list of surfaces to start with if needed
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        surfaces: ty.Iterable[Surface] | None = None,
-        problem: montepy.MCNP_Problem | None = None,
+        surfaces: ty.Annotated[ty.Iterable[Surface], ty.every(Surface)] | None = None,
+        problem: MCNP_Problem | None = None,
     ):
         super().__init__(Surface, surfaces, problem)
 

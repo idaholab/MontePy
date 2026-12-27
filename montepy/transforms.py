@@ -5,6 +5,11 @@ from montepy.utilities import *
 from montepy.data_inputs.transform import Transform
 from montepy.numbered_object_collection import NumberedDataObjectCollection
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 class Transforms(NumberedDataObjectCollection):
@@ -28,6 +33,6 @@ class Transforms(NumberedDataObjectCollection):
     def __init__(
         self,
         objects: ty.Iterable[Transform] | None = None,
-        problem: montepy.MCNP_Problem | None = None,
+        problem: MCNP_Problem | None = None,
     ):
         super().__init__(Transform, objects, problem)

@@ -12,6 +12,11 @@ import montepy.types as ty
 from abc import abstractmethod
 import typing
 import warnings
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 def cell_mod_prop(
@@ -64,7 +69,7 @@ class CellModifierInput(DataInputAbstract):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
@@ -72,7 +77,7 @@ class CellModifierInput(DataInputAbstract):
         key: str | None = None,
         value: syntax_node.SyntaxNode | None = None,
         *,
-        problem: montepy.MCNP_Problem | None = None,
+        problem: MCNP_Problem | None = None,
         jit_parse: bool = True,
         **kwargs,
     ):
@@ -418,7 +423,7 @@ class CellModifierInput(DataInputAbstract):
         """
         return self._tree.format()
 
-    @args_checked
+    @beartype
     def format_for_mcnp_input(
         self,
         mcnp_version: ty.VersionType,
@@ -498,7 +503,7 @@ class CellModifierInput(DataInputAbstract):
                 return pad_lines + self._input.input_lines
         return self._input.input_lines
 
-    @args_checked
+    @beartype
     def mcnp_str(self, mcnp_version: ty.VersionType | None = None) -> str:
         """Returns a string of this input as it would appear in an MCNP input file.
 

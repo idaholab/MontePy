@@ -71,8 +71,8 @@ class Mode(DataInputAbstract):
         """
         return self._particles.copy()
 
-    @args_checked
     @needs_full_cst
+    @beartype
     def add(self, particle: Particle | str | syntax_node.ValueNode):
         """Adds the given particle to the problem.
 
@@ -97,8 +97,8 @@ class Mode(DataInputAbstract):
             particle = Particle(particle.upper())
         self._particles.add(particle)
 
-    @args_checked
     @needs_full_cst
+    @beartype
     def remove(self, particle: Particle | str):
         """Remove the given particle from the problem
 
@@ -116,9 +116,14 @@ class Mode(DataInputAbstract):
             particle = Particle(particle.upper())
         self._particles.remove(particle)
 
-    @args_checked
     @needs_full_cst
-    def set(self, particles: str | ty.Iterable[Particle | str]):
+    @beartype
+    def set(
+        self,
+        particles: (
+            str | ty.Annotated[ty.Iterable[Particle | str], ty.every(Particle | str)]
+        ),
+    ):
         """Completely override the current mode.
 
         Can specify it as:
@@ -137,6 +142,8 @@ class Mode(DataInputAbstract):
             if string is not a valid particle shorthand.
         """
         if isinstance(particles, ty.Iterable) and not isinstance(particles, str):
+            # this is looped over twice, and a generator can only be read once
+            particles = list(particles)
             is_str = True
             for particle in particles:
                 if isinstance(particle, Particle):

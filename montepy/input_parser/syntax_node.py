@@ -2,6 +2,7 @@
 from abc import ABC, abstractmethod
 import re
 import warnings
+import builtins
 import collections
 import copy
 import itertools as it
@@ -72,7 +73,7 @@ class SyntaxNodeBase(ABC):
         return self._name
 
     @name.setter
-    @args_checked
+    @beartype
     def name(self, name: str):
         self._name = name
 
@@ -1640,14 +1641,20 @@ class ParticleNode(SyntaxNodeBase):
         return self._particles
 
     @particles.setter
-    @args_checked
-    def particles(self, values: list[Particle] | set[Particle]):
+    @beartype
+    def particles(
+        self,
+        values: (
+            ty.Annotated[list[Particle], ty.every(Particle)]
+            | ty.Annotated[set[Particle], ty.every(Particle)]
+        ),
+    ):
         if isinstance(values, list):
             self._order = values
             values = set(values)
         self._particles = values
 
-    @args_checked
+    @beartype
     def add(self, value: Particle):
         """Add a particle to this node.
 
@@ -1659,7 +1666,7 @@ class ParticleNode(SyntaxNodeBase):
         self._order.append(value)
         self._particles.add(value)
 
-    @args_checked
+    @beartype
     def remove(self, value: Particle):
         """Remove a particle from this node.
 
@@ -2112,9 +2119,12 @@ class ShortcutNode(ListNode):
     }
     _num_finder = re.compile(r"\d+")
 
-    @args_checked
+    @beartype
     def __init__(
-        self, p=None, short_type: Shortcuts | None = None, data_type: type = float
+        self,
+        p=None,
+        short_type: Shortcuts | None = None,
+        data_type: builtins.type = float,
     ):
         self._type = None
         self._end_pad = None
@@ -2183,7 +2193,7 @@ class ShortcutNode(ListNode):
         return self._end_pad
 
     @end_padding.setter
-    @args_checked
+    @beartype
     def end_padding(self, padding: PaddingNode):
         self._end_pad = padding
 

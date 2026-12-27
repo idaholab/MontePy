@@ -16,14 +16,14 @@ class CellDataPrintController:
         self._all_or_nothing = {}
         self._problem = weakref.ref(problem)
 
-    @args_checked
+    @beartype
     def __getitem__(self, key: str):
         if key.upper() in montepy.Cell._ALLOWED_KEYWORDS:
             return self._print_data.get(key.lower(), False)
         else:
             raise KeyError(f"{key} is not a supported cell modifier in MCNP")
 
-    @args_checked
+    @beartype
     def __setitem__(self, key: str, value: bool):
         if key.upper() in montepy.Cell._ALLOWED_KEYWORDS:
             # check if previously set, and has changed

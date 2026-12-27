@@ -2,6 +2,7 @@
 from __future__ import annotations
 import copy
 import numpy as np
+import numpy.typing as npt
 import re
 
 import montepy
@@ -54,7 +55,7 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
             ("cells", ("fill", "transform"), False),
         )
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
@@ -177,7 +178,7 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
 
     @property
     @needs_full_ast
-    def displacement_vector(self) -> np.ndarray[float]:
+    def displacement_vector(self) -> npt.NDArray[np.floating]:
         """The transform displacement vector
 
         Returns
@@ -188,15 +189,17 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
 
     @displacement_vector.setter
     @needs_full_cst
-    @args_checked
-    def displacement_vector(self, vector: np.ndarray[ty.Real]):
+    @beartype
+    def displacement_vector(
+        self, vector: npt.NDArray[np.integer] | npt.NDArray[np.floating]
+    ):
         if len(vector) != 3:
             raise ValueError("displacement_vector must have three components")
         self._displacement_vector = vector
 
     @property
     @needs_full_ast
-    def rotation_matrix(self) -> np.ndarray[float]:
+    def rotation_matrix(self) -> npt.NDArray[np.floating]:
         """The rotation matrix
 
         Returns
@@ -207,8 +210,10 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
 
     @rotation_matrix.setter
     @needs_full_cst
-    @args_checked
-    def rotation_matrix(self, matrix: np.ndarray[ty.Real]):
+    @beartype
+    def rotation_matrix(
+        self, matrix: npt.NDArray[np.integer] | npt.NDArray[np.floating]
+    ):
         if len(matrix) < 5 or len(matrix) > 9:
             raise ValueError("rotation_matrix must have between 5 and 9 components.")
         self._rotation_matrix = matrix
@@ -284,7 +289,7 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
             )
 
     @needs_full_ast
-    @args_checked
+    @beartype
     def equivalent(self, other: Transform, tolerance: ty.PositiveReal):
         """Determines if this is effectively equivalent to another transformation
 

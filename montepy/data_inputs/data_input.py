@@ -180,7 +180,7 @@ class DataInputAbstract(MCNP_Object):
         pass
 
     @property
-    def particle_classifiers(self) -> list[montepy.Particle]:
+    def particle_classifiers(self) -> list[Particle]:
         """The particle class part of the input identifier as a parsed list.
 
         This is parsed from the input that was read.
@@ -383,7 +383,7 @@ class DataInput(DataInputAbstract):
 
     _KEYS_TO_PRESERVE = {"_prefix"}
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
@@ -458,7 +458,7 @@ class ForbiddenDataInput(DataInputAbstract):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         input: InitInput | None = None,
@@ -516,7 +516,7 @@ class ForbiddenDataInput(DataInputAbstract):
         when called.
     """
 
-    @args_checked
+    @beartype
     def format_for_mcnp_input(self, mcnp_version: ty.VersionType) -> list[str]:
         """Creates a list of strings representing this MCNP_Object that can be
         written to file.

@@ -14,6 +14,11 @@ from montepy.input_parser.block_type import BlockType
 from montepy.input_parser import syntax_node
 from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.cell import Cell
 
 
 class Universe(Numbered_MCNP_Object):
@@ -50,7 +55,7 @@ class Universe(Numbered_MCNP_Object):
     def _parent_collections():
         return (("cells", "universe", False),)
 
-    @args_checked
+    @beartype
     def __init__(self, number: ty.NonNegativeInt, *, jit_parse: bool = False):
         super().__init__(Input(["U"], BlockType.DATA), number)
         self._number = self._generate_default_node(int, number)
@@ -78,7 +83,7 @@ class Universe(Numbered_MCNP_Object):
         pass
 
     @property
-    def cells(self) -> Generator[montepy.Cell, None, None]:
+    def cells(self) -> Generator[Cell, None, None]:
         """A generator of the cell objects in this universe.
 
         Returns
@@ -92,7 +97,7 @@ class Universe(Numbered_MCNP_Object):
                     yield cell
 
     @property
-    def filled_cells(self) -> Generator[montepy.Cell, None, None]:
+    def filled_cells(self) -> Generator[Cell, None, None]:
         """A generator of the cells that use this universe.
 
         Returns
@@ -112,8 +117,8 @@ class Universe(Numbered_MCNP_Object):
                 elif cell.fill.universe == self:
                     yield cell
 
-    @args_checked
-    def claim(self, cells: montepy.Cell | ty.Iterable[montepy.Cell]):
+    @beartype
+    def claim(self, cells: Cell | ty.Annotated[ty.Iterable[Cell], ty.every(Cell)]):
         """Take the given cells and move them into this universe, and out of their original universe.
 
         Can be given a single Cell, a list of cells, or a Cells object.
@@ -132,10 +137,12 @@ class Universe(Numbered_MCNP_Object):
             cells = Cells([cells])
 
         for cell in cells:
+            if not isinstance(cell, montepy.Cell):
+                raise TypeError(f"cells must contain only Cells, not {cell!r}")
             cell.universe = self
 
-    @args_checked
-    def soft_claim(self, cells: montepy.Cell | ty.Iterable[montepy.Cell]):
+    @beartype
+    def soft_claim(self, cells: Cell | ty.Annotated[ty.Iterable[Cell], ty.every(Cell)]):
         if isinstance(cells, montepy.Cell):
             cells = Cells([cells])
 
