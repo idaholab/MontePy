@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 mod list_node;
+mod number_format;
 mod padding_node;
 mod value_node;
 

@@ -1,3 +1,4 @@
+use crate::syntax_node::number_format::{self, is_close};
 use crate::syntax_node::padding_node::PaddingNode;
 use crate::syntax_node::syntax_node::Node;
 use serde::{Deserialize, Serialize};
@@ -80,11 +81,6 @@ impl fmt::Display for SetValueError {
 }
 
 impl std::error::Error for SetValueError {}
-
-/// The same test as Python's `math.isclose`.
-fn is_close(a: f64, b: f64, rel_tol: f64, abs_tol: f64) -> bool {
-    a == b || (a - b).abs() <= (rel_tol * a.abs().max(b.abs())).max(abs_tol)
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StrSpan {
@@ -221,7 +217,7 @@ impl ValueNode {
 
     pub fn new_as_f64(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
         let flt_value = (!Self::is_jump(&token)).then(|| {
-            token.to_str().parse::<f64>().unwrap_or_else(|_| {
+            number_format::parse_fortran(token.to_str()).unwrap_or_else(|| {
                 panic!(
                     "Given value: {}, can't be interpreted as a number",
                     token.to_str()
