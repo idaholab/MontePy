@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 import pytest
 import montepy
 from montepy.geometry_operators import Operator
@@ -908,6 +908,24 @@ def test_geometry_reassign_drops_old_dividers():
     assert _surface_numbers(cell.surfaces) == [2, 3]
     assert len(cell.complements) == 0
     assert all(node._cell is None for node in _all_geometry_nodes(old_geometry))
+
+
+def test_geometry_reassign_in_parsed_cell_drops_old_dividers():
+    """Regression test for issue #1027."""
+    problem = montepy.read_input("tests/inputs/test.imcnp")
+    new_surface = problem.surfaces[1005]
+
+    cell = problem.cells[1]
+    assert _surface_numbers(cell.surfaces) == [1000]
+    cell.geometry = -new_surface
+    assert _surface_numbers(cell.surfaces) == [1005]
+
+    cell, complemented = problem.cells[5], problem.cells[99]
+    assert list(cell.complements) == [complemented]
+    assert list(complemented.cells_complementing_this) == [cell]
+    cell.geometry = -new_surface
+    assert len(cell.complements) == 0
+    assert list(complemented.cells_complementing_this) == []
 
 
 def test_geometry_reassign_same_number():

@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 import io
 from pathlib import Path
 import pytest
@@ -1445,6 +1445,12 @@ def test_cone_enforce_constants_illegal_state(cls, surf_type, extra_count):
         surf._tree["data"].append(node)
     with pytest.raises(IllegalState):
         surf.validate()
+
+
+@pytest.mark.parametrize("cls", montepy.Surface.__subclasses__())
+def test_find_duplicate_surfaces_is_not_duplicated(cls):
+    """Regression test for issue #878: one implementation serves every surface."""
+    assert cls.find_duplicate_surfaces is montepy.Surface.find_duplicate_surfaces
 
 
 def test_find_duplicate_surfaces():
