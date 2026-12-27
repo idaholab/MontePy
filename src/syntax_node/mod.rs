@@ -40,9 +40,20 @@ pub mod syntax_node {
         pub fn new(keys: Vec<&str>, values: Vec<SyntaxNodeEnum>) -> Self {
             let mut tree = IndexMap::<String, SyntaxNodeEnum>::new();
             for (key, value) in keys.into_iter().zip(values) {
-                tree.insert(key.to_string(), value).unwrap();
+                tree.insert(key.to_string(), value);
             }
             Self { _nodes: tree }
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::syntax_node::*;
+
+    #[test]
+    fn syntax_node_new_takes_new_keys() {
+        let inner = SyntaxNodeEnum::SyntaxNode(SyntaxNode::new(vec![], vec![]));
+        SyntaxNode::new(vec!["a"], vec![inner]);
     }
 }
