@@ -13,9 +13,13 @@ pub mod constants {
 pub mod syntax_node {
 
     pub use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
-    pub use crate::syntax_node::value_node::{StrSpan, ValueNode};
+    pub use crate::syntax_node::value_node::{StrSpan, ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
-    use serde::{Serialize, Deserialize};
+    use pyo3::exceptions::PyValueError;
+    use pyo3::prelude::*;
+    use pyo3::types::{PyFloat, PyInt, PyString, PyType};
+    use serde::{Deserialize, Serialize};
+
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {
@@ -96,6 +100,58 @@ pub mod syntax_node {
             (text, (!expansions.is_empty()).then_some(expansions))
         }
     }
+
+    /// Python sees a rejected value as a `ValueError`.
+    impl From<ValueError> for PyErr {
+        fn from(error: ValueError) -> PyErr {
+            PyValueError::new_err(error.to_string())
+        }
+    }
+
+    #[pyclass(name = "ValueNodeRust")]
+    pub struct ValueNodeWrap(ValueNode);
+
+    #[pymethods]
+    impl ValueNodeWrap {
+        #[new]
+        #[pyo3(signature=(token, token_type, padding=None, never_pad=false))]
+        pub fn new(
+            token: Option<String>,
+            token_type: Bound<'_, PyType>,
+            padding: Option<PyRef<'_, PaddingNodeWrap>>,
+            never_pad: bool,
+        ) -> PyResult<Self> {
+            let py = token_type.py();
+            let py_int = py.get_type::<PyInt>();
+            let py_float = py.get_type::<PyFloat>();
+            let py_str = py.get_type::<PyString>();
+            match token {
+                None => {
+                    let kind = if token_type.is(&py_int) {
+                        ValueType::Int(None)
+                    } else if token_type.is(&py_float) {
+                        ValueType::Float(None)
+                    } else if token_type.is(&py_str) {
+                        ValueType::Str(None)
+                    } else {
+                        panic!("Only int, float, and str are allowed types.")
+                    };
+                    match padding {
+                        None => Ok(Self(ValueNode::blank(kind, never_pad))),
+                        Some(pad) => Ok(Self(ValueNode::new_from_value(
+                            kind,
+                            Some(pad.0),
+                            never_pad,
+                        )?)),
+                    }
+                },
+                Some(token) => Ok(Self(ValueNode::blank(ValueType::Int(None), never_pad)))
+            }
+        }
+    }
+
+    #[pyclass(name = "PaddingNodeRust")]
+    pub struct PaddingNodeWrap(PaddingNode);
 }
 
 #[cfg(test)]
@@ -126,7 +182,9 @@ mod test {
     fn syntax_node_skips_unset_values() {
         let value = |text: &str| {
             let token = StrSpan::new(&Arc::from(text), 0, text.len());
-            SyntaxNodeEnum::ValueNode(ValueNode::new_as_i64(token, Some(PaddingNode::default()), false).unwrap())
+            SyntaxNodeEnum::ValueNode(
+                ValueNode::new_as_i64(token, Some(PaddingNode::default()), false).unwrap(),
+            )
         };
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
         let tree = SyntaxNode::new(

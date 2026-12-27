@@ -26,9 +26,8 @@ pub struct CommentNode {
 impl CommentNode {
     /// A token that doesn't look like a comment is kept whole as the delimiter.
     pub fn new(token: StrSpan) -> Self {
-        let span = |start: usize, end: usize| {
-            token.sub_slice(token.start() + start, token.start() + end)
-        };
+        let span =
+            |start: usize, end: usize| token.sub_slice(token.start() + start, token.start() + end);
         let (delimiter, data) = match COMMENT_MATCHER.captures(token.to_str()) {
             Some(captures) => {
                 let delimiter = &captures["delim"];
@@ -308,16 +307,23 @@ mod test {
         let mut padding = PaddingNode::default();
         padding.append_span(StrSpan::new(&buffer, 2, 10));
         let texts: Vec<_> = (0..padding.len()).map(|i| padding.text(i)).collect();
-        assert_eq!(
-            texts,
-            [Some(" "), Some("\n"), Some("\n"), Some("     ")]
-        );
+        assert_eq!(texts, [Some(" "), Some("\n"), Some("\n"), Some("     ")]);
     }
 
     #[test]
     fn what_counts_as_space() {
-        for (text, expected) in [(" ", true), ("", true), ("\n", false), ("(", false), (" = ", false)] {
-            assert_eq!(PaddingNode::new(text).is_space(0), Some(expected), "{text:?}");
+        for (text, expected) in [
+            (" ", true),
+            ("", true),
+            ("\n", false),
+            ("(", false),
+            (" = ", false),
+        ] {
+            assert_eq!(
+                PaddingNode::new(text).is_space(0),
+                Some(expected),
+                "{text:?}"
+            );
         }
         let mut padding = PaddingNode::default();
         padding.append_comment(whole_span("$ hi"));
@@ -406,7 +412,10 @@ mod test {
         padding.append_comment(whole_span("$ hi"));
         let tolerances = Tolerances::default();
         assert_eq!(padding.format(tolerances), (" $ hi".to_string(), None));
-        assert_eq!(comment("c hi").format(tolerances), ("c hi".to_string(), None));
+        assert_eq!(
+            comment("c hi").format(tolerances),
+            ("c hi".to_string(), None)
+        );
         assert_eq!(padding.text(1), None);
     }
 }
