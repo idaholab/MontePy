@@ -19,14 +19,19 @@ pub mod syntax_node {
     use pyo3::prelude::*;
     use pyo3::types::{PyFloat, PyInt, PyString, PyType};
     use serde::{Deserialize, Serialize};
+    use std::sync::{Arc, Mutex};
 
     pub type Shared<T> = Arc<Mutex<T>>;
+
+    pub fn share<T>(value: T) -> Shared<T> {
+        Arc::new(Mutex::new(value))
+    }
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {
         SyntaxNode(SyntaxNode),
         ValueNode(ValueNode),
-        PaddingNode(PaddingNode),
+        PaddingNode(Shared<PaddingNode>),
     }
 
     /// The tolerances used while formatting. They're passed in because Python can
@@ -93,7 +98,9 @@ pub mod syntax_node {
                     SyntaxNodeEnum::ValueNode(value) if !value.has_value() => continue,
                     SyntaxNodeEnum::ValueNode(value) => value.format(tolerances),
                     SyntaxNodeEnum::SyntaxNode(tree) => tree.format(tolerances),
-                    SyntaxNodeEnum::PaddingNode(padding) => padding.format(tolerances),
+                    SyntaxNodeEnum::PaddingNode(padding) => {
+                        padding.lock().unwrap().format(tolerances)
+                    }
                 };
                 text.push_str(&part);
                 expansions.extend(warnings.into_iter().flatten());
@@ -175,7 +182,7 @@ mod test {
         let _check = |node: &SyntaxNodeEnum| match node {
             SyntaxNodeEnum::SyntaxNode(inner) => assert_node(inner),
             SyntaxNodeEnum::ValueNode(inner) => assert_node(inner),
-            SyntaxNodeEnum::PaddingNode(inner) => assert_node(inner),
+            SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
         };
     }
 
@@ -184,7 +191,7 @@ mod test {
         let value = |text: &str| {
             let token = StrSpan::new(&Arc::from(text), 0, text.len());
             SyntaxNodeEnum::ValueNode(
-                ValueNode::new_as_i64(token, Some(PaddingNode::default()), false).unwrap(),
+                ValueNode::new_as_i64(token, Some(share(PaddingNode::default())), false).unwrap(),
             )
         };
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
@@ -200,8 +207,8 @@ mod test {
         let tree = SyntaxNode::new(
             vec!["start_pad", "end_pad"],
             vec![
-                SyntaxNodeEnum::PaddingNode(PaddingNode::new("( ")),
-                SyntaxNodeEnum::PaddingNode(PaddingNode::new(" )")),
+                SyntaxNodeEnum::PaddingNode(share(PaddingNode::new("( "))),
+                SyntaxNodeEnum::PaddingNode(share(PaddingNode::new(" )"))),
             ],
         );
         assert_eq!(tree.format(Tolerances::default()).0, "(  )");

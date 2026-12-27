@@ -1,6 +1,6 @@
 use crate::syntax_node::number_format::{self, is_close};
 use crate::syntax_node::padding_node::PaddingNode;
-use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Shared, Tolerances};
+use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Shared, Tolerances, share};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -232,14 +232,18 @@ pub struct ValueNode {
     _value: ValueType,
     _token: Option<StrSpan>, // None for nodes made from scratch
     _og_value: ValueType,    // has no value for nodes made from scratch
-    _padding: Option<PaddingNode>,
+    _padding: Option<Shared<PaddingNode>>,
     _never_pad: bool,
 }
 
 impl ValueNode {
     // TODO: a jump (`j`) is kept as text here, where Python gives it no value.
     // Numeric constructors already treat it as unset.
-    pub fn new_as_str(token: StrSpan, padding: Option<PaddingNode>, never_pad: bool) -> Self {
+    pub fn new_as_str(
+        token: StrSpan,
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Self {
         Self {
             _value: ValueType::Str(Some(token.to_string())),
             // copied to avoid pointer to something mutable
@@ -251,13 +255,16 @@ impl ValueNode {
     }
 
     /// Unless it must never be padded, a node given no padding gets a space.
-    fn or_default_padding(padding: Option<PaddingNode>, never_pad: bool) -> Option<PaddingNode> {
-        padding.or_else(|| (!never_pad).then(|| PaddingNode::new(" ")))
+    fn or_default_padding(
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Option<Shared<PaddingNode>> {
+        padding.or_else(|| (!never_pad).then(|| share(PaddingNode::new(" "))))
     }
 
     pub fn new_as_f64(
         token: StrSpan,
-        padding: Option<PaddingNode>,
+        padding: Option<Shared<PaddingNode>>,
         never_pad: bool,
     ) -> Result<Self, ValueError> {
         let flt_value = if Self::is_jump(&token) {
@@ -273,7 +280,7 @@ impl ValueNode {
 
     pub fn new_as_i64(
         token: StrSpan,
-        padding: Option<PaddingNode>,
+        padding: Option<Shared<PaddingNode>>,
         never_pad: bool,
     ) -> Result<Self, ValueError> {
         let int_value = if Self::is_jump(&token) {
@@ -291,7 +298,7 @@ impl ValueNode {
     fn parsed(
         value: ValueType,
         token: StrSpan,
-        padding: Option<PaddingNode>,
+        padding: Option<Shared<PaddingNode>>,
         never_pad: bool,
     ) -> Result<Self, ValueError> {
         value.check()?;
@@ -311,7 +318,7 @@ impl ValueNode {
     /// Makes a node from scratch, with no original token.
     pub fn new_from_value(
         value: ValueType,
-        padding: Option<PaddingNode>,
+        padding: Option<Shared<PaddingNode>>,
         never_pad: bool,
     ) -> Result<Self, ValueError> {
         value.check()?;
@@ -349,9 +356,12 @@ impl ValueNode {
         value.check()?;
         // a parsed jump may have nothing after it, so a new value needs a space
         let newly_set = value.has_value() && !self._value.has_value();
-        let unpadded = self._padding.as_ref().is_none_or(PaddingNode::is_empty);
+        let unpadded = self
+            ._padding
+            .as_ref()
+            .is_none_or(|padding| padding.lock().unwrap().is_empty());
         if newly_set && unpadded && !self._never_pad {
-            self._padding = Some(PaddingNode::new(" "));
+            self._padding = Some(share(PaddingNode::new(" ")));
         }
         self._value = value;
         Ok(())
@@ -465,7 +475,7 @@ impl Node for ValueNode {
             let padding = self
                 ._padding
                 .as_ref()
-                .map(|padding| padding.format_from(0))
+                .map(|padding| padding.lock().unwrap().format_from(0))
                 .unwrap_or_default();
             return (format!("{token}{padding}"), None);
         }
@@ -495,6 +505,7 @@ impl ValueNode {
         };
         formatter.value_length = token.chars().count();
         if let Some(padding) = &self._padding {
+            let padding = padding.lock().unwrap();
             if padding.is_space(0) == Some(true) {
                 formatter.value_length += padding.text(0).map_or(0, |text| text.chars().count());
             }
@@ -606,7 +617,11 @@ impl ValueNode {
         let mut ends_line = false;
         let mut space = "";
         let mut rest = String::new();
-        if let Some(padding) = self._padding.as_ref().filter(|padding| !padding.is_empty()) {
+        let guard = self
+            ._padding
+            .as_ref()
+            .map(|padding| padding.lock().unwrap());
+        if let Some(padding) = guard.as_deref().filter(|padding| !padding.is_empty()) {
             // a newline before any comment
             ends_line = (0..padding.len())
                 .map_while(|i| padding.text(i))
@@ -705,12 +720,14 @@ mod test_value_node {
 
     #[test]
     fn test_value_init() {
-        let node = ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false);
+        let node =
+            ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false);
     }
 
     #[test]
     fn test_new_as_str_getters() {
-        let node = ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false);
+        let node =
+            ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false);
         assert_eq!(node.get_value_as_str(), Some("hi"));
         assert_eq!(node.get_value_as_f64(), None);
         assert_eq!(node.get_value_as_i64(), None);
@@ -719,7 +736,8 @@ mod test_value_node {
     #[test]
     fn test_new_as_f64_getters() {
         let node =
-            ValueNode::new_as_f64(gen_span("2.5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("2.5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         assert_eq!(node.get_value_as_f64(), Some(2.5));
         assert_eq!(node.get_value_as_str(), None);
         assert_eq!(node.get_value_as_i64(), None);
@@ -728,7 +746,8 @@ mod test_value_node {
     #[test]
     fn test_new_as_i64_getters() {
         let node =
-            ValueNode::new_as_i64(gen_span("-7"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("-7"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         assert_eq!(node.get_value_as_i64(), Some(-7));
         assert_eq!(node.get_value_as_f64(), None);
         assert_eq!(node.get_value_as_str(), None);
@@ -737,14 +756,16 @@ mod test_value_node {
     #[test]
     fn constructors_reject_bad_tokens() {
         let error = |token| {
-            ValueNode::new_as_f64(gen_span(token), Some(PaddingNode::default()), false).unwrap_err()
+            ValueNode::new_as_f64(gen_span(token), Some(share(PaddingNode::default())), false)
+                .unwrap_err()
         };
         assert_eq!(error("abc"), ValueError::NotANumber("abc".to_string()));
         for token in ["inf", "-Infinity", "nan", "1e999"] {
             assert_eq!(error(token), ValueError::NotFinite, "{token}");
         }
-        let error = ValueNode::new_as_i64(gen_span("1.5"), Some(PaddingNode::default()), false)
-            .unwrap_err();
+        let error =
+            ValueNode::new_as_i64(gen_span("1.5"), Some(share(PaddingNode::default())), false)
+                .unwrap_err();
         assert_eq!(error, ValueError::NotAnInteger("1.5".to_string()));
         assert_eq!(error.to_string(), "can't be read as an integer: 1.5");
         assert_eq!(
@@ -827,7 +848,8 @@ mod test_value_node {
 
     #[test]
     fn test_set_value() {
-        let mut node = ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false);
+        let mut node =
+            ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false);
         assert_eq!(
             node.set_value(ValueType::Str(Some("bye".to_string()))),
             Ok(())
@@ -839,7 +861,8 @@ mod test_value_node {
 
     #[test]
     fn test_set_value_rejects_type_change() {
-        let mut node = ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false);
+        let mut node =
+            ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false);
         assert_eq!(
             node.set_value(ValueType::Int(Some(3))),
             Err(ValueError::TypeChanged)
@@ -850,7 +873,8 @@ mod test_value_node {
     #[test]
     fn test_set_value_negatable_float_must_be_positive() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("-2.5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("-2.5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_float(true);
         assert_eq!(
             node.set_value(ValueType::NegatableFloat(Some(-1.0), false)),
@@ -869,7 +893,8 @@ mod test_value_node {
 
     #[test]
     fn test_value_changed_str_is_case_sensitive() {
-        let mut node = ValueNode::new_as_str(gen_span("sO"), Some(PaddingNode::default()), false);
+        let mut node =
+            ValueNode::new_as_str(gen_span("sO"), Some(share(PaddingNode::default())), false);
         assert!(!node.value_changed(1e-9, 0.0));
         node.set_value(ValueType::Str(Some("SO".to_string())))
             .unwrap();
@@ -878,7 +903,8 @@ mod test_value_node {
 
     #[test]
     fn test_value_changed_enum_str_ignores_case() {
-        let mut node = ValueNode::new_as_str(gen_span("sO"), Some(PaddingNode::default()), false);
+        let mut node =
+            ValueNode::new_as_str(gen_span("sO"), Some(share(PaddingNode::default())), false);
         node.convert_to_enum_str();
         node.set_value(ValueType::EnumStr(Some("SO".to_string())))
             .unwrap();
@@ -891,7 +917,8 @@ mod test_value_node {
     #[test]
     fn test_value_changed_float_uses_tolerance() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_value(ValueType::Float(Some(1.0 + 1e-12))).unwrap();
         assert!(!node.value_changed(1e-9, 0.0));
         node.set_value(ValueType::Float(Some(1.001))).unwrap();
@@ -901,7 +928,8 @@ mod test_value_node {
     #[test]
     fn test_value_changed_negatable_compares_sign() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("-5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("-5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_id(true);
         assert!(!node.value_changed(1e-9, 0.0));
         node.set_value(ValueType::NegatableId(Some(5), false))
@@ -917,7 +945,8 @@ mod test_value_node {
 
     #[test]
     fn test_convert_to_int_from_str_truncates() {
-        let mut node = ValueNode::new_as_str(gen_span("1.5"), Some(PaddingNode::default()), false);
+        let mut node =
+            ValueNode::new_as_str(gen_span("1.5"), Some(share(PaddingNode::default())), false);
         node.convert_to_int();
         assert_eq!(node.get_value_as_i64(), Some(1));
     }
@@ -925,12 +954,14 @@ mod test_value_node {
     #[test]
     fn test_convert_to_int_from_float_truncates_toward_zero() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("2.7"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("2.7"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.convert_to_int();
         assert_eq!(node.get_value_as_i64(), Some(2));
 
         let mut node =
-            ValueNode::new_as_f64(gen_span("-2.7"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("-2.7"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.convert_to_int();
         assert_eq!(node.get_value_as_i64(), Some(-2));
     }
@@ -938,7 +969,8 @@ mod test_value_node {
     #[test]
     fn test_convert_to_int_noop_on_int() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("4"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("4"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.convert_to_int();
         assert_eq!(node.get_value_as_i64(), Some(4));
     }
@@ -946,7 +978,8 @@ mod test_value_node {
     #[test]
     fn test_negatable_id_round_trip() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("-5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("-5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_id(true);
         assert!(matches!(node._value, ValueType::NegatableId(Some(5), true)));
         node.set_is_negatable_id(false);
@@ -957,7 +990,8 @@ mod test_value_node {
     fn test_negatable_id_getter_returns_magnitude() {
         // sign is held separately on purpose; the getter is always positive
         let mut node =
-            ValueNode::new_as_i64(gen_span("-5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("-5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_id(true);
         assert_eq!(node.get_value_as_i64(), Some(5));
     }
@@ -965,7 +999,8 @@ mod test_value_node {
     #[test]
     fn test_negatable_id_ignores_positive_without_flag() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_id(false);
         assert!(matches!(node._value, ValueType::Int(Some(5))));
     }
@@ -973,7 +1008,8 @@ mod test_value_node {
     #[test]
     fn test_negatable_float_round_trip() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("-2.5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("-2.5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_float(true);
         assert!(matches!(node._value, ValueType::NegatableFloat(Some(v), true) if v == 2.5));
         node.set_is_negatable_float(false);
@@ -982,21 +1018,24 @@ mod test_value_node {
 
     #[test]
     fn test_format_str() {
-        let node = ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false);
+        let node =
+            ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false);
         assert_eq!(text(&node), "hi");
     }
 
     #[test]
     fn test_format_int() {
         let node =
-            ValueNode::new_as_i64(gen_span("42"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("42"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         assert_eq!(text(&node), "42");
     }
 
     #[test]
     fn test_format_negatable_id() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("-5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("-5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_is_negatable_id(true);
         assert_eq!(text(&node), "-5");
     }
@@ -1004,20 +1043,22 @@ mod test_value_node {
     #[test]
     fn test_jump_has_type_but_no_value() {
         for token in ["j", "J"] {
-            let node = ValueNode::new_as_f64(gen_span(token), Some(PaddingNode::default()), false)
-                .unwrap();
+            let node =
+                ValueNode::new_as_f64(gen_span(token), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             assert!(matches!(node._value, ValueType::Float(None)));
             assert_eq!(node._token.as_ref().map(StrSpan::to_str), Some(token));
         }
-        let node =
-            ValueNode::new_as_i64(gen_span("j"), Some(PaddingNode::default()), false).unwrap();
+        let node = ValueNode::new_as_i64(gen_span("j"), Some(share(PaddingNode::default())), false)
+            .unwrap();
         assert!(matches!(node._value, ValueType::Int(None)));
     }
 
     #[test]
     fn test_set_value_on_jump() {
         let mut node =
-            ValueNode::new_as_i64(gen_span("j"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_i64(gen_span("j"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         assert_eq!(
             node.set_value(ValueType::Float(Some(1.0))),
             Err(ValueError::TypeChanged)
@@ -1050,12 +1091,12 @@ mod test_format {
         StrSpan::new(&Arc::<str>::from(stuff), 0, stuff.len())
     }
 
-    fn padding(parts: &[&str]) -> PaddingNode {
+    fn padding(parts: &[&str]) -> Shared<PaddingNode> {
         let mut padding = PaddingNode::new(parts[0]);
         for part in &parts[1..] {
             padding.append(part);
         }
-        padding
+        share(padding)
     }
 
     macro_rules! format_case {
@@ -1073,7 +1114,7 @@ mod test_format {
 
     format_case!(
         int_same_width,
-        ValueNode::new_as_i64(gen_span("1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(5)),
         "5",
         false
@@ -1082,7 +1123,8 @@ mod test_format {
         negatable_id_same_width,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("1"), Some(PaddingNode::default()), false).unwrap();
+                ValueNode::new_as_i64(gen_span("1"), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             node.set_is_negatable_id(true);
             node
         },
@@ -1092,7 +1134,7 @@ mod test_format {
     );
     format_case!(
         int_sign_space,
-        ValueNode::new_as_i64(gen_span("-1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("-1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(2)),
         " 2",
         false
@@ -1101,7 +1143,8 @@ mod test_format {
         negatable_id_sign_space,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("-1"), Some(PaddingNode::default()), false).unwrap();
+                ValueNode::new_as_i64(gen_span("-1"), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             node.set_is_negatable_id(true);
             node
         },
@@ -1111,7 +1154,7 @@ mod test_format {
     );
     format_case!(
         int_negative,
-        ValueNode::new_as_i64(gen_span("-1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("-1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(-2)),
         "-2",
         false
@@ -1120,7 +1163,8 @@ mod test_format {
         negatable_id_negative,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("-1"), Some(PaddingNode::default()), false).unwrap();
+                ValueNode::new_as_i64(gen_span("-1"), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             node.set_is_negatable_id(true);
             node
         },
@@ -1130,7 +1174,7 @@ mod test_format {
     );
     format_case!(
         int_plus,
-        ValueNode::new_as_i64(gen_span("+1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("+1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(5)),
         "+5",
         false
@@ -1139,7 +1183,8 @@ mod test_format {
         negatable_id_plus,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("+1"), Some(PaddingNode::default()), false).unwrap();
+                ValueNode::new_as_i64(gen_span("+1"), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             node.set_is_negatable_id(true);
             node
         },
@@ -1149,7 +1194,8 @@ mod test_format {
     );
     format_case!(
         int_zero_padded,
-        ValueNode::new_as_i64(gen_span("0001"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("0001"), Some(share(PaddingNode::default())), false)
+            .unwrap(),
         ValueType::Int(Some(5)),
         "0005",
         false
@@ -1158,7 +1204,7 @@ mod test_format {
         negatable_id_zero_padded,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("0001"), Some(PaddingNode::default()), false)
+                ValueNode::new_as_i64(gen_span("0001"), Some(share(PaddingNode::default())), false)
                     .unwrap();
             node.set_is_negatable_id(true);
             node
@@ -1169,7 +1215,7 @@ mod test_format {
     );
     format_case!(
         int_jump,
-        ValueNode::new_as_i64(gen_span("j"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("j"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(5)),
         "5 ",
         false
@@ -1178,7 +1224,8 @@ mod test_format {
         negatable_id_jump,
         {
             let mut node =
-                ValueNode::new_as_i64(gen_span("j"), Some(PaddingNode::default()), false).unwrap();
+                ValueNode::new_as_i64(gen_span("j"), Some(share(PaddingNode::default())), false)
+                    .unwrap();
             node.set_is_negatable_id(true);
             node
         },
@@ -1230,98 +1277,130 @@ mod test_format {
     );
     format_case!(
         float_unchanged,
-        ValueNode::new_as_f64(gen_span("1.23"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1.23"), Some(share(PaddingNode::default())), false)
+            .unwrap(),
         ValueType::Float(Some(1.23)),
         "1.23",
         false
     );
     format_case!(
         float_same_width,
-        ValueNode::new_as_f64(gen_span("1.23"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1.23"), Some(share(PaddingNode::default())), false)
+            .unwrap(),
         ValueType::Float(Some(4.56)),
         "4.56",
         false
     );
     format_case!(
         float_no_decimal_point,
-        ValueNode::new_as_f64(gen_span("1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(1.5)),
         "1.5",
         true
     );
     format_case!(
         float_more_decimals,
-        ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(1.05)),
         "1.05",
         true
     );
     format_case!(
         float_more_decimals_again,
-        ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(1.056)),
         "1.056",
         true
     );
     format_case!(
         float_sign_space,
-        ValueNode::new_as_f64(gen_span("-1.23"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("-1.23"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(4.56)),
         " 4.56",
         false
     );
     format_case!(
         float_scientific,
-        ValueNode::new_as_f64(gen_span("1.0e-2"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.0e-2"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(2.0)),
         "2.0e+0",
         false
     );
     format_case!(
         float_scientific_longer,
-        ValueNode::new_as_f64(gen_span("1.0e-2"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.0e-2"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(1.01e-3)),
         "1.01e-3",
         true
     );
     format_case!(
         float_fortran,
-        ValueNode::new_as_f64(gen_span("1.602-19"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.602-19"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(6.02e23)),
         "6.020+23",
         false
     );
     format_case!(
         float_fortran_exponent_zeros,
-        ValueNode::new_as_f64(gen_span("1.602-0019"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.602-0019"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(6.02e23)),
         "6.020+0023",
         false
     );
     format_case!(
         float_jump,
-        ValueNode::new_as_f64(gen_span("j"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("j"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(5.4)),
         "5.4 ",
         true
     );
     format_case!(
         float_stays_int,
-        ValueNode::new_as_f64(gen_span("1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(2.0)),
         "2",
         false
     );
     format_case!(
         float_zero,
-        ValueNode::new_as_f64(gen_span("0.5"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(gen_span("0.5"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Float(Some(0.0)),
         "0.0",
         false
     );
     format_case!(
         float_negative_scientific_to_positive,
-        ValueNode::new_as_f64(gen_span("-1.0e-2"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("-1.0e-2"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(2.0)),
         " 2.0e+0",
         false
@@ -1433,21 +1512,21 @@ mod test_format {
     );
     format_case!(
         str_longer,
-        ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false),
+        ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false),
         ValueType::Str(Some("foo".to_string())),
         "foo",
         true
     );
     format_case!(
         str_cleared,
-        ValueNode::new_as_str(gen_span("hi"), Some(PaddingNode::default()), false),
+        ValueNode::new_as_str(gen_span("hi"), Some(share(PaddingNode::default())), false),
         ValueType::Str(None),
         "",
         false
     );
     format_case!(
         int_enum,
-        ValueNode::new_as_i64(gen_span("1"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_i64(gen_span("1"), Some(share(PaddingNode::default())), false).unwrap(),
         ValueType::Int(Some(2)),
         "2",
         false
@@ -1456,7 +1535,7 @@ mod test_format {
         str_enum,
         {
             let mut node =
-                ValueNode::new_as_str(gen_span("p"), Some(PaddingNode::default()), false);
+                ValueNode::new_as_str(gen_span("p"), Some(share(PaddingNode::default())), false);
             node.convert_to_enum_str();
             node
         },
@@ -1468,7 +1547,8 @@ mod test_format {
     #[test]
     fn precision_does_not_carry_over() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         for (value, expected) in [(1.056, "1.056"), (2.0, "2.0"), (1234.5678, "1234.5678")] {
             node.set_value(ValueType::Float(Some(value))).unwrap();
             assert_eq!(node.format(Tolerances::default()).0, expected);
@@ -1489,7 +1569,8 @@ mod test_format {
     #[test]
     fn format_with_overrides_an_unchanged_value() {
         let node =
-            ValueNode::new_as_f64(gen_span("1.5"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.5"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         let (text, _) = node.format_with(fixed_formatter(3), Tolerances::default());
         assert_eq!(text.trim_end(), "+1.500");
         assert_eq!(node.format(Tolerances::default()).0, "1.5");
@@ -1497,8 +1578,12 @@ mod test_format {
 
     #[test]
     fn format_with_never_truncates() {
-        let node =
-            ValueNode::new_as_f64(gen_span("1.2345"), Some(PaddingNode::default()), false).unwrap();
+        let node = ValueNode::new_as_f64(
+            gen_span("1.2345"),
+            Some(share(PaddingNode::default())),
+            false,
+        )
+        .unwrap();
         let (text, _) = node.format_with(fixed_formatter(1), Tolerances::default());
         assert_eq!(text.trim_end(), "+1.2345");
     }
@@ -1506,7 +1591,8 @@ mod test_format {
     #[test]
     fn float_noise_is_rounded_off() {
         let mut node =
-            ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         node.set_value(ValueType::Float(Some(0.1 + 0.2))).unwrap();
         assert_eq!(node.format(Tolerances::default()).0, "0.3");
     }
@@ -1533,14 +1619,24 @@ mod test_format {
 
     format_case!(
         float_uppercase_exponent,
-        ValueNode::new_as_f64(gen_span("1.0E-2"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.0E-2"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(2.0)),
         "2.0E+0",
         false
     );
     format_case!(
         float_uppercase_negative_exponent,
-        ValueNode::new_as_f64(gen_span("1.5E+3"), Some(PaddingNode::default()), false).unwrap(),
+        ValueNode::new_as_f64(
+            gen_span("1.5E+3"),
+            Some(share(PaddingNode::default())),
+            false
+        )
+        .unwrap(),
         ValueType::Float(Some(-4.25e-7)),
         "-4.25E-7",
         true
@@ -1568,9 +1664,11 @@ mod test_format {
     #[test]
     fn set_value_rejects_non_finite_numbers() {
         let mut float =
-            ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         let mut negatable =
-            ValueNode::new_as_f64(gen_span("1.0"), Some(PaddingNode::default()), false).unwrap();
+            ValueNode::new_as_f64(gen_span("1.0"), Some(share(PaddingNode::default())), false)
+                .unwrap();
         negatable.set_is_negatable_float(true);
         for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
             for (node, value) in [

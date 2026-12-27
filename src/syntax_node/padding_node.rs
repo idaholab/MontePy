@@ -1,7 +1,7 @@
 //! Padding: everything that doesn't carry a value, such as spaces and comments.
 
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
-use crate::syntax_node::syntax_node::{Formatted, Node, Tolerances};
+use crate::syntax_node::syntax_node::{Formatted, Node, Shared, Tolerances, share};
 use crate::syntax_node::value_node::StrSpan;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -79,7 +79,8 @@ pub enum PaddingElement {
     NewLine,
     /// Syntax without a value, such as `(`, `:`, `&` or ` = `.
     Text(StrSpan),
-    Comment(CommentNode),
+    /// Shared, so Python can hold the same comment that's in the tree.
+    Comment(Shared<CommentNode>),
 }
 
 impl PaddingElement {
@@ -104,6 +105,7 @@ impl PaddingElement {
     fn write_to(&self, out: &mut String) {
         match self {
             Self::Comment(comment) => {
+                let comment = comment.lock().unwrap();
                 out.push_str(comment.delimiter());
                 out.push_str(comment.contents());
             }
@@ -115,7 +117,7 @@ impl PaddingElement {
 /// A run of padding elements, in order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PaddingNode {
-    _nodes: Vec<Shared<PaddingElement>>,
+    _nodes: Vec<PaddingElement>,
 }
 
 fn whole_span(text: &str) -> StrSpan {
@@ -158,7 +160,7 @@ impl PaddingNode {
 
     pub fn append_comment(&mut self, token: StrSpan) {
         self._nodes
-            .push(PaddingElement::Comment(CommentNode::new(token)));
+            .push(PaddingElement::Comment(share(CommentNode::new(token))));
     }
 
     /// Moves all of `other`'s elements to the end of this node.
@@ -207,23 +209,26 @@ impl PaddingNode {
         out
     }
 
-    pub fn comments(&self) -> impl Iterator<Item = &CommentNode> {
-        self._nodes.iter().filter_map(|node| match node {
-            PaddingElement::Comment(comment) => Some(comment),
-            _ => None,
-        })
+    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
+        self._nodes
+            .iter()
+            .filter_map(|node| match node {
+                PaddingElement::Comment(comment) => Some(Arc::clone(comment)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Where the first `c` style comment is.
     fn first_c_comment(&self) -> Option<usize> {
-        self._nodes.iter().position(
-            |node| matches!(node, PaddingElement::Comment(comment) if !comment.is_dollar()),
-        )
+        self._nodes.iter().position(|node| {
+            matches!(node, PaddingElement::Comment(comment) if !comment.lock().unwrap().is_dollar())
+        })
     }
 
     /// Everything from the first `c` style comment on.
-    pub fn trailing_comment(&self) -> Option<&[PaddingElement]> {
-        self.first_c_comment().map(|i| &self._nodes[i..])
+    pub fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self.first_c_comment().map(|i| self._nodes[i..].to_vec())
     }
 
     pub fn delete_trailing_comment(&mut self) {
@@ -254,7 +259,9 @@ impl PaddingNode {
         match last_comment.map(|i| &self._nodes[i..]) {
             None => false,
             // a `c\n` comment holds its own newline
-            Some([PaddingElement::Comment(comment)]) => !comment.to_string().ends_with('\n'),
+            Some([PaddingElement::Comment(comment)]) => {
+                !comment.lock().unwrap().to_string().ends_with('\n')
+            }
             Some(trail) => !trail
                 .iter()
                 .any(|node| matches!(node, PaddingElement::NewLine)),
@@ -361,10 +368,13 @@ mod test {
         padding.append("\n");
         padding.append_comment(whole_span("c drop"));
         padding.append("\n");
-        assert_eq!(padding.trailing_comment().map(<[_]>::len), Some(2));
+        assert_eq!(
+            padding.trailing_comment().map(|elements| elements.len()),
+            Some(2)
+        );
         padding.delete_trailing_comment();
         assert_eq!(padding.format_from(0), " $ keep\n");
-        assert_eq!(padding.comments().count(), 1);
+        assert_eq!(padding.comments().len(), 1);
     }
 
     #[test]
