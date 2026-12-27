@@ -5,7 +5,7 @@ from montepy.input_parser.tokens import SurfaceLexer
 from montepy.input_parser import syntax_node
 
 from sly.lex import Token
-import typing
+import collections.abc
 
 
 class SurfaceParser(MCNP_Parser):
@@ -59,7 +59,7 @@ class JitSurfParser:
     """A lightweight surface parser that extracts only the surface number and type for JIT parsing."""
 
     @staticmethod
-    def parse(tokenizer: typing.Generator[Token, None, None]):
+    def parse(tokenizer: collections.abc.Generator[Token, None, None]):
         number = None
         surface_type = None
         periodic = None

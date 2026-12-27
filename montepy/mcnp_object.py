@@ -6,7 +6,7 @@ import itertools as it
 import re
 import functools
 import textwrap
-from typing import TypeAlias, Union, Type
+from typing import Union
 import warnings
 import weakref
 
@@ -293,7 +293,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
 
     @staticmethod
     def _generate_default_node(
-        value_type: Type, default: str, padding: str = " ", never_pad: bool = False
+        value_type: type, default: str, padding: str = " ", never_pad: bool = False
     ):
         """Generates a "default" or blank ValueNode.
 
@@ -304,7 +304,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
 
         Parameters
         ----------
-        value_type : typing.Type
+        value_type : type
             the data type for the ValueNode.
         default : typing.Any
             the default value to provide (type needs to agree with

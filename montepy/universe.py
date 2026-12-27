@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import montepy.types as ty
-from typing import Generator
+from collections.abc import Generator
 import numpy as np
 
 

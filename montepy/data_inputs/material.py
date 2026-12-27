@@ -3,7 +3,8 @@ from __future__ import annotations
 import collections as co
 import copy
 import math
-from typing import Generator, Any
+from collections.abc import Generator
+from typing import Any
 import weakref
 
 import montepy

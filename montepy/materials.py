@@ -3,7 +3,7 @@
 from __future__ import annotations
 import collections as co
 import copy
-from typing import Generator
+from collections.abc import Generator
 
 import montepy
 from montepy.data_inputs.nuclide import NuclideLike

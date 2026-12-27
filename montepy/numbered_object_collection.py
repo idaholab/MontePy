@@ -3,6 +3,7 @@ from __future__ import annotations
 from abc import ABC
 import itertools as it
 import re
+import collections.abc
 import typing
 import weakref
 
@@ -297,7 +298,7 @@ class NumberedObjectCollection(ABC):
 
     def get_by_comment(
         self, searcher: str | re.Pattern
-    ) -> typing.Generator[Numbered_MCNP_Object, None, None]:
+    ) -> collections.abc.Generator[Numbered_MCNP_Object, None, None]:
         """Yield all objects whose comments match the given text or pattern.
 
         The search is applied to each object's
@@ -1186,7 +1187,7 @@ class NumberedObjectCollection(ABC):
         """
         return self.__num_cache.get(i, default)
 
-    def keys(self) -> typing.Generator[int, None, None]:
+    def keys(self) -> collections.abc.Generator[int, None, None]:
         """Get iterator of the collection's numbers.
 
         Returns
@@ -1199,7 +1200,7 @@ class NumberedObjectCollection(ABC):
             self.__num_cache[o.number] = o
             yield o.number
 
-    def values(self) -> typing.Generator[Numbered_MCNP_Object, None, None]:
+    def values(self) -> collections.abc.Generator[Numbered_MCNP_Object, None, None]:
         """Get iterator of the collection's objects.
 
         Returns
@@ -1212,7 +1213,7 @@ class NumberedObjectCollection(ABC):
 
     def items(
         self,
-    ) -> typing.Generator[typing.Tuple[int, Numbered_MCNP_Object], None, None]:
+    ) -> collections.abc.Generator[tuple[int, Numbered_MCNP_Object], None, None]:
         """Get iterator of the collections (number, object) pairs.
 
         Returns
