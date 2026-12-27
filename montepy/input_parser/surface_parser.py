@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 import montepy
 from montepy.input_parser.parser_base import MCNP_Parser
 from montepy.input_parser.tokens import SurfaceLexer

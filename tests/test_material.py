@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from hypothesis import assume, given, note, strategies as st, settings, HealthCheck
 import pathlib
 import pytest

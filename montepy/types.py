@@ -1,3 +1,4 @@
+# Copyright 2025-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from collections.abc import Iterable, Callable, Sequence, Collection
 from numbers import Real, Integral
 from typing import Annotated, Self

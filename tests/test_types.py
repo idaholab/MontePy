@@ -1,5 +1,9 @@
 # Copyright 2026, Battelle Energy Alliance, LLC All Rights Reserved.
+from numbers import Real
+
+import numpy as np
 import pytest
+from beartype.vale import Is
 
 import montepy
 import montepy.types as ty
@@ -69,3 +73,52 @@ def test_setting_mode_with_generator():
     mode = montepy.data_inputs.mode.Mode()
     mode.set(particle for particle in [montepy.Particle.PHOTON])
     assert montepy.Particle.PHOTON in mode
+
+
+def test_non_positive():
+    @beartype
+    def func(value: ty.Annotated[Real, Is[ty.non_positive]]):
+        pass
+
+    func(0)
+    with pytest.raises(ValueError, match="must be non-positive"):
+        func(1)
+
+
+def test_greater_than_or_equal():
+    @beartype
+    def func(value: ty.Annotated[Real, Is[ty.greater_than(5, equality=True)]]):
+        pass
+
+    func(5)
+    with pytest.raises(ValueError, match="greater than or equal to 5"):
+        func(4)
+
+
+# every() does not check the items of a generator, so these are checked by hand
+@pytest.mark.parametrize(
+    "func, message",
+    [
+        (montepy.Cells, "only numbered objects"),
+        (montepy.Universe(1).claim, "only Cells"),
+    ],
+)
+def test_bad_item_from_generator(func, message):
+    with pytest.raises(TypeError, match=message):
+        func(item for item in ["a"])
+
+
+def test_bad_fill_universe_array():
+    cell = montepy.Cell()
+    with pytest.raises(TypeError, match="only Universes or integers"):
+        cell.fill.universes = np.array(["a"], dtype=object)
+
+
+def test_greater_than():
+    @beartype
+    def func(value: ty.Annotated[Real, Is[ty.greater_than(5)]]):
+        pass
+
+    func(6)
+    with pytest.raises(ValueError, match="greater than 5"):
+        func(5)

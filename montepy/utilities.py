@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 
 from montepy.constants import BLANK_SPACE_CONTINUE
 from collections.abc import Callable
@@ -22,6 +22,8 @@ def beartype(obj):
     """Type check ``obj`` with beartype, raising ``TypeError`` on violations.
 
     Value predicates in :mod:`montepy.types` raise ``ValueError`` themselves.
+
+    .. versionadded:: 1.6.0
     """
     return _beartype(obj, conf=_BEARTYPE_CONF)
 
