@@ -70,6 +70,8 @@ pub enum SetValueError {
     TypeChanged,
     /// A negatable value holds its sign in its flag, so the number must be positive.
     NegativeMagnitude,
+    /// MCNP has no way to write infinity or NaN.
+    NotFinite,
 }
 
 impl fmt::Display for SetValueError {
@@ -77,6 +79,7 @@ impl fmt::Display for SetValueError {
         f.write_str(match self {
             SetValueError::TypeChanged => "the type of a value can't be changed",
             SetValueError::NegativeMagnitude => "a negatable value must be positive",
+            SetValueError::NotFinite => "a value must be a finite number",
         })
     }
 }
@@ -279,6 +282,11 @@ impl ValueNode {
     pub fn set_value(&mut self, value: ValueType) -> Result<(), SetValueError> {
         if std::mem::discriminant(&self._value) != std::mem::discriminant(&value) {
             return Err(SetValueError::TypeChanged);
+        }
+        if let ValueType::Float(Some(number)) | ValueType::NegatableFloat(Some(number), _) = value {
+            if !number.is_finite() {
+                return Err(SetValueError::NotFinite);
+            }
         }
         if let ValueType::NegatableFloat(Some(magnitude), _) = value {
             if magnitude < 0.0 {
@@ -1015,5 +1023,79 @@ mod test_format {
         let mut node = ValueNode::new_as_f64(gen_span("1.0"), None, false);
         node.set_value(ValueType::Float(Some(0.1 + 0.2))).unwrap();
         assert_eq!(node.format(Tolerances::default()).0, "0.3");
+    }
+
+    macro_rules! scratch_float {
+        ($name:ident, $value:expr, $expected:expr) => {
+            format_case!(
+                $name,
+                ValueNode::new_from_value(ValueType::Float(None), None, false),
+                ValueType::Float(Some($value)),
+                $expected,
+                false
+            );
+        };
+    }
+
+    scratch_float!(scratch_tiny, 1.5e-10, "1.5e-10 ");
+    scratch_float!(scratch_just_scientific, 1e-5, "1e-05 ");
+    scratch_float!(scratch_just_fixed, 1e-4, "0.0001 ");
+    scratch_float!(scratch_largest_fixed, 1e15, "1000000000000000 ");
+    // Python writes every digit of numbers this large
+    scratch_float!(scratch_huge, 1e20, "1e+20 ");
+    scratch_float!(scratch_huge_negative, -2.5e18, "-2.5e+18 ");
+
+    format_case!(float_uppercase_exponent, ValueNode::new_as_f64(gen_span("1.0E-2"), None, false), ValueType::Float(Some(2.0)), "2.0E+0", false);
+    format_case!(float_uppercase_negative_exponent, ValueNode::new_as_f64(gen_span("1.5E+3"), None, false), ValueType::Float(Some(-4.25e-7)), "-4.25E-7", true);
+
+    #[test]
+    fn new_values_are_original_to_nothing() {
+        for value in [
+            ValueType::Int(Some(1)),
+            ValueType::Float(Some(1.0)),
+            ValueType::NegatableId(Some(1), true),
+            ValueType::NegatableFloat(Some(1.0), true),
+            ValueType::Str(Some("a".to_string())),
+            ValueType::EnumStr(Some("a".to_string())),
+        ] {
+            let node = ValueNode::new_from_value(value.clone(), None, false);
+            assert!(!node._og_value.has_value());
+            assert_eq!(
+                std::mem::discriminant(&node._og_value),
+                std::mem::discriminant(&value)
+            );
+        }
+    }
+
+    #[test]
+    fn set_value_rejects_non_finite_numbers() {
+        let mut float = ValueNode::new_as_f64(gen_span("1.0"), None, false);
+        let mut negatable = ValueNode::new_as_f64(gen_span("1.0"), None, false);
+        negatable.set_is_negatable_float(true);
+        for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            for (node, value) in [
+                (&mut float, ValueType::Float(Some(bad))),
+                (&mut negatable, ValueType::NegatableFloat(Some(bad), false)),
+            ] {
+                assert_eq!(node.set_value(value), Err(SetValueError::NotFinite), "{bad}");
+                assert_eq!(node.format(Tolerances::default()).0, "1.0");
+            }
+        }
+    }
+
+    #[test]
+    fn set_value_errors_explain_themselves() {
+        assert_eq!(
+            SetValueError::TypeChanged.to_string(),
+            "the type of a value can't be changed"
+        );
+        assert_eq!(
+            SetValueError::NegativeMagnitude.to_string(),
+            "a negatable value must be positive"
+        );
+        assert_eq!(
+            SetValueError::NotFinite.to_string(),
+            "a value must be a finite number"
+        );
     }
 }

@@ -399,4 +399,14 @@ mod test {
         longer.extend(PaddingNode::new("\n"));
         assert!(padding != longer);
     }
+
+    #[test]
+    fn format_writes_every_element() {
+        let mut padding = PaddingNode::new(" ");
+        padding.append_comment(whole_span("$ hi"));
+        let tolerances = Tolerances::default();
+        assert_eq!(padding.format(tolerances), (" $ hi".to_string(), None));
+        assert_eq!(comment("c hi").format(tolerances), ("c hi".to_string(), None));
+        assert_eq!(padding.text(1), None);
+    }
 }

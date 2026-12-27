@@ -135,4 +135,16 @@ mod test {
         );
         assert_eq!(tree.format(Tolerances::default()), ("13".to_string(), None));
     }
+
+    #[test]
+    fn syntax_node_writes_padding() {
+        let tree = SyntaxNode::new(
+            vec!["start_pad", "end_pad"],
+            vec![
+                SyntaxNodeEnum::PaddingNode(PaddingNode::new("( ")),
+                SyntaxNodeEnum::PaddingNode(PaddingNode::new(" )")),
+            ],
+        );
+        assert_eq!(tree.format(Tolerances::default()).0, "(  )");
+    }
 }
