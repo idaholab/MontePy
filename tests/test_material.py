@@ -218,7 +218,7 @@ class TestMaterial:
             big_material["hi"] = 5
         with pytest.raises(TypeError):
             big_material[2] = 5
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="length 1 != 2"):
             big_material[2] = (5,)
         with pytest.raises(TypeError):
             big_material[2] = (5, 1.0)
@@ -298,7 +298,7 @@ class TestMaterial:
         mat = Material()
         with pytest.raises(TypeError):
             mat.append(5)
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="length 3 != 2"):
             mat.append((1, 2, 3))
         with pytest.raises(TypeError):
             mat.append(("hi", 1))
