@@ -1,15 +1,23 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 
 from __future__ import annotations
 import collections as co
 import copy
-from typing import Generator
+from collections.abc import Generator
 
 import montepy
 from montepy.data_inputs.nuclide import NuclideLike
 from montepy.numbered_object_collection import NumberedDataObjectCollection
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.data_inputs.nuclide import Library
+    from montepy.particle import LibraryType
+    from montepy.mcnp_problem import MCNP_Problem
+    from montepy.data_inputs.thermal_scattering import ThermalScatteringLaw
 
 Material = montepy.data_inputs.material.Material
 
@@ -43,15 +51,17 @@ class Materials(NumberedDataObjectCollection):
         the list of materials to start with if needed
     """
 
-    @args_checked
+    @beartype
     def __init__(
-        self, objects: list[Material] = None, problem: montepy.MCNP_Problem = None
+        self,
+        objects: ty.Annotated[list[Material], ty.every(Material)] | None = None,
+        problem: MCNP_Problem | None = None,
     ):
         super().__init__(Material, objects, problem)
         self._tsl_queue = {}
 
-    @args_checked
-    def append(self, obj: montepy.Material | montepy.ThermalScatteringLaw, **kwargs):
+    @beartype
+    def append(self, obj: Material | ThermalScatteringLaw, **kwargs):
         if isinstance(obj, montepy.Material):
             if obj.number in self._tsl_queue:
                 tsl = self._tsl_queue.pop(obj.number)
@@ -74,7 +84,7 @@ class Materials(NumberedDataObjectCollection):
                 f'Thermal scattering Law "MT" input has no parent material with number: {num}',
             )
 
-    @args_checked
+    @beartype
     def get_containing_any(
         self,
         *nuclides: NuclideLike,
@@ -133,7 +143,7 @@ class Materials(NumberedDataObjectCollection):
             *nuclides, bool_func=any, threshold=threshold, strict=strict
         )
 
-    @args_checked
+    @beartype
     def get_containing_all(
         self,
         *nuclides: NuclideLike,
@@ -225,7 +235,7 @@ class Materials(NumberedDataObjectCollection):
                 yield material
 
     @property
-    def default_libraries(self) -> dict[montepy.LibraryType, montepy.Library]:
+    def default_libraries(self) -> dict[LibraryType, Library]:
         """The default libraries for this problem defined by ``M0``.
 
         Examples
@@ -259,13 +269,13 @@ class Materials(NumberedDataObjectCollection):
             self.append(default)
             return self.default_libraries
 
-    @args_checked
+    @beartype
     def mix(
         self,
-        materials: list[Material],
-        fractions: list[ty.NonNegativeReal],
-        starting_number: ty.PositiveInt = None,
-        step: ty.PositiveInt = None,
+        materials: ty.Annotated[list[Material], ty.every(Material)],
+        fractions: ty.ListOfNonNegativeReals,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ) -> Material:
         """Mix the given materials in the provided fractions to create a new material.
 

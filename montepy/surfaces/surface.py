@@ -20,6 +20,11 @@ from montepy.surfaces import half_space
 from montepy.surfaces.surface_type import SurfaceType
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.surface_collection import Surfaces
 
 
 def _surf_type_validator(self, surf_type):
@@ -73,7 +78,9 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
     the init function is able to load the right data into the new attributes.
     """
 
-    def __new__(cls, name, bases, namespace, spec: _SurfaceTypeSpec = None, **kwargs):
+    def __new__(
+        cls, name, bases, namespace, spec: _SurfaceTypeSpec | None = None, **kwargs
+    ):
         if spec is None:
             return super().__new__(cls, name, bases, namespace, **kwargs)
         param_loaders = []
@@ -89,8 +96,8 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
 
             def __init__(
                 self,
-                input: InitInput = None,
-                number: ty.PositiveInt = None,
+                input: InitInput | None = None,
+                number: ty.PositiveInt | None = None,
                 *,
                 jit_parse: bool = True,
             ):
@@ -281,12 +288,12 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     def _parent_collections():
         return (("cells", "surfaces", True), ("surfaces", "periodic_surface", False))
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        input: InitInput = None,
-        number: ty.PositiveInt = None,
-        surface_type: SurfaceType | str = None,
+        input: InitInput | None = None,
+        number: ty.PositiveInt | None = None,
+        surface_type: SurfaceType | str | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -452,7 +459,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         return cls._ALLOWED_SURFACE_TYPES
 
     def _generate_default_tree(
-        self, number: int = None, surface_type: SurfaceType | str = None
+        self, number: int | None = None, surface_type: SurfaceType | str | None = None
     ):
         """
         Creates a default syntax tree.
@@ -549,9 +556,11 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         return ret
 
     @surface_constants.setter
-    @args_checked
     @needs_full_ast
-    def surface_constants(self, constants: ty.Sequence[ty.Real]):
+    @beartype
+    def surface_constants(
+        self, constants: ty.Annotated[ty.Sequence[ty.Real], ty.every(ty.Real)]
+    ):
         if len(constants) != len(self._surface_constants):
             raise ValueError(f"Cannot change the length of the surface constants.")
         for i, value in enumerate(constants):
@@ -735,10 +744,8 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     def __ne__(self, other):
         return not self == other
 
-    @args_checked
-    def find_duplicate_surfaces(
-        self, surfaces: montepy.Surfaces, tolerance: ty.PositiveReal
-    ):
+    @beartype
+    def find_duplicate_surfaces(self, surfaces: Surfaces, tolerance: ty.PositiveReal):
         """Finds all surfaces that are effectively the same as this one.
 
         Parameters

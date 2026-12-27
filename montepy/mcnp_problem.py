@@ -1,4 +1,5 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
+from __future__ import annotations
 
 import copy
 from enum import Enum
@@ -27,6 +28,12 @@ from montepy.universes import Universe, Universes
 from montepy.transforms import Transforms
 import montepy
 import re as _re
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_object import MCNP_Object
+    from montepy.surfaces.surface import Surface
 
 _COMMENT_LINE_RE = _re.compile(r"^\s{0,4}[cC](\s|$)")
 
@@ -104,8 +111,8 @@ class MCNP_Problem:
         Universe: Universes,
     }
 
-    @args_checked
-    def __init__(self, destination: str | os.PathLike | io.TextIOBase = None):
+    @beartype
+    def __init__(self, destination: str | os.PathLike | io.TextIOBase | None = None):
         self._input_file = None
         if hasattr(destination, "read") and callable(getattr(destination, "read")):
             self._input_file = MCNP_InputFile.from_open_stream(destination)
@@ -215,8 +222,8 @@ class MCNP_Problem:
         return self._cells
 
     @cells.setter
-    @args_checked
-    def cells(self, cells: ty.Iterable[montepy.Cell] | Cells):
+    @beartype
+    def cells(self, cells: ty.Annotated[ty.Iterable[Cell], ty.every(Cell)] | Cells):
         if not isinstance(cells, Cells):
             cells = Cells(cells)
         if cells is self.cells:
@@ -273,7 +280,7 @@ class MCNP_Problem:
         return self._mcnp_version
 
     @mcnp_version.setter
-    @args_checked
+    @beartype
     def mcnp_version(self, version: ty.VersionType):
         """
         Parameters
@@ -299,8 +306,10 @@ class MCNP_Problem:
         return self._surfaces
 
     @surfaces.setter
-    @args_checked
-    def surfaces(self, surfs: ty.Iterable[montepy.Surface] | Surfaces):
+    @beartype
+    def surfaces(
+        self, surfs: ty.Annotated[ty.Iterable[Surface], ty.every(Surface)] | Surfaces
+    ):
         if not isinstance(surfs, Surfaces):
             surfs = Surfaces(surfs)
         surfs.link_to_problem(self)
@@ -320,8 +329,10 @@ class MCNP_Problem:
         return self._materials
 
     @materials.setter
-    @args_checked
-    def materials(self, mats: ty.Iterable[montepy.Material] | Materials):
+    @beartype
+    def materials(
+        self, mats: ty.Annotated[ty.Iterable[Material], ty.every(Material)] | Materials
+    ):
         if not isinstance(mats, Materials):
             mats = Materials(mats)
         mats.link_to_problem(self)
@@ -399,7 +410,7 @@ class MCNP_Problem:
         return self._title
 
     @title.setter
-    @args_checked
+    @beartype
     def title(self, title: str):
         """
         Parameters
@@ -430,7 +441,7 @@ class MCNP_Problem:
         """
         return self._transforms
 
-    @args_checked
+    @beartype
     def parse_input(
         self, check_input: bool = False, replace: bool = True, *, jit_parse: bool = True
     ):
@@ -602,7 +613,7 @@ class MCNP_Problem:
                     except (BrokenObjectLinkError, MalformedInputError) as e:
                         handle_error(e)
 
-    @args_checked
+    @beartype
     def remove_duplicate_surfaces(self, tolerance: ty.PositiveReal):
         """Finds duplicate surfaces in the problem, and remove them.
 
@@ -644,7 +655,7 @@ class MCNP_Problem:
             " as the children are automatically added with the cell."
         )
 
-    @args_checked
+    @beartype
     def write_problem(
         self, destination: str | os.PathLike | io.TextIOBase, overwrite: bool = False
     ):
@@ -669,7 +680,7 @@ class MCNP_Problem:
                 f"destination f{destination} is not a file path or writable object"
             )
 
-    @args_checked
+    @beartype
     def write_to_file(self, file_path: str | os.PathLike, overwrite: bool = False):
         """Writes the problem to a file.
 
@@ -792,12 +803,12 @@ class MCNP_Problem:
     def __repr__(self):
         return f"MCNP_Problem({repr(str(self._input_file))})"
 
-    @args_checked
+    @beartype
     def parse(
         self,
         input: str,
         append: bool = True,
-    ) -> montepy.mcnp_object.MCNP_Object:
+    ) -> MCNP_Object:
         """Parses the MCNP object given by the string, and links it adds it to this problem.
 
         This attempts to identify the input type by trying to parse it in the following order:

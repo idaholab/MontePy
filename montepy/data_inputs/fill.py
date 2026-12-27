@@ -1,7 +1,8 @@
-# Copyright 2024 - 2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 import itertools as it
 import numpy as np
+import numpy.typing as npt
 
 import montepy
 from montepy.utilities import *
@@ -284,8 +285,8 @@ class Fill(CellModifierInput):
 
     @universe.setter
     @needs_full_cst
-    @args_checked
-    def universe(self, value: Universe = None):
+    @beartype
+    def universe(self, value: Universe | None = None):
         if self.multiple_universes:
             raise ValueError(
                 "A single universe can only be set when multiple_universes is False."
@@ -304,7 +305,7 @@ class Fill(CellModifierInput):
 
     @property
     @needs_full_ast
-    def universes(self) -> np.ndarray[Universe]:
+    def universes(self) -> npt.NDArray[np.object_]:
         """The universes that this cell will be filled with in a lattice.
 
         Only returns a value when :func:`multiple_universes` is true, otherwise none.
@@ -393,13 +394,18 @@ class Fill(CellModifierInput):
 
     @universes.setter
     @needs_full_cst
-    @args_checked
-    def universes(self, value: np.ndarray[Universe | ty.NonNegativeInt] = None):
+    @beartype
+    def universes(
+        self, value: npt.NDArray[np.object_] | npt.NDArray[np.integer] | None = None
+    ):
         if value is None:
             self.multiple_universes = False
             self.universe = None
             self._universes = None
             return
+
+        if not all(isinstance(v, (Universe, ty.Integral)) for v in value.flat):
+            raise TypeError("universes must contain only Universes or integers")
 
         if value.ndim <= 2:
             for _ in range(3 - value.ndim):
@@ -454,7 +460,7 @@ class Fill(CellModifierInput):
         deletable=True,
     )
     @needs_full_ast
-    def min_index(self) -> np.ndarray[ty.Integral]:
+    def min_index(self) -> npt.NDArray[np.integer]:
         """The minimum indices of the matrix in each dimension.
 
         For the order of the indices see: ``DIMENSIONS``.
@@ -473,7 +479,7 @@ class Fill(CellModifierInput):
         deletable=True,
     )
     @needs_full_ast
-    def max_index(self) -> np.ndarray[ty.Integral]:
+    def max_index(self) -> npt.NDArray[np.integer]:
         """The maximum indices of the matrix in each dimension.
 
         For the order of the indices see: ``DIMENSIONS``.
@@ -499,7 +505,7 @@ class Fill(CellModifierInput):
 
     @multiple_universes.setter
     @needs_full_cst
-    @args_checked
+    @beartype
     def multiple_universes(self, value: bool):
         self._multi_universe = value
         if not value:
@@ -519,7 +525,7 @@ class Fill(CellModifierInput):
 
     @property
     @needs_full_ast
-    def old_universe_numbers(self) -> np.ndarray[int]:
+    def old_universe_numbers(self) -> npt.NDArray[np.integer]:
         """The numbers of the universes that this is filled by taken from the input.
 
         Returns
@@ -567,7 +573,7 @@ class Fill(CellModifierInput):
 
     @prop_pointer_from_problem("_transform", "old_transform_number", "transforms")
     @needs_full_ast
-    def transform(self) -> montepy.Transform:
+    def transform(self) -> Transform:
         """The transform for this fill (if any).
 
         Returns
@@ -579,8 +585,8 @@ class Fill(CellModifierInput):
 
     @transform.setter
     @needs_full_cst
-    @args_checked
-    def transform(self, value: Transform = None):
+    @beartype
+    def transform(self, value: Transform | None = None):
         self._transform = value
         if value is not None:
             self._hidden_transform = value.hidden_transform
@@ -605,7 +611,7 @@ class Fill(CellModifierInput):
         """
         pass
 
-    @args_checked
+    @beartype
     def merge(self, other: Fill):
         raise MalformedInputError(
             other._input, "Cannot have two lattice inputs for the problem"

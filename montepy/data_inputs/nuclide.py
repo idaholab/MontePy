@@ -1,6 +1,7 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 
+from beartype.vale import Is
 from montepy.utilities import *
 from montepy.constants import MAX_ATOMIC_SYMBOL_LENGTH
 from montepy._singleton import SingletonGroup
@@ -13,7 +14,7 @@ import montepy.types as ty
 from functools import total_ordering
 import re
 
-MetaState = ty.Annotated[ty.Integral, ty.greater_than(0, True), ty.less_than(5)]
+MetaState = ty.Annotated[ty.Integral, Is[ty.greater_than(0, True)], Is[ty.less_than(5)]]
 
 DEFAULT_NUCLIDE_WIDTH = 11
 """How many characters wide a nuclide with spacing should be."""
@@ -74,7 +75,7 @@ class Library(SingletonGroup):
     }
     _LIBRARY_RE = re.compile(r"(\d{2,3})[a-z]?([a-z])", re.I)
 
-    @args_checked
+    @beartype
     def __init__(self, library: str):
         self._lib_type = None
         self._suffix = ""
@@ -153,7 +154,7 @@ class Library(SingletonGroup):
     def __hash__(self):
         return hash(self._library.upper())
 
-    @args_checked
+    @beartype
     def __eq__(self, other: str | Library):
         if not isinstance(other, type(self)):
             return self.library.upper() == other.upper()
@@ -169,7 +170,7 @@ class Library(SingletonGroup):
     def __repr__(self):
         return f"Library('{self.library}')"
 
-    @args_checked
+    @beartype
     def __lt__(self, other: str | Library):
         if isinstance(other, str):
             other = Library(other)
@@ -219,7 +220,7 @@ class Nucleus(SingletonGroup):
 
     __slots__ = "_element", "_A", "_meta_state"
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         element: Element,
@@ -315,7 +316,7 @@ class Nucleus(SingletonGroup):
     def __hash__(self):
         return hash((self.element, self.A, self.meta_state))
 
-    @args_checked
+    @beartype
     def __eq__(self, other: Nucleus):
         # due to SingletonGroup
         return (
@@ -327,7 +328,7 @@ class Nucleus(SingletonGroup):
     def __reduce__(self):
         return (type(self), (self.element, self.A, self._meta_state))
 
-    @args_checked
+    @beartype
     def __lt__(self, other: Nucleus):
         return (self.Z, self.A, self.meta_state) < (other.Z, other.A, other.meta_state)
 
@@ -477,16 +478,16 @@ class Nuclide:
     }
     _STUPID_ZAID_SWAP = {95242: 95642, 95642: 95242}
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         name: NuclideLike = "",
-        element: Element = None,
-        Z: ty.PositiveInt = None,
+        element: Element | None = None,
+        Z: ty.PositiveInt | None = None,
         A: ty.NonNegativeInt = 0,
         meta_state: MetaState = 0,
         library: str = "",
-        node: ValueNode = None,
+        node: ValueNode | None = None,
     ):
         self._library = Library("")
         ZAID = ""
@@ -544,7 +545,7 @@ class Nuclide:
         return ret
 
     @classmethod
-    @args_checked
+    @beartype
     def _parse_zaid(cls, ZAID: ty.PositiveInt) -> dict[str, object]:
         """Parses the ZAID fully including metastable isomers.
 
@@ -733,7 +734,7 @@ class Nuclide:
         return self.Z * _ZAID_A_ADDER + self.A
 
     @classmethod
-    @args_checked
+    @beartype
     def _parse_fancy_name(cls, identifier: NuclideLike):
         """Parses a fancy name that is a ZAID, a Symbol-A, or nucleus, nuclide, or element.
 
@@ -802,11 +803,11 @@ class Nuclide:
         suffix = f" ({self._library})" if str(self._library) else "()"
         return f"{self.element.symbol:>2}-{self.A:<3}{meta_suffix:<2}{suffix:>5}"
 
-    @args_checked
+    @beartype
     def __eq__(self, other: Nuclide):
         return self.nucleus == other.nucleus and self.library == other.library
 
-    @args_checked
+    @beartype
     def __lt__(self, other: Nuclide):
         return (self.nucleus, self.library) < (other.nucleus, other.library)
 

@@ -1,7 +1,8 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 from abc import ABC
 import itertools as it
+import collections.abc
 import re
 import typing
 import weakref
@@ -12,6 +13,11 @@ from montepy.numbered_mcnp_object import Numbered_MCNP_Object
 from montepy.exceptions import *
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 class NumberedObjectCollection(ABC):
@@ -144,12 +150,17 @@ class NumberedObjectCollection(ABC):
         the problem to link this collection to.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         obj_class: type,
-        objects: ty.Iterable[montepy.numbered_mcnp_object.Numbered_MCNP_Object] = None,
-        problem: montepy.MCNP_Problem = None,
+        objects: (
+            ty.Annotated[
+                ty.Iterable[Numbered_MCNP_Object], ty.every(Numbered_MCNP_Object)
+            ]
+            | None
+        ) = None,
+        problem: MCNP_Problem | None = None,
     ):
         self.__num_cache = {}
         assert issubclass(obj_class, Numbered_MCNP_Object)
@@ -161,7 +172,14 @@ class NumberedObjectCollection(ABC):
         if problem is not None:
             self._problem_ref = weakref.ref(problem)
         if objects:
+            # a generator can only be read once, and this is stored below
+            if not isinstance(objects, list):
+                objects = list(objects)
             for obj in objects:
+                if not isinstance(obj, Numbered_MCNP_Object):
+                    raise TypeError(
+                        f"objects must contain only numbered objects, not {obj!r}"
+                    )
                 if obj.number in self.__num_cache:
                     raise NumberConflictError(
                         (
@@ -174,9 +192,9 @@ class NumberedObjectCollection(ABC):
                     obj._link_to_collection(self)
             self._objects = objects
 
-    @args_checked
+    @beartype
     def link_to_problem(
-        self, problem: montepy.MCNP_Problem = None, *, deepcopy: bool = False
+        self, problem: MCNP_Problem | None = None, *, deepcopy: bool = False
     ):
         """Links the card to the parent problem for this card.
 
@@ -246,7 +264,7 @@ class NumberedObjectCollection(ABC):
             self.__num_cache[obj.number] = obj
             yield obj.number
 
-    @args_checked
+    @beartype
     def check_number(self, number: ty.NonNegativeInt):
         """Checks if the number is already in use, and if so raises an error.
 
@@ -295,7 +313,7 @@ class NumberedObjectCollection(ABC):
 
     def get_by_comment(
         self, searcher: str | re.Pattern
-    ) -> typing.Generator[Numbered_MCNP_Object, None, None]:
+    ) -> collections.abc.Generator[Numbered_MCNP_Object, None, None]:
         """Yield all objects whose comments match the given text or pattern.
 
         The search is applied to each object's
@@ -359,7 +377,7 @@ class NumberedObjectCollection(ABC):
         """
         return self._objects[:]
 
-    @args_checked
+    @beartype
     def pop(self, pos: ty.Integral = -1):
         """Pop the final items off of the collection
 
@@ -382,9 +400,12 @@ class NumberedObjectCollection(ABC):
         self._objects.clear()
         self.__num_cache.clear()
 
-    @args_checked
+    @beartype
     def extend(
-        self, other_list: ty.Iterable[montepy.numbered_mcnp_object.Numbered_MCNP_Object]
+        self,
+        other_list: ty.Annotated[
+            ty.Iterable[Numbered_MCNP_Object], ty.every(Numbered_MCNP_Object)
+        ],
     ):
         """Extends this collection with another list.
 
@@ -398,6 +419,8 @@ class NumberedObjectCollection(ABC):
         NumberConflictError
             if these items conflict with existing elements.
         """
+        # this is looped over twice, and a generator can only be read once
+        other_list = list(other_list)
         # this is the optimized version to get all numbers
         if self._problem:
             nums = set(self.__num_cache)
@@ -417,7 +440,7 @@ class NumberedObjectCollection(ABC):
         for obj in other_list:
             self.__internal_append(obj)
 
-    def remove(self, delete: montepy.numbered_mcnp_object.Numbered_MCNP_Object):
+    def remove(self, delete: Numbered_MCNP_Object):
         """Removes the given object from the collection.
 
         Parameters
@@ -435,9 +458,11 @@ class NumberedObjectCollection(ABC):
         else:
             raise KeyError(f"This object is not in this collection")
 
-    @args_checked
+    @beartype
     def clone(
-        self, starting_number: ty.PositiveInt = None, step: ty.PositiveInt = None
+        self,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Create a new instance of this collection, with all new independent
         objects with new numbers.
@@ -479,7 +504,7 @@ class NumberedObjectCollection(ABC):
     @make_prop_pointer(
         "_start_num",
         ty.Integral,
-        validator=lambda _, x: ty.positive("starting_number", "starting_number", x),
+        validator=lambda _, x: ty.positive(x),
     )
     def starting_number(self):
         """The starting number to use when an object is cloned.
@@ -491,9 +516,7 @@ class NumberedObjectCollection(ABC):
         """
         pass
 
-    @make_prop_pointer(
-        "_step", ty.Integral, validator=lambda _, x: ty.positive("step", "step", x)
-    )
+    @make_prop_pointer("_step", ty.Integral, validator=lambda _, x: ty.positive(x))
     def step(self):
         """The step size to use to find a valid number during cloning.
 
@@ -658,7 +681,7 @@ class NumberedObjectCollection(ABC):
             raise TypeError(f"object being appended must be of type: {self._obj_class}")
         self.__internal_append(obj, **kwargs)
 
-    @args_checked
+    @beartype
     def append_renumber(self, obj, step: ty.PositiveInt = 1):
         """Appends the object, but will renumber the object if collision occurs.
 
@@ -696,10 +719,12 @@ class NumberedObjectCollection(ABC):
 
         return number
 
-    @args_checked
+    @beartype
     def extend_renumber(
         self,
-        other_list: ty.Iterable[montepy.numbered_mcnp_object.Numbered_MCNP_Object],
+        other_list: ty.Annotated[
+            ty.Iterable[Numbered_MCNP_Object], ty.every(Numbered_MCNP_Object)
+        ],
         step: ty.PositiveInt = 1,
     ):
         """Extends the collection with the given list, renumbering objects that have conflicts.
@@ -726,9 +751,11 @@ class NumberedObjectCollection(ABC):
 
             self.append(obj)  # After loop all objects are added i.e extended
 
-    @args_checked
+    @beartype
     def request_number(
-        self, start_num: ty.PositiveInt = None, step: ty.PositiveInt = None
+        self,
+        start_num: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Requests a new available number.
 
@@ -780,7 +807,7 @@ class NumberedObjectCollection(ABC):
         self._last_assigned_number = number
         return number
 
-    @args_checked
+    @beartype
     def next_number(self, step: ty.PositiveInt = 1):
         """Get the next available number, based on the maximum number.
 
@@ -833,7 +860,7 @@ class NumberedObjectCollection(ABC):
         # obj_class is always implemented in child classes.
         return type(self)(numbered_objects)
 
-    @args_checked
+    @beartype
     def __getitem__(self, i: slice | ty.Integral):
         if isinstance(i, slice):
             return self.__get_slice(i)
@@ -842,12 +869,12 @@ class NumberedObjectCollection(ABC):
             raise KeyError(f"Object with number {i} not found in {type(self)}")
         return ret
 
-    @args_checked
+    @beartype
     def __delitem__(self, idx: ty.Integral):
         obj = self[idx]
         self.__internal_delete(obj)
 
-    @args_checked
+    @beartype
     def __setitem__(self, key: ty.Integral, newvalue):
         self.append(newvalue)
 
@@ -1148,7 +1175,7 @@ class NumberedObjectCollection(ABC):
         self ^= other
         return self
 
-    def discard(self, obj: montepy.numbered_mcnp_object.Numbered_MCNP_Object):
+    def discard(self, obj: Numbered_MCNP_Object):
         """Remove the object from the collection if it is present.
 
         .. versionadded:: 1.0.0
@@ -1180,7 +1207,7 @@ class NumberedObjectCollection(ABC):
         """
         return self.__num_cache.get(i, default)
 
-    def keys(self) -> typing.Generator[int, None, None]:
+    def keys(self) -> collections.abc.Generator[int, None, None]:
         """Get iterator of the collection's numbers.
 
         Returns
@@ -1193,7 +1220,7 @@ class NumberedObjectCollection(ABC):
             self.__num_cache[o.number] = o
             yield o.number
 
-    def values(self) -> typing.Generator[Numbered_MCNP_Object, None, None]:
+    def values(self) -> collections.abc.Generator[Numbered_MCNP_Object, None, None]:
         """Get iterator of the collection's objects.
 
         Returns
@@ -1206,7 +1233,7 @@ class NumberedObjectCollection(ABC):
 
     def items(
         self,
-    ) -> typing.Generator[typing.Tuple[int, Numbered_MCNP_Object], None, None]:
+    ) -> collections.abc.Generator[tuple[int, Numbered_MCNP_Object], None, None]:
         """Get iterator of the collections (number, object) pairs.
 
         Returns
@@ -1256,7 +1283,7 @@ class NumberedDataObjectCollection(NumberedObjectCollection):
                 pass
         super().__init__(obj_class, objects, problem)
 
-    @args_checked
+    @beartype
     def _append_hook(self, obj, insert_in_data: bool = True):
         """Appends the given object to the end of this collection.
 

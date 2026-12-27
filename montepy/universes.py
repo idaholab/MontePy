@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 
 import montepy
@@ -6,6 +6,11 @@ from montepy.utilities import *
 from montepy.numbered_object_collection import NumberedObjectCollection
 from montepy.universe import Universe
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 class Universes(NumberedObjectCollection):
@@ -26,11 +31,11 @@ class Universes(NumberedObjectCollection):
     For examples see the ``NumberedObjectCollection`` :ref:`collect ex`.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        objects: ty.Iterable[Universe] = None,
-        problem: montepy.MCNP_Problem = None,
+        objects: ty.Annotated[ty.Iterable[Universe], ty.every(Universe)] | None = None,
+        problem: MCNP_Problem | None = None,
     ):
         super().__init__(Universe, objects, problem)
 

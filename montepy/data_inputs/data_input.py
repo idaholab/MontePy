@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 from abc import abstractmethod
 import copy
@@ -64,7 +64,11 @@ class DataInputAbstract(MCNP_Object):
     _JitParser = JitDataParser
 
     def __init__(
-        self, input: InitInput = None, fast_parse=False, *, jit_parse: bool = True
+        self,
+        input: InitInput | None = None,
+        fast_parse=False,
+        *,
+        jit_parse: bool = True,
     ):
         if not fast_parse:
             super().__init__(input, jit_parse=jit_parse)
@@ -176,7 +180,7 @@ class DataInputAbstract(MCNP_Object):
         pass
 
     @property
-    def particle_classifiers(self) -> list[montepy.Particle]:
+    def particle_classifiers(self) -> list[Particle]:
         """The particle class part of the input identifier as a parsed list.
 
         This is parsed from the input that was read.
@@ -379,13 +383,13 @@ class DataInput(DataInputAbstract):
 
     _KEYS_TO_PRESERVE = {"_prefix"}
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         *,
         fast_parse: bool = False,
-        prefix: str = None,
+        prefix: str | None = None,
         jit_parse: bool = True,
     ):
         # When re-initializing from full_parse(), _prefix is already set from the
@@ -454,12 +458,12 @@ class ForbiddenDataInput(DataInputAbstract):
         Parse the object just-in-time, when the information is actually needed, if True.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         fast_parse: bool = False,
-        prefix: str = None,
+        prefix: str | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -512,7 +516,7 @@ class ForbiddenDataInput(DataInputAbstract):
         when called.
     """
 
-    @args_checked
+    @beartype
     def format_for_mcnp_input(self, mcnp_version: ty.VersionType) -> list[str]:
         """Creates a list of strings representing this MCNP_Object that can be
         written to file.

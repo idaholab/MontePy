@@ -1,8 +1,7 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 
 from montepy.constants import BLANK_SPACE_CONTINUE
 from collections.abc import Callable
-from montepy._check_value import args_checked
 from montepy.exceptions import *
 import montepy.types as ty
 
@@ -12,9 +11,24 @@ import re
 """
 A package for helper universal utility functions
 """
+from beartype import beartype as _beartype, BeartypeConf as _BeartypeConf
+
+_BEARTYPE_CONF = _BeartypeConf(
+    violation_param_type=TypeError, violation_return_type=TypeError
+)
 
 
-@args_checked
+def beartype(obj):
+    """Type check ``obj`` with beartype, raising ``TypeError`` on violations.
+
+    Value predicates in :mod:`montepy.types` raise ``ValueError`` themselves.
+
+    .. versionadded:: 1.6.0
+    """
+    return _beartype(obj, conf=_BEARTYPE_CONF)
+
+
+@beartype
 def fortran_float(number_string: str | ty.Real):
     """Attempts to convert a FORTRAN formatted float string to a float.
 
@@ -47,7 +61,7 @@ def fortran_float(number_string: str | ty.Real):
             raise ValueError(f"Value Not parsable as float: {number_string}") from e
 
 
-@args_checked
+@beartype
 def is_comment(line: str):
     """Determines if the line is a ``C comment`` style comment.
 
@@ -236,9 +250,9 @@ def prop_pointer_from_problem(
     hidden_param: str,
     id_param: str,
     prob_collection_param: str,
-    types: tuple[type] = None,
-    base_type: type = None,
-    validator: Callable = None,
+    types: tuple[type] | None = None,
+    base_type: type | None = None,
+    validator: Callable | None = None,
     deletable: bool = False,
 ):
     """
@@ -303,9 +317,9 @@ def prop_pointer_collect_from_problem(
     ids_param: str,
     prob_collection_param: str,
     collect_type: type,
-    types: tuple[type] = None,
-    base_type: type = None,
-    validator: Callable = None,
+    types: tuple[type] | None = None,
+    base_type: type | None = None,
+    validator: Callable | None = None,
     deletable: bool = False,
 ):
     """

@@ -1,5 +1,6 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
+import numbers
 import warnings
 
 import montepy
@@ -7,6 +8,12 @@ from montepy.exceptions import *
 from montepy.numbered_object_collection import NumberedObjectCollection
 from montepy.utilities import *
 import montepy.types as ty
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.cell import Cell
+    from montepy.mcnp_problem import MCNP_Problem
 
 
 class Cells(NumberedObjectCollection):
@@ -35,11 +42,11 @@ class Cells(NumberedObjectCollection):
         the problem to link this collection to.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        cells: ty.Iterable[montepy.Cell] = None,
-        problem: montepy.MCNP_Problem = None,
+        cells: ty.Annotated[ty.Iterable[Cell], ty.every(Cell)] | None = None,
+        problem: MCNP_Problem | None = None,
         jit_parse: bool = True,
     ):
         self.__blank_modifiers = set()
@@ -75,11 +82,13 @@ class Cells(NumberedObjectCollection):
                 else:
                     raise e
 
-    @args_checked
+    @beartype
     def set_equal_importance(
         self,
         importance: ty.PositiveReal,
-        vacuum_cells: ty.Iterable[montepy.Cell | ty.PositiveInt] = tuple(),
+        vacuum_cells: ty.Annotated[
+            ty.Iterable[Cell | ty.PositiveInt], ty.every(Cell | ty.PositiveInt)
+        ] = tuple(),
     ):
         """Sets all cells except the vacuum cells to the same importance using :func:`montepy.data_inputs.importance.Importance.all`.
 
@@ -118,13 +127,13 @@ class Cells(NumberedObjectCollection):
         return self._volume.is_mcnp_calculated
 
     @allow_mcnp_volume_calc.setter
-    @args_checked
+    @beartype
     def allow_mcnp_volume_calc(self, value: bool):
         self._volume.is_mcnp_calculated = value
 
-    @args_checked
+    @beartype
     def link_to_problem(
-        self, problem: montepy.MCNP_Problem = None, *, deepcopy: bool = False
+        self, problem: MCNP_Problem | None = None, *, deepcopy: bool = False
     ):
         """Links the input to the parent problem for this input.
 
@@ -217,13 +226,13 @@ class Cells(NumberedObjectCollection):
                     ret += buf
         return ret
 
-    @args_checked
+    @beartype
     def clone(
         self,
         clone_material: bool = False,
         clone_region: bool = False,
-        starting_number: ty.PositiveInt = None,
-        step: ty.PositiveInt = None,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Create a new instance of this collection, with all new independent
         objects with new numbers.

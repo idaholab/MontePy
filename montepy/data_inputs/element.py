@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 
 from montepy.utilities import *
@@ -29,7 +29,7 @@ class Element(SingletonGroup):
 
     __slots__ = "_Z"
 
-    @args_checked
+    @beartype
     def __init__(self, Z: ty.PositiveInt):
         self._Z = Z
         if Z not in self.__Z_TO_SYMBOL:
@@ -84,7 +84,7 @@ class Element(SingletonGroup):
         return (type(self), (self.Z,))
 
     @classmethod
-    @args_checked
+    @beartype
     def get_by_symbol(cls, symbol: str) -> Element:
         """Get an element by it's symbol.
 
@@ -107,7 +107,7 @@ class Element(SingletonGroup):
             raise UnknownElement(f"The symbol: {symbol}")
 
     @classmethod
-    @args_checked
+    @beartype
     def get_by_name(cls, name: str) -> Element:
         """Get an element by it's name.
 

@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
 import collections
 import copy
@@ -207,7 +207,7 @@ class Importance(CellModifierInput):
         if self.in_cell_block:
             return self.set_in_cell_block
 
-    @args_checked
+    @beartype
     def merge(self, other: Importance):
         # ensure all parsed or none are parsed
         if not self.fully_parsed:
@@ -264,7 +264,7 @@ class Importance(CellModifierInput):
         return value in self._particle_importances
 
     @needs_full_ast
-    @args_checked
+    @beartype
     def __getitem__(self, particle: Particle):
         self._check_particle_in_problem(particle)
         try:
@@ -274,7 +274,7 @@ class Importance(CellModifierInput):
             return self._DEFAULT_IMP
 
     @needs_full_cst
-    @args_checked
+    @beartype
     def __setitem__(self, particle: Particle, value: ty.NonNegativeReal):
         self._check_particle_in_problem(particle)
         if particle not in self._particle_importances:
@@ -283,7 +283,7 @@ class Importance(CellModifierInput):
         self._particle_importances[particle]["data"][0].value = value
 
     @needs_full_cst
-    @args_checked
+    @beartype
     def __delitem__(self, particle: Particle):
         del self._particle_importances[particle]
 
@@ -404,7 +404,7 @@ class Importance(CellModifierInput):
 
     @all.setter
     @needs_full_cst
-    @args_checked
+    @beartype
     def all(self, value: ty.NonNegativeReal):
         value = float(value)
         self._explicitly_set = True

@@ -14,6 +14,12 @@ import montepy.types as ty
 from montepy.utilities import *
 
 import warnings
+from typing import TYPE_CHECKING
+
+# circular imports: montepy/__init__.py binds these names at runtime for beartype
+if TYPE_CHECKING:
+    from montepy.cell import Cell
+    from montepy.surfaces.surface import Surface
 
 
 class HalfSpace:
@@ -84,13 +90,13 @@ class HalfSpace:
         the node this was parsed from.
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
         left: HalfSpace,
         operator: Operator,
-        right: HalfSpace = None,
-        node: GeometryTree = None,
+        right: HalfSpace | None = None,
+        node: GeometryTree | None = None,
     ):
         if right is None and operator not in {Operator.COMPLEMENT, Operator.GROUP}:
             raise ValueError(f"Both sides required for: {operator}")
@@ -112,7 +118,7 @@ class HalfSpace:
         return self._left
 
     @left.setter
-    @args_checked
+    @beartype
     def left(self, value: HalfSpace):
         self._set_side("_left", value)
 
@@ -128,7 +134,7 @@ class HalfSpace:
         return self._right
 
     @right.setter
-    @args_checked
+    @beartype
     def right(self, value: HalfSpace):
         self._set_side("_right", value)
 
@@ -181,7 +187,7 @@ class HalfSpace:
         pass
 
     @staticmethod
-    @args_checked
+    @beartype
     def parse_input_node(node: GeometryTree) -> HalfSpace:
         """Parses the given syntax node as a half_space.
 
@@ -277,14 +283,14 @@ class HalfSpace:
         if problem:
             self._cell._add_children_objs(problem)
 
-    @args_checked
+    @beartype
     def remove_duplicate_surfaces(
         self,
         deleting_dict: dict[
             int,
             tuple[
-                montepy.surfaces.Surface | montepy.Cell,
-                montepy.surfaces.Surface | montepy.Cell,
+                Surface | Cell,
+                Surface | Cell,
             ],
         ],
     ):
@@ -317,8 +323,8 @@ class HalfSpace:
 
     def replace(
         self,
-        old_divider: montepy.Surface | montepy.Cell,
-        new_divider: montepy.Surface | montepy.Cell,
+        old_divider: Surface | Cell,
+        new_divider: Surface | Cell,
     ) -> None:
         if not isinstance(
             old_divider, (montepy.surfaces.surface.Surface, montepy.Cell)
@@ -557,7 +563,7 @@ class HalfSpace:
             index = midpoint - total_len
             operator_node._nodes[i] = node[:index] + ":" + node[index + 1 :]
 
-    @args_checked
+    @beartype
     def __iand__(self, other: HalfSpace):
         if not isinstance(other, HalfSpace):
             raise TypeError(f"Right hand side must be HalfSpace. {other} given.")
@@ -569,7 +575,7 @@ class HalfSpace:
             return (~self.left) & other
         return self & other
 
-    @args_checked
+    @beartype
     def __ior__(self, other: HalfSpace):
         if not isinstance(other, HalfSpace):
             raise TypeError(f"Right hand side must be HalfSpace. {other} given.")
@@ -581,11 +587,11 @@ class HalfSpace:
             return (~self.left) | other
         return self | other
 
-    @args_checked
+    @beartype
     def __and__(self, other: HalfSpace):
         return HalfSpace(self, Operator.INTERSECTION, other)
 
-    @args_checked
+    @beartype
     def __or__(self, other: HalfSpace):
         return HalfSpace(self, Operator.UNION, other)
 
@@ -648,7 +654,7 @@ class HalfSpace:
         if self.right is not None:
             yield from iter(self.right)
 
-    @args_checked
+    @beartype
     def __eq__(self, other: HalfSpace):
         # don't allow subclassing on right side
         if self.operator != other.operator:
@@ -688,7 +694,7 @@ class HalfSpace:
             self.node.format().strip(), mcnp_version, True
         )
 
-    def mcnp_str(self, mcnp_version: tuple[int, int, int] = None) -> str:
+    def mcnp_str(self, mcnp_version: tuple[int, int, int] | None = None) -> str:
         """Returns a string of this geometry as it would appear in a cell definition.
 
         .. versionadded:: 1.6.0
@@ -798,13 +804,13 @@ class UnitHalfSpace(HalfSpace):
         the node if any this UnitHalfSpace was built from
     """
 
-    @args_checked
+    @beartype
     def __init__(
         self,
-        divider: ty.PositiveInt | montepy.Cell | montepy.Surface,
+        divider: ty.PositiveInt | Cell | Surface,
         side: bool,
         is_cell: bool,
-        node: ValueNode = None,
+        node: ValueNode | None = None,
     ):
         self._divider = divider
         self._side = side
@@ -813,7 +819,7 @@ class UnitHalfSpace(HalfSpace):
         self._cell = None
 
     @property
-    def divider(self) -> ty.PositiveInt | montepy.Cell | montepy.Surface:
+    def divider(self) -> ty.PositiveInt | Cell | Surface:
         """The divider this UnitHalfSpace is based on.
 
         Returns
@@ -825,8 +831,8 @@ class UnitHalfSpace(HalfSpace):
 
     # done manually to avoid circular imports
     @divider.setter
-    @args_checked
-    def divider(self, div: montepy.Cell | montepy.Surface):
+    @beartype
+    def divider(self, div: Cell | Surface):
         if self.is_cell != isinstance(div, montepy.Cell):
             raise TypeError("Divider type must match with is_cell")
         self._divider = div
@@ -896,7 +902,7 @@ class UnitHalfSpace(HalfSpace):
         return self.is_cell or self._side
 
     @staticmethod
-    @args_checked
+    @beartype
     def parse_input_node(node: ValueNode, is_cell: bool = False) -> UnitHalfSpace:
         """Parses the given syntax node as a UnitHalfSpace.
 
@@ -991,12 +997,12 @@ class UnitHalfSpace(HalfSpace):
             return (cell_cont(self._divider), surf_cont())
         return (cell_cont(), surf_cont(self._divider))
 
-    @args_checked
+    @beartype
     def remove_duplicate_surfaces(
         self,
         deleting_dict: dict[
             int,
-            tuple[montepy.surfaces.surface.Surface, montepy.surfaces.surface.Surface],
+            tuple[Surface, Surface],
         ],
     ):
         """Updates old surface numbers to prepare for deleting surfaces.

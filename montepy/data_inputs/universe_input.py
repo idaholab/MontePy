@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 import itertools
 
 import montepy
@@ -204,7 +204,7 @@ class UniverseInput(CellModifierInput):
 
     @not_truncated.setter
     @needs_full_cst
-    @args_checked
+    @beartype
     def not_truncated(self, value: bool):
         self._not_truncated = value
 

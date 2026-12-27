@@ -1,4 +1,4 @@
-# Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 """MontePy is a library for reading, editing, and writing MCNP input files.
 
 This creates a semantic understanding of the MCNP input file.
@@ -7,7 +7,6 @@ start by running montepy.read_input().
 You will receive an MCNP_Problem object that you will interact with.
 """
 
-from . import _check_value
 from . import types
 from . import data_inputs
 from . import input_parser
@@ -75,3 +74,38 @@ if not sys.warnoptions:
 
     warnings.simplefilter("default")  # Change the filter in this process
     os.environ["PYTHONWARNINGS"] = "default"  # Also affect subprocesses
+
+
+def _bind_forward_references():
+    """Bind names that modules can only import under ``TYPE_CHECKING``.
+
+    beartype looks up a forward reference in the module that uses it, so these
+    must exist there once every module has been imported.
+    """
+    cell.LatticeType = data_inputs.lattice.LatticeType
+    cell.MCNP_Problem = mcnp_problem.MCNP_Problem
+    cells.Cell = cell.Cell
+    cells.MCNP_Problem = mcnp_problem.MCNP_Problem
+    data_inputs.cell_modifier.MCNP_Problem = mcnp_problem.MCNP_Problem
+    data_inputs.data_parser.InitInput = mcnp_object.InitInput
+    data_inputs.data_parser.MCNP_Problem = mcnp_problem.MCNP_Problem
+    data_inputs.material.Cell = cell.Cell
+    data_inputs.thermal_scattering.Material = data_inputs.material.Material
+    materials.Library = data_inputs.nuclide.Library
+    materials.LibraryType = particle.LibraryType
+    materials.MCNP_Problem = mcnp_problem.MCNP_Problem
+    materials.ThermalScatteringLaw = data_inputs.thermal_scattering.ThermalScatteringLaw
+    mcnp_object.MCNP_Problem = mcnp_problem.MCNP_Problem
+    mcnp_problem.MCNP_Object = mcnp_object.MCNP_Object
+    mcnp_problem.Surface = surfaces.surface.Surface
+    numbered_object_collection.MCNP_Problem = mcnp_problem.MCNP_Problem
+    surface_collection.MCNP_Problem = mcnp_problem.MCNP_Problem
+    surfaces.half_space.Cell = cell.Cell
+    surfaces.half_space.Surface = surfaces.surface.Surface
+    surfaces.surface.Surfaces = surface_collection.Surfaces
+    transforms.MCNP_Problem = mcnp_problem.MCNP_Problem
+    universe.Cell = cell.Cell
+    universes.MCNP_Problem = mcnp_problem.MCNP_Problem
+
+
+_bind_forward_references()
