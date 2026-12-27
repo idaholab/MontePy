@@ -59,7 +59,7 @@ pub mod syntax_node {
         fn format(&self, tolerances: Tolerances) -> Formatted;
     }
 
-    #[derive(Clone, Debug, Serialize, Deserialize)]
+    #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     pub struct SyntaxNode {
         #[serde(with = "indexmap::map::serde_seq")]
         _nodes: IndexMap<String, SyntaxNodeEnum>,
@@ -126,7 +126,7 @@ mod test {
     fn syntax_node_skips_unset_values() {
         let value = |text: &str| {
             let token = StrSpan::new(&Arc::from(text), 0, text.len());
-            SyntaxNodeEnum::ValueNode(ValueNode::new_as_i64(token, None, false))
+            SyntaxNodeEnum::ValueNode(ValueNode::new_as_i64(token, Some(PaddingNode::default()), false).unwrap())
         };
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
         let tree = SyntaxNode::new(
