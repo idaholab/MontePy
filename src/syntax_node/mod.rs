@@ -117,14 +117,14 @@ pub mod syntax_node {
     }
 
     #[pyclass(name = "ValueNodeRust")]
-    pub struct ValueNodeWrap(ValueNode);
+    pub struct ValueNodeWrap(Shared<ValueNode>);
 
     #[pymethods]
     impl ValueNodeWrap {
         #[new]
         #[pyo3(signature=(token, token_type, padding=None, never_pad=false))]
         pub fn new(
-            token: Option<String>,
+            token: Option<&str>,
             token_type: Bound<'_, PyType>,
             padding: Option<PyRef<'_, PaddingNodeWrap>>,
             never_pad: bool,
@@ -145,21 +145,59 @@ pub mod syntax_node {
                         panic!("Only int, float, and str are allowed types.")
                     };
                     match padding {
-                        None => Ok(Self(ValueNode::blank(kind, never_pad))),
-                        Some(pad) => Ok(Self(ValueNode::new_from_value(
+                        None => Ok(Self::wrap(ValueNode::blank(kind, never_pad))),
+                        Some(ref pad) => Ok(Self::wrap(ValueNode::new_from_value(
                             kind,
-                            Some(pad.0),
+                            Self::rewrap_pad(padding),
                             never_pad,
                         )?)),
                     }
-                },
-                Some(token) => Ok(Self(ValueNode::blank(ValueType::Int(None), never_pad)))
+                }
+                Some(token) => {
+                    if token_type.is(&py_int) {
+                        Ok(Self::wrap(ValueNode::new_as_i64(
+                            whole_span(token),
+                            Self::rewrap_pad(padding),
+                            never_pad,
+                        )?))
+                    } else if token_type.is(&py_float) {
+                        Ok(Self::wrap(ValueNode::new_as_f64(
+                            whole_span(token),
+                            Self::rewrap_pad(padding),
+                            never_pad,
+                        )?))
+                    } else if token_type.is(&py_str) {
+                        Ok(Self::wrap(ValueNode::new_as_str(
+                            whole_span(token),
+                            Self::rewrap_pad(padding),
+                            never_pad,
+                        )))
+                    } else {
+                        panic!("Only int, float, and str are allowed types.")
+                    }
+                }
+            }
+        }
+    }
+
+    fn whole_span(text: &str) -> StrSpan {
+        StrSpan::new(&Arc::from(text), 0, text.len())
+    }
+
+    impl ValueNodeWrap {
+        fn wrap(node: ValueNode) -> Self {
+            Self(Arc::<Mutex<ValueNode>>::new(Mutex::new(node)))
+        }
+        fn rewrap_pad(node: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
+            match node {
+                Some(node) => Some(node.0.clone()),
+                None => None,
             }
         }
     }
 
     #[pyclass(name = "PaddingNodeRust")]
-    pub struct PaddingNodeWrap(PaddingNode);
+    pub struct PaddingNodeWrap(Shared<PaddingNode>);
 }
 
 #[cfg(test)]
