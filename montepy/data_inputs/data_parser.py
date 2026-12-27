@@ -36,7 +36,7 @@ VERBOTEN = {"de", "sdef", "fmesh"}
 
 def parse_data(
     input: montepy.mcnp_object.InitInput,
-    problem: montepy.MCNP_Problem = None,
+    problem: montepy.MCNP_Problem | None = None,
     *,
     jit_parse: bool = True,
 ):

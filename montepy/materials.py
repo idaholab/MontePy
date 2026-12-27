@@ -45,7 +45,9 @@ class Materials(NumberedDataObjectCollection):
 
     @args_checked
     def __init__(
-        self, objects: list[Material] = None, problem: montepy.MCNP_Problem = None
+        self,
+        objects: list[Material] | None = None,
+        problem: montepy.MCNP_Problem | None = None,
     ):
         super().__init__(Material, objects, problem)
         self._tsl_queue = {}
@@ -264,8 +266,8 @@ class Materials(NumberedDataObjectCollection):
         self,
         materials: list[Material],
         fractions: list[ty.NonNegativeReal],
-        starting_number: ty.PositiveInt = None,
-        step: ty.PositiveInt = None,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ) -> Material:
         """Mix the given materials in the provided fractions to create a new material.
 

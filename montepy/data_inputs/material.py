@@ -57,7 +57,7 @@ class _DefaultLibraries:
         self._parent = weakref.ref(parent_mat)
 
     @args_checked
-    def __getitem__(self, key: str | LibraryType) -> Library:
+    def __getitem__(self, key: str | LibraryType) -> Library | None:
         key = self._validate_key(key)
         try:
             return Library(self._libraries[key]["data"].value)
@@ -317,7 +317,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
     def __init__(
         self,
         input: InitInput = "",
-        number: ty.PositiveInt = None,
+        number: ty.PositiveInt | None = None,
         *,
         jit_parse: bool = True,
         **kwargs,
@@ -882,7 +882,9 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
     @staticmethod
     @args_checked
-    def _promote_nuclide(nuclide: NuclideLike, strict: bool) -> Nuclide:
+    def _promote_nuclide(
+        nuclide: NuclideLike, strict: bool
+    ) -> Nuclide | Nucleus | Element:
         if isinstance(nuclide, (str, ty.Integral)):
             nuclide = Nuclide(nuclide)
         # treat elemental as element
@@ -895,7 +897,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
     def _contains_arb(
         self,
         *nuclides: NuclideLike,
-        bool_func: co.abc.Callable[co.abc.Iterable[bool]] = None,
+        bool_func: co.abc.Callable[co.abc.Iterable[bool]] | None = None,
         threshold: float = 0.0,
         strict: bool = False,
     ) -> bool:
@@ -1128,11 +1130,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
     @needs_full_ast
     def find(
         self,
-        name: NuclideLike = None,
-        element: Element | str | ty.Integral | slice = None,
-        A: ty.PositiveInt | slice = None,
-        meta_state: MetaState | slice = None,
-        library: str | slice = None,
+        name: NuclideLike | None = None,
+        element: Element | str | ty.Integral | slice | None = None,
+        A: ty.PositiveInt | slice | None = None,
+        meta_state: MetaState | slice | None = None,
+        library: str | slice | None = None,
         strict: bool = False,
     ) -> Generator[tuple[ty.Integral, tuple[Nuclide, ty.Real]], None, None]:
         """Finds all components that meet the given criteria.
@@ -1286,11 +1288,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
     @needs_full_ast
     def find_vals(
         self,
-        name: str = None,
-        element: Element | str | ty.PositiveInt | slice = None,
-        A: ty.PositiveInt | slice = None,
-        meta_state: MetaState | slice = None,
-        library: str | slice = None,
+        name: str | None = None,
+        element: Element | str | ty.PositiveInt | slice | None = None,
+        A: ty.PositiveInt | slice | None = None,
+        meta_state: MetaState | slice | None = None,
+        library: str | slice | None = None,
         strict: bool = False,
     ) -> Generator[ty.Real, None, None]:
         """A wrapper for :func:`find` that only returns the fractions of the components.

@@ -148,8 +148,10 @@ class NumberedObjectCollection(ABC):
     def __init__(
         self,
         obj_class: type,
-        objects: ty.Iterable[montepy.numbered_mcnp_object.Numbered_MCNP_Object] = None,
-        problem: montepy.MCNP_Problem = None,
+        objects: (
+            ty.Iterable[montepy.numbered_mcnp_object.Numbered_MCNP_Object] | None
+        ) = None,
+        problem: montepy.MCNP_Problem | None = None,
     ):
         self.__num_cache = {}
         assert issubclass(obj_class, Numbered_MCNP_Object)
@@ -176,7 +178,7 @@ class NumberedObjectCollection(ABC):
 
     @args_checked
     def link_to_problem(
-        self, problem: montepy.MCNP_Problem = None, *, deepcopy: bool = False
+        self, problem: montepy.MCNP_Problem | None = None, *, deepcopy: bool = False
     ):
         """Links the card to the parent problem for this card.
 
@@ -437,7 +439,9 @@ class NumberedObjectCollection(ABC):
 
     @args_checked
     def clone(
-        self, starting_number: ty.PositiveInt = None, step: ty.PositiveInt = None
+        self,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Create a new instance of this collection, with all new independent
         objects with new numbers.
@@ -728,7 +732,9 @@ class NumberedObjectCollection(ABC):
 
     @args_checked
     def request_number(
-        self, start_num: ty.PositiveInt = None, step: ty.PositiveInt = None
+        self,
+        start_num: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Requests a new available number.
 

@@ -285,7 +285,7 @@ class Fill(CellModifierInput):
     @universe.setter
     @needs_full_cst
     @args_checked
-    def universe(self, value: Universe = None):
+    def universe(self, value: Universe | None = None):
         if self.multiple_universes:
             raise ValueError(
                 "A single universe can only be set when multiple_universes is False."
@@ -394,7 +394,7 @@ class Fill(CellModifierInput):
     @universes.setter
     @needs_full_cst
     @args_checked
-    def universes(self, value: np.ndarray[Universe | ty.NonNegativeInt] = None):
+    def universes(self, value: np.ndarray[Universe | ty.NonNegativeInt] | None = None):
         if value is None:
             self.multiple_universes = False
             self.universe = None
@@ -580,7 +580,7 @@ class Fill(CellModifierInput):
     @transform.setter
     @needs_full_cst
     @args_checked
-    def transform(self, value: Transform = None):
+    def transform(self, value: Transform | None = None):
         self._transform = value
         if value is not None:
             self._hidden_transform = value.hidden_transform

@@ -236,9 +236,9 @@ def prop_pointer_from_problem(
     hidden_param: str,
     id_param: str,
     prob_collection_param: str,
-    types: tuple[type] = None,
-    base_type: type = None,
-    validator: Callable = None,
+    types: tuple[type] | None = None,
+    base_type: type | None = None,
+    validator: Callable | None = None,
     deletable: bool = False,
 ):
     """
@@ -303,9 +303,9 @@ def prop_pointer_collect_from_problem(
     ids_param: str,
     prob_collection_param: str,
     collect_type: type,
-    types: tuple[type] = None,
-    base_type: type = None,
-    validator: Callable = None,
+    types: tuple[type] | None = None,
+    base_type: type | None = None,
+    validator: Callable | None = None,
     deletable: bool = False,
 ):
     """

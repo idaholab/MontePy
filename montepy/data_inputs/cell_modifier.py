@@ -67,12 +67,12 @@ class CellModifierInput(DataInputAbstract):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         in_cell_block: bool = False,
-        key: str = None,
-        value: syntax_node.SyntaxNode = None,
+        key: str | None = None,
+        value: syntax_node.SyntaxNode | None = None,
         *,
-        problem: montepy.MCNP_Problem = None,
+        problem: montepy.MCNP_Problem | None = None,
         jit_parse: bool = True,
         **kwargs,
     ):
@@ -499,7 +499,7 @@ class CellModifierInput(DataInputAbstract):
         return self._input.input_lines
 
     @args_checked
-    def mcnp_str(self, mcnp_version: ty.VersionType = None) -> str:
+    def mcnp_str(self, mcnp_version: ty.VersionType | None = None) -> str:
         """Returns a string of this input as it would appear in an MCNP input file.
 
         ..versionadded:: 1.0.0

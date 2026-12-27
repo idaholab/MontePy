@@ -29,8 +29,8 @@ class Universes(NumberedObjectCollection):
     @args_checked
     def __init__(
         self,
-        objects: ty.Iterable[Universe] = None,
-        problem: montepy.MCNP_Problem = None,
+        objects: ty.Iterable[Universe] | None = None,
+        problem: montepy.MCNP_Problem | None = None,
     ):
         super().__init__(Universe, objects, problem)
 

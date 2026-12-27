@@ -38,8 +38,8 @@ class Cells(NumberedObjectCollection):
     @args_checked
     def __init__(
         self,
-        cells: ty.Iterable[montepy.Cell] = None,
-        problem: montepy.MCNP_Problem = None,
+        cells: ty.Iterable[montepy.Cell] | None = None,
+        problem: montepy.MCNP_Problem | None = None,
         jit_parse: bool = True,
     ):
         self.__blank_modifiers = set()
@@ -124,7 +124,7 @@ class Cells(NumberedObjectCollection):
 
     @args_checked
     def link_to_problem(
-        self, problem: montepy.MCNP_Problem = None, *, deepcopy: bool = False
+        self, problem: montepy.MCNP_Problem | None = None, *, deepcopy: bool = False
     ):
         """Links the input to the parent problem for this input.
 
@@ -222,8 +222,8 @@ class Cells(NumberedObjectCollection):
         self,
         clone_material: bool = False,
         clone_region: bool = False,
-        starting_number: ty.PositiveInt = None,
-        step: ty.PositiveInt = None,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Create a new instance of this collection, with all new independent
         objects with new numbers.

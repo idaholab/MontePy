@@ -64,7 +64,11 @@ class DataInputAbstract(MCNP_Object):
     _JitParser = JitDataParser
 
     def __init__(
-        self, input: InitInput = None, fast_parse=False, *, jit_parse: bool = True
+        self,
+        input: InitInput | None = None,
+        fast_parse=False,
+        *,
+        jit_parse: bool = True,
     ):
         if not fast_parse:
             super().__init__(input, jit_parse=jit_parse)
@@ -382,10 +386,10 @@ class DataInput(DataInputAbstract):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         *,
         fast_parse: bool = False,
-        prefix: str = None,
+        prefix: str | None = None,
         jit_parse: bool = True,
     ):
         # When re-initializing from full_parse(), _prefix is already set from the
@@ -457,9 +461,9 @@ class ForbiddenDataInput(DataInputAbstract):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         fast_parse: bool = False,
-        prefix: str = None,
+        prefix: str | None = None,
         *,
         jit_parse: bool = True,
     ):

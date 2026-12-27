@@ -481,12 +481,12 @@ class Nuclide:
     def __init__(
         self,
         name: NuclideLike = "",
-        element: Element = None,
-        Z: ty.PositiveInt = None,
+        element: Element | None = None,
+        Z: ty.PositiveInt | None = None,
         A: ty.NonNegativeInt = 0,
         meta_state: MetaState = 0,
         library: str = "",
-        node: ValueNode = None,
+        node: ValueNode | None = None,
     ):
         self._library = Library("")
         ZAID = ""

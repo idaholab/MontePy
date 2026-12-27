@@ -2113,7 +2113,9 @@ class ShortcutNode(ListNode):
     _num_finder = re.compile(r"\d+")
 
     @args_checked
-    def __init__(self, p=None, short_type: Shortcuts = None, data_type: type = float):
+    def __init__(
+        self, p=None, short_type: Shortcuts | None = None, data_type: type = float
+    ):
         self._type = None
         self._end_pad = None
         self._owns_start = False

@@ -57,9 +57,9 @@ class Transform(data_input.DataInputAbstract, Numbered_MCNP_Object):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
+        input: InitInput | None = None,
         pass_through: bool = False,
-        number: ty.PositiveInt = None,
+        number: ty.PositiveInt | None = None,
         *,
         jit_parse: bool = True,
     ):

@@ -73,7 +73,9 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
     the init function is able to load the right data into the new attributes.
     """
 
-    def __new__(cls, name, bases, namespace, spec: _SurfaceTypeSpec = None, **kwargs):
+    def __new__(
+        cls, name, bases, namespace, spec: _SurfaceTypeSpec | None = None, **kwargs
+    ):
         if spec is None:
             return super().__new__(cls, name, bases, namespace, **kwargs)
         param_loaders = []
@@ -89,8 +91,8 @@ class _SurfaceClassFactory(_ExceptionContextAdder):
 
             def __init__(
                 self,
-                input: InitInput = None,
-                number: ty.PositiveInt = None,
+                input: InitInput | None = None,
+                number: ty.PositiveInt | None = None,
                 *,
                 jit_parse: bool = True,
             ):
@@ -284,9 +286,9 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
-        number: ty.PositiveInt = None,
-        surface_type: SurfaceType | str = None,
+        input: InitInput | None = None,
+        number: ty.PositiveInt | None = None,
+        surface_type: SurfaceType | str | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -452,7 +454,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         return cls._ALLOWED_SURFACE_TYPES
 
     def _generate_default_tree(
-        self, number: int = None, surface_type: SurfaceType | str = None
+        self, number: int | None = None, surface_type: SurfaceType | str | None = None
     ):
         """
         Creates a default syntax tree.

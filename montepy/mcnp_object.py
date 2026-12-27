@@ -385,7 +385,7 @@ class MCNP_Object(ABC, metaclass=_ExceptionContextAdder):
         return lines
 
     @args_checked
-    def mcnp_str(self, mcnp_version: ty.VersionType = None) -> str:
+    def mcnp_str(self, mcnp_version: ty.VersionType | None = None) -> str:
         """Returns a string of this input as it would appear in an MCNP input file.
 
         .. versionadded:: 1.0.0
@@ -570,7 +570,7 @@ The new input was:\n\n"""
     @args_checked
     def link_to_problem(
         self,
-        problem: montepy.mcnp_problem.MCNP_Problem = None,
+        problem: montepy.mcnp_problem.MCNP_Problem | None = None,
         *,
         deepcopy: bool = False,
     ):

@@ -35,7 +35,7 @@ class Numbered_MCNP_Object(MCNP_Object):
     def __init__(
         self,
         input: InitInput,
-        number: ty.NonNegativeInt = None,
+        number: ty.NonNegativeInt | None = None,
         *,
         jit_parse: bool = True,
         **kwargs,
@@ -47,7 +47,7 @@ class Numbered_MCNP_Object(MCNP_Object):
         self._load_init_num(number)
 
     @args_checked
-    def _load_init_num(self, number: ty.NonNegativeInt = None):
+    def _load_init_num(self, number: ty.NonNegativeInt | None = None):
         if number is not None:
             self.number = number
 
@@ -182,7 +182,9 @@ class Numbered_MCNP_Object(MCNP_Object):
     @args_checked
     @needs_full_cst
     def clone(
-        self, starting_number: ty.PositiveInt = None, step: ty.PositiveInt = None
+        self,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
     ):
         """Create a new independent instance of this object with a new number.
 

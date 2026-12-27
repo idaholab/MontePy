@@ -89,8 +89,8 @@ class HalfSpace:
         self,
         left: HalfSpace,
         operator: Operator,
-        right: HalfSpace = None,
-        node: GeometryTree = None,
+        right: HalfSpace | None = None,
+        node: GeometryTree | None = None,
     ):
         if right is None and operator not in {Operator.COMPLEMENT, Operator.GROUP}:
             raise ValueError(f"Both sides required for: {operator}")
@@ -688,7 +688,7 @@ class HalfSpace:
             self.node.format().strip(), mcnp_version, True
         )
 
-    def mcnp_str(self, mcnp_version: tuple[int, int, int] = None) -> str:
+    def mcnp_str(self, mcnp_version: tuple[int, int, int] | None = None) -> str:
         """Returns a string of this geometry as it would appear in a cell definition.
 
         .. versionadded:: 1.6.0
@@ -804,7 +804,7 @@ class UnitHalfSpace(HalfSpace):
         divider: ty.PositiveInt | montepy.Cell | montepy.Surface,
         side: bool,
         is_cell: bool,
-        node: ValueNode = None,
+        node: ValueNode | None = None,
     ):
         self._divider = divider
         self._side = side

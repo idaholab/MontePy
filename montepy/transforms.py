@@ -27,7 +27,7 @@ class Transforms(NumberedDataObjectCollection):
 
     def __init__(
         self,
-        objects: ty.Iterable[Transform] = None,
-        problem: montepy.MCNP_Problem = None,
+        objects: ty.Iterable[Transform] | None = None,
+        problem: montepy.MCNP_Problem | None = None,
     ):
         super().__init__(Transform, objects, problem)

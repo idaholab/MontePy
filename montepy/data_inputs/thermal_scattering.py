@@ -52,7 +52,7 @@ class ThermalScatteringLaw(DataInputAbstract):
     def __init__(
         self,
         input: InitInput = "",
-        material: montepy.Material = None,
+        material: montepy.Material | None = None,
         *,
         jit_parse: bool = True,
     ):

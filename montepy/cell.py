@@ -167,9 +167,9 @@ class Cell(Numbered_MCNP_Object):
     @args_checked
     def __init__(
         self,
-        input: InitInput = None,
-        number: ty.PositiveInt = None,
-        problem: montepy.MCNP_Problem = None,
+        input: InitInput | None = None,
+        number: ty.PositiveInt | None = None,
+        problem: montepy.MCNP_Problem | None = None,
         *,
         jit_parse: bool = True,
     ):
@@ -846,7 +846,7 @@ class Cell(Numbered_MCNP_Object):
         for input_class, (attr, _) in self._INPUTS_TO_PROPERTY.items():
             getattr(self, attr)._update_values()
 
-    def _generate_default_tree(self, number: ty.Integral = None):
+    def _generate_default_tree(self, number: ty.Integral | None = None):
         material = syntax_node.SyntaxNode(
             "material",
             {
@@ -879,7 +879,7 @@ class Cell(Numbered_MCNP_Object):
     @args_checked
     def link_to_problem(
         self,
-        problem: montepy.MCNP_Problem = None,
+        problem: montepy.MCNP_Problem | None = None,
         *,
         deepcopy: bool = False,
     ):
@@ -1000,8 +1000,8 @@ class Cell(Numbered_MCNP_Object):
         self,
         clone_material: bool = False,
         clone_region: bool = False,
-        starting_number: ty.PositiveInt = None,
-        step: ty.PositiveInt = None,
+        starting_number: ty.PositiveInt | None = None,
+        step: ty.PositiveInt | None = None,
         add_collect: bool = True,
     ):
         """Create a new almost independent instance of this cell with a new number.

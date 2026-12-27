@@ -66,8 +66,8 @@ class Surfaces(NumberedObjectCollection):
     @args_checked
     def __init__(
         self,
-        surfaces: ty.Iterable[Surface] = None,
-        problem: montepy.MCNP_Problem = None,
+        surfaces: ty.Iterable[Surface] | None = None,
+        problem: montepy.MCNP_Problem | None = None,
     ):
         super().__init__(Surface, surfaces, problem)
 

@@ -203,7 +203,7 @@ def check_type_and_value(
     name: str,
     value: typing.Any,
     expected_type: typing.GenericAlias,
-    expected_iter_type: typing.GenericAlias = None,
+    expected_iter_type: typing.GenericAlias | None = None,
     *,
     none_ok: bool = False,
 ):
@@ -270,7 +270,7 @@ def check_type(
     name: str,
     value: typing.Any,
     expected_type: typing.GenericAlias,
-    expected_iter_type: typing.GenericAlias = None,
+    expected_iter_type: typing.GenericAlias | None = None,
     *,
     none_ok: bool = False,
 ):
