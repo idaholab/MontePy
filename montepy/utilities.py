@@ -11,9 +11,9 @@ import re
 """
 A package for helper universal utility functions
 """
-from beartype import beartype as _beartype, BeartypeConf
+from beartype import beartype as _beartype, BeartypeConf as _BeartypeConf
 
-_BEARTYPE_CONF = BeartypeConf(
+_BEARTYPE_CONF = _BeartypeConf(
     violation_param_type=TypeError, violation_return_type=TypeError
 )
 

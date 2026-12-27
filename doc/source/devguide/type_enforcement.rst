@@ -1,6 +1,6 @@
 .. meta::
    :description lang=en:
-        How to use args_checked, typing.Annotated, and montepy.types for type and value enforcement in MontePy.
+        How to use beartype, typing.Annotated, and montepy.types for type and value enforcement in MontePy.
 
 .. _args_type:
 
@@ -9,48 +9,58 @@ Type and Value Enforcement
 
 A core principle of MontePy is that users will make mistakes and sometimes provide invalid values,
 either the wrong data type, or a nonsensical value.
-Montepy is moving to type annotations, and decorator magic to enforce this validity,
-rather than relying on a series of boiler plate type and value checks.
-All of the core functionalities required are from :mod:`montepy.utilities`.
-Useful types are stored in :mod:`montepy.types`.
+MontePy enforces this validity with type annotations checked at run time by
+`beartype <https://beartype.readthedocs.io/>`_,
+rather than relying on a series of boilerplate type and value checks.
+The decorator is in :mod:`montepy.utilities`, and useful types are stored in :mod:`montepy.types`.
+
+A wrong type raises a ``TypeError``, and a wrong value raises a ``ValueError``.
 
 Enforcing a Function's Annotations
 ------------------------------------
 
-The decorator, :func:`~montepy._check_value.args_checked`, will at run time check that all values passed to a
-function are of type (and sometimes the correct value), as detailed in the type annotations.
-
-For type enforcement this is simple enough:
+The decorator :func:`~montepy.utilities.beartype` checks, at run time, that all values passed to a
+function, and the value it returns, match its type annotations.
+Import it from :mod:`montepy.utilities`, not from ``beartype``, so that the right errors are raised.
 
 .. doctest::
 
         >>> from montepy.utilities import *
         >>> import montepy.types as ty
         >>>
-        >>> @args_checked
+        >>> @beartype
         ... def foo(a: int) -> int:
         ...    return a
         >>> print(foo(1))
         1
-        >>> print(foo("a"))
-        Traceback (most recent call last):
-        ...
-        TypeError: Unable to set "a" for "foo" to "a" which is not of type "int"
+        >>> try:
+        ...    foo("a")
+        ... except TypeError:
+        ...    print("TypeError")
+        TypeError
 
-For more complex types, `typing.Union <https://docs.python.org/3/library/typing.html#typing.Union>`_ can be used. For instance:
+``@beartype`` must be directly above ``def``, below all other decorators.
+
+.. code-block:: python
+
+   @property_name.setter
+   @needs_full_ast
+   @beartype
+   def property_name(self, value: str):
+       pass
+
+.. warning::
+
+   If ``@beartype`` is above a decorator that uses :func:`functools.wraps`, such as ``needs_full_ast``,
+   it silently checks nothing.
+
+An argument that may be ``None`` must say so in its annotation, even if ``None`` is its default:
 
 .. testcode::
 
-   from numbers import Integral
-
-
-   @args_checked
-   def bar(a: Integral | str):
+   @beartype
+   def bar(a: ty.PositiveInt | None = None):
        pass
-
-.. Note::
-
-   The pipe syntax is preferred for specifying ``typing.Union``, e.g., ``Integral | str``.
 
 .. Note::
 
@@ -61,118 +71,131 @@ For more complex types, `typing.Union <https://docs.python.org/3/library/typing.
    Specifically ``numbers.Real`` and ``numbers.Integral`` are the most commonly used types in
    MontePy.
 
-.. Note::
+For numpy arrays use :obj:`numpy.typing.NDArray`, which also checks the data type:
 
-   ``args_checked`` will work recursively through a data structure, so the type:
+.. testcode::
 
-   .. code-block:: python
-
-        type FancyData = dict[
-            tuple[str, Integral],
-            list[list[Real]]
-        ]
-
-   would be properly enforced.
+   import numpy as np
+   import numpy.typing as npt
 
 
-Use with ``__future__.annotations``
--------------------------------------
-
-Sometimes it is necessary to include:
-
-``from __future__ import annotations``
-
-in order avoid circular imports in MontePy.
-`See the python documentation <https://docs.python.org/3/library/__future__.html#future__.annotations>`_ for details.
-
-What this does is treat type annotations as strings, and not evaluate them.
-When this is done ``args_checked`` will evaluate the type annotation at run time, so import errors will not appear until the function is ran.
+   @beartype
+   def baz(a: npt.NDArray[np.integer] | npt.NDArray[np.floating]):
+       pass
 
 Value Enforcement
 ------------------
 
-MontePy also supports value enforcement in the type annotations,
-through `typing.Annotated <https://docs.python.org/3/library/typing.html#typing.Annotated>`_
-allowed values can also be specified.
-MontePy provides functions for the most common value checks, such as :func:`~montepy.types.positive`. For instance:
+Values are checked with `typing.Annotated <https://docs.python.org/3/library/typing.html#typing.Annotated>`_
+and beartype's ``Is``. The most common types are in :mod:`montepy.types`, such as
+:data:`~montepy.types.PositiveInt`:
+
+.. doctest::
+
+        >>> @beartype
+        ... def foo(a: ty.PositiveInt):
+        ...    pass
+        >>> foo(-1)
+        Traceback (most recent call last):
+        ...
+        ValueError: -1 must be positive
+
+Other limits can be made with the functions in :mod:`montepy.types`, such as
+:func:`~montepy.types.greater_than`:
 
 .. testcode::
 
+   from numbers import Integral
    from typing import Annotated
-   import montepy.types as ty
+   from beartype.vale import Is
 
-   @args_checked
-   def foo(a: Annotated[Integral, ty.positive]):
-        pass
 
-Some enforcers accept arguments, such as :func:`~montepy.types.greater_than`:
-
-.. testcode::
-
-   @args_checked
-   def foo(a: Annotated[Integral, ty.greater_than(5)]):
+   @beartype
+   def foo(a: Annotated[Integral, Is[ty.greater_than(0)], Is[ty.less_than(5)]]):
        pass
 
-Though you can see how this will become very verbose very quickly.
-So :mod:`montepy.types` is meant to store most of these ``Annotated`` types.
+.. warning::
 
-.. note::
-
-   Multiple arguments can be given ``Annotated`` for instance if you needed a value to be in:
-   (0, 5), you could write:
-
-   .. code-block:: Python
-
-        import montepy.types as ty
-
-        def foo(a: Annotated[ty.Real, ty.positive, ty.less_than(5)]):
-             pass
+   The function must be wrapped in ``Is[]``. beartype silently ignores a bare function in ``Annotated``.
 
 Writing a Custom Value Enforcer
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-MontePy uses higher-order functions, functions that return functions, to create value enforcers.
-It is helpful to look through the value enforcement process to understand why.
+A value enforcer takes the value, and either returns ``True``, or raises a ``ValueError``:
 
-#. A custom type is created/Annotated.
-   A new type is created with the enforcer stored as ``AnnotatedTypeAlias.__metadata__``.
-   For some enforcers, such as :func:`~montepy.types.greater_than`, this stage will accept arguments.
-#. The function is called. At this stage the wrapped function is called, and all of the enforcer functions are called with the actual values passed before the nested decorated function is called. The functions must accept the arguments: ``(func_name, name, value)``.
+.. testcode::
 
-Some pseudo-implementations may be helpful here.
-For a simple implementation, let's look at how :func:`~montepy.types.positive` could be written:
+   def even(x):
+       if x % 2:
+           raise ValueError(f"{x} must be even")
+       return True
 
-.. code-block:: python
 
-   def positive(func_name, name, x):
-       if x <= 0:
-           raise ValueError(
-               f"The value, {x}, given to {func_name} for argument, {name} is not positive"
-           )
+   @beartype
+   def foo(a: Annotated[Integral, Is[even]]):
+       pass
 
-For a more complicated scenario let's look at how you might implement :func:`~montepy.types.greater_than`:
+Containers
+----------
 
-.. code-block:: python
+To keep the cost constant, beartype only checks **one randomly chosen item** of a container.
+So ``list[ty.PositiveInt]`` will often accept a list with a negative number in it.
+MontePy checks every item with :func:`~montepy.types.every`, or with one of the ``ListOf``
+types, such as :data:`~montepy.types.ListOfPositiveReals`:
 
-   def greater_than(minimum: Real):
+.. doctest::
 
-        def enforcer_generator(func_name, name, x):
-            if x <= minimum:
-                 raise ValueError(
-                     f"The value, {x}, given to {func_name} for argument, {name} is not greater than the minimum, {minimum}"
-                 )
-        return enforcer_generator
+        >>> @beartype
+        ... def foo(a: ty.ListOfNonNegativeInts, b: Annotated[ty.Iterable[str], ty.every(str)]):
+        ...    pass
+        >>> try:
+        ...    foo([1, -1], ["a"])
+        ... except ValueError as e:
+        ...    print(str(e).split(".")[0])
+        item 1 is invalid: -1
+
+Use these for every list, sequence, or iterable argument.
+Tuples of a fixed length, such as ``tuple[str, int]``, are fully checked without them.
+
+.. warning::
+
+   :func:`~montepy.types.every` does not check one-shot iterators, such as generators,
+   because that would use them up.
+   A function that loops over an argument twice must first convert it to a ``list``.
+
+Circular Imports
+----------------
+
+beartype looks up the names in an annotation when it decorates the function, or, if a name does not exist yet,
+when the function is called.
+A dotted name such as ``montepy.MCNP_Problem`` fails while MontePy is being imported.
+So for a class that cannot be imported because it would be circular:
+
+#. Use ``from __future__ import annotations``.
+#. Import it only for type checkers, and use the bare name in annotations:
+
+   .. code-block:: python
+
+      from typing import TYPE_CHECKING
+
+      if TYPE_CHECKING:
+          from montepy.mcnp_problem import MCNP_Problem
+
+#. Add the name to ``_bind_forward_references`` in ``montepy/__init__.py``,
+   which adds it to the module once everything has been imported.
+
+If the last step is missed, calling the function raises an error about an unresolvable forward reference.
 
 Example
 --------
 
-Note that this below example is the preferred method to import the types and ``args_checked``.
+Note that the below example is the preferred method to import the types and ``beartype``.
 
 .. testcode::
 
    from montepy.utilities import *
    import montepy.types as ty
 
-   @args_checked
+   @beartype
    def foo(a: str, b: ty.PositiveInt):
        pass

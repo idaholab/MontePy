@@ -28,10 +28,11 @@ def positive(x):
 
         from numbers import Real
         from typing import Annotated
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: Annotated[Real, positive]):
+        def foo(a: Annotated[Real, Is[positive]]):
             pass
 
     """
@@ -52,10 +53,11 @@ def negative(x):
 
         from numbers import Real
         from typing import Annotated
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: Annotated[Real, negative]):
+        def foo(a: Annotated[Real, Is[negative]]):
             pass
 
     """
@@ -76,10 +78,11 @@ def non_positive(x):
 
         from numbers import Real
         from typing import Annotated
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: Annotated[Real, non_positive]):
+        def foo(a: Annotated[Real, Is[non_positive]]):
             pass
 
     """
@@ -100,10 +103,11 @@ def non_negative(x):
 
         from numbers import Real
         from typing import Annotated
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: Annotated[Real, non_negative]):
+        def foo(a: Annotated[Real, Is[non_negative]]):
             pass
 
     """
@@ -125,10 +129,11 @@ def less_than(maximum: Real, equality=False):
 
         import numbers
         import typing
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: typing.Annotated[numbers.Real, less_than(5)]):
+        def foo(a: typing.Annotated[numbers.Real, Is[less_than(5)]]):
             pass
 
     Parameters
@@ -162,10 +167,11 @@ def greater_than(minimum: Real, equality: bool = False):
 
         import numbers
         import typing
+        from beartype.vale import Is
         from montepy.utilities import *
 
         @beartype
-        def foo(a: typing.Annotated[numbers.Real, greater_than(5)]):
+        def foo(a: typing.Annotated[numbers.Real, Is[greater_than(5)]]):
             pass
 
     Parameters

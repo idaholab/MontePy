@@ -39,8 +39,8 @@ the parent signature and delegate to ``super().__init__``:
 
 .. code-block:: python
 
-    @args_checked
-    def __init__(self, input: InitInput = None, *, number: ty.PositiveInt = None,
+    @beartype
+    def __init__(self, input: InitInput | None = None, *, number: ty.PositiveInt | None = None,
                  jit_parse: bool = True):
         super().__init__(input, jit_parse=jit_parse, number=number)
 
