@@ -115,7 +115,7 @@ impl PaddingElement {
 /// A run of padding elements, in order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PaddingNode {
-    _nodes: Vec<PaddingElement>,
+    _nodes: Vec<Shared<PaddingElement>>,
 }
 
 fn whole_span(text: &str) -> StrSpan {

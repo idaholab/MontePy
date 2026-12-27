@@ -20,6 +20,7 @@ pub mod syntax_node {
     use pyo3::types::{PyFloat, PyInt, PyString, PyType};
     use serde::{Deserialize, Serialize};
 
+    pub type Shared<T> = Arc<Mutex<T>>;
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {

@@ -1,6 +1,6 @@
 use crate::syntax_node::number_format::{self, is_close};
 use crate::syntax_node::padding_node::PaddingNode;
-use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Tolerances};
+use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Shared, Tolerances};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fmt;
