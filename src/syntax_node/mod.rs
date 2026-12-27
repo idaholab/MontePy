@@ -56,7 +56,7 @@ pub mod syntax_node {
     pub type Formatted = (String, Option<Vec<LineExpansion>>);
 
     pub trait Node {
-        fn format(&mut self, tolerances: Tolerances) -> Formatted;
+        fn format(&self, tolerances: Tolerances) -> Formatted;
     }
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,10 +79,10 @@ pub mod syntax_node {
     }
 
     impl Node for SyntaxNode {
-        fn format(&mut self, tolerances: Tolerances) -> Formatted {
+        fn format(&self, tolerances: Tolerances) -> Formatted {
             let mut text = String::new();
             let mut expansions = Vec::new();
-            for node in self._nodes.values_mut() {
+            for node in self._nodes.values() {
                 let (part, warnings) = match node {
                     // a value that isn't set isn't written, nor is its padding
                     SyntaxNodeEnum::ValueNode(value) if !value.has_value() => continue,
@@ -129,7 +129,7 @@ mod test {
             SyntaxNodeEnum::ValueNode(ValueNode::new_as_i64(token, None, false))
         };
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
-        let mut tree = SyntaxNode::new(
+        let tree = SyntaxNode::new(
             vec!["a", "b", "inner"],
             vec![value("1"), value("j"), SyntaxNodeEnum::SyntaxNode(inner)],
         );

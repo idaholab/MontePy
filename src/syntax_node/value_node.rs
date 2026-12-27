@@ -207,7 +207,6 @@ pub struct ValueNode {
     _value: ValueType,
     _token: Option<StrSpan>,     // None for nodes made from scratch
     _og_value: ValueType,        // has no value for nodes made from scratch
-    _formatter: Option<ValueFormatter>,
     _padding: Option<PaddingNode>,
     _never_pad: bool,
 }
@@ -222,7 +221,6 @@ impl ValueNode {
             _og_value: ValueType::Str(Some(token.to_string())),
             _token: Some(token),
             _padding: padding,
-            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -241,7 +239,6 @@ impl ValueNode {
             _og_value: ValueType::Float(flt_value),
             _token: Some(token),
             _padding: padding,
-            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -260,7 +257,6 @@ impl ValueNode {
             _og_value: ValueType::Int(int_value),
             _token: Some(token),
             _padding: padding,
-            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -276,7 +272,6 @@ impl ValueNode {
             _value: value,
             _token: None,
             _padding: padding,
-            _formatter: None,
             _never_pad: never_pad,
         }
     }
@@ -367,8 +362,6 @@ impl ValueNode {
         }
         if let ValueType::Float(flt_value) = self._value {
             self._value = ValueType::Int(flt_value.map(|value| value as i64));
-            // the formatter was for a float
-            self._formatter = None;
         }
     }
 
@@ -401,10 +394,7 @@ impl ValueNode {
 
 impl Node for ValueNode {
     /// Writes the value the way its original token was written.
-    ///
-    /// The formatter is worked out from the token the first time a changed value is
-    /// formatted, and is then kept.
-    fn format(&mut self, tolerances: Tolerances) -> Formatted {
+    fn format(&self, tolerances: Tolerances) -> Formatted {
         if !self.value_changed(tolerances.rel_tol, tolerances.abs_tol) {
             let token = self._token.as_ref().map_or("", StrSpan::to_str);
             let padding = self
@@ -414,18 +404,24 @@ impl Node for ValueNode {
                 .unwrap_or_default();
             return (format!("{token}{padding}"), None);
         }
-        // an unset value writes nothing, not even its padding
-        if !self._value.has_value() {
-            return (String::new(), None);
-        }
-        let mut formatter = self._formatter.unwrap_or_else(|| self.reverse_engineer());
-        let value = self.format_value(&mut formatter, tolerances);
-        self._formatter = Some(formatter);
-        self.pad(value, formatter.value_length)
+        self.format_with(self.reverse_engineer(), tolerances)
     }
 }
 
 impl ValueNode {
+    /// Writes the value with `formatter`, instead of the way its token was written.
+    ///
+    /// This applies even if the value is unchanged. The formatter's precision is a
+    /// minimum: more digits are written if the value needs them.
+    pub fn format_with(&self, mut formatter: ValueFormatter, tolerances: Tolerances) -> Formatted {
+        // an unset value writes nothing, not even its padding
+        if !self._value.has_value() {
+            return (String::new(), None);
+        }
+        let value = self.format_value(&mut formatter, tolerances);
+        self.pad(value, formatter.value_length)
+    }
+
     /// Works out how the original token was formatted.
     fn reverse_engineer(&self) -> ValueFormatter {
         let mut formatter = ValueFormatter::default();
@@ -637,7 +633,7 @@ mod test_value_node {
         StrSpan::new(&Arc::<str>::from(stuff), 0, stuff.len())
     }
 
-    fn text(node: &mut ValueNode) -> String {
+    fn text(node: &ValueNode) -> String {
         node.format(Tolerances::default()).0
     }
 
@@ -688,7 +684,6 @@ mod test_value_node {
         assert_eq!(node._token.as_ref().map(StrSpan::to_str), Some("12"));
         assert!(node._never_pad);
         assert!(node._padding.is_none());
-        assert!(node._formatter.is_none());
     }
 
     #[test]
@@ -697,7 +692,6 @@ mod test_value_node {
         assert_eq!(node.get_value_as_i64(), Some(3));
         assert!(node._token.is_none());
         assert!(matches!(node._og_value, ValueType::Int(None)));
-        assert!(node._formatter.is_none());
     }
 
     #[test]
@@ -848,21 +842,21 @@ mod test_value_node {
 
     #[test]
     fn test_format_str() {
-        let mut node = ValueNode::new_as_str(gen_span("hi"), None, false);
-        assert_eq!(text(&mut node), "hi");
+        let node = ValueNode::new_as_str(gen_span("hi"), None, false);
+        assert_eq!(text(&node), "hi");
     }
 
     #[test]
     fn test_format_int() {
-        let mut node = ValueNode::new_as_i64(gen_span("42"), None, false);
-        assert_eq!(text(&mut node), "42");
+        let node = ValueNode::new_as_i64(gen_span("42"), None, false);
+        assert_eq!(text(&node), "42");
     }
 
     #[test]
     fn test_format_negatable_id() {
         let mut node = ValueNode::new_as_i64(gen_span("-5"), None, false);
         node.set_is_negatable_id(true);
-        assert_eq!(text(&mut node), "-5");
+        assert_eq!(text(&node), "-5");
     }
 
     #[test]
@@ -882,20 +876,20 @@ mod test_value_node {
         assert_eq!(node.set_value(ValueType::Float(Some(1.0))), Err(SetValueError::TypeChanged));
         assert_eq!(node.set_value(ValueType::Int(Some(5))), Ok(()));
         assert!(node.value_changed(1e-9, 0.0));
-        assert_eq!(text(&mut node), "5 ");
+        assert_eq!(text(&node), "5 ");
     }
 
     #[test]
     fn test_never_pad_adds_no_end_padding() {
         let mut node = ValueNode::new_as_i64(gen_span("j"), None, true);
         node.set_value(ValueType::Int(Some(5))).unwrap();
-        assert_eq!(text(&mut node), "5");
+        assert_eq!(text(&node), "5");
     }
 
     #[test]
     fn test_unset_value_formats_as_nothing() {
-        let mut node = ValueNode::new_from_value(ValueType::Int(None), None, false);
-        assert_eq!(text(&mut node), "");
+        let node = ValueNode::new_from_value(ValueType::Int(None), None, false);
+        assert_eq!(text(&node), "");
     }
 }
 
@@ -982,15 +976,38 @@ mod test_format {
     format_case!(str_enum, { let mut node = ValueNode::new_as_str(gen_span("p"), None, false); node.convert_to_enum_str(); node }, ValueType::EnumStr(Some("PZ".to_string())), "PZ", true);
 
     #[test]
-    fn formatter_is_kept_and_precision_grows() {
+    fn precision_does_not_carry_over() {
         let mut node = ValueNode::new_as_f64(gen_span("1.0"), None, false);
-        assert!(node._formatter.is_none());
-        node.format(Tolerances::default());
-        assert!(node._formatter.is_none(), "unchanged values don't need one");
-        for (value, expected) in [(1.056, "1.056"), (2.0, "2.000"), (1234.5678, "1234.5678")] {
+        for (value, expected) in [(1.056, "1.056"), (2.0, "2.0"), (1234.5678, "1234.5678")] {
             node.set_value(ValueType::Float(Some(value))).unwrap();
             assert_eq!(node.format(Tolerances::default()).0, expected);
         }
+    }
+
+    fn fixed_formatter(precision: usize) -> ValueFormatter {
+        ValueFormatter {
+            sign: Sign::Plus,
+            float: Some(FloatValueFormatter {
+                precision,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn format_with_overrides_an_unchanged_value() {
+        let node = ValueNode::new_as_f64(gen_span("1.5"), None, false);
+        let (text, _) = node.format_with(fixed_formatter(3), Tolerances::default());
+        assert_eq!(text.trim_end(), "+1.500");
+        assert_eq!(node.format(Tolerances::default()).0, "1.5");
+    }
+
+    #[test]
+    fn format_with_never_truncates() {
+        let node = ValueNode::new_as_f64(gen_span("1.2345"), None, false);
+        let (text, _) = node.format_with(fixed_formatter(1), Tolerances::default());
+        assert_eq!(text.trim_end(), "+1.2345");
     }
 
     #[test]

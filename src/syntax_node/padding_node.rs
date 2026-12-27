@@ -68,7 +68,7 @@ impl fmt::Display for CommentNode {
 }
 
 impl Node for CommentNode {
-    fn format(&mut self, _tolerances: Tolerances) -> Formatted {
+    fn format(&self, _tolerances: Tolerances) -> Formatted {
         (self.to_string(), None)
     }
 }
@@ -276,7 +276,7 @@ impl PartialEq for PaddingNode {
 }
 
 impl Node for PaddingNode {
-    fn format(&mut self, _tolerances: Tolerances) -> Formatted {
+    fn format(&self, _tolerances: Tolerances) -> Formatted {
         (self.format_from(0), None)
     }
 }
