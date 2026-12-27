@@ -17,7 +17,6 @@ MontePy Changelog
 
 * Added support for just-in-time parsing (:issue:`529`).
 * Added run-time type and value checking of arguments with `beartype <https://beartype.readthedocs.io/>`_, which is a new dependency. Wrong types raise ``TypeError``, and wrong values raise ``ValueError`` (:issue:`1077`).
-* Added :func:`~montepy.types.every` and the ``ListOf`` types, such as :data:`~montepy.types.ListOfPositiveReals`, to check every item of a container (:issue:`1077`).
 * Added :meth:`~montepy.numbered_object_collection.NumberedObjectCollection.get_by_comment` to find numbered objects by comment text or regular expression (:issue:`982`).
 * Added ``HalfSpace.mcnp_str`` and ``HalfSpace.format_for_mcnp_input`` to print just a cell's geometry as it would appear in an MCNP input (:issue:`942`).
 
