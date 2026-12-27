@@ -290,6 +290,11 @@ impl ValueNode {
                 return Err(SetValueError::NegativeMagnitude);
             }
         }
+        // a value that's newly set needs something to separate it from what follows
+        let newly_set = value.has_value() && !self._value.has_value();
+        if newly_set && !self._never_pad && self._padding.is_none() {
+            self._padding = Some(PaddingNode::new(" "));
+        }
         self._value = value;
         Ok(())
     }
@@ -429,7 +434,7 @@ impl ValueNode {
         };
         formatter.value_length = token.chars().count();
         if let Some(padding) = &self._padding {
-            if padding.len() > 0 && padding.is_space(0) {
+            if padding.is_space(0) == Some(true) {
                 formatter.value_length += padding.text(0).map_or(0, |text| text.chars().count());
             }
         }
@@ -542,15 +547,15 @@ impl ValueNode {
         let mut ends_line = false;
         let mut space = "";
         let mut rest = String::new();
-        if let Some(padding) = self._padding.as_ref().filter(|padding| padding.len() > 0) {
+        if let Some(padding) = self._padding.as_ref().filter(|padding| !padding.is_empty()) {
             // a newline before any comment
             ends_line = (0..padding.len())
                 .map_while(|i| padding.text(i))
                 .any(|text| text == "\n");
-            if padding.is_space(0) {
+            if padding.is_space(0) == Some(true) {
                 // keep a space if the value used up the room and nothing else separates it
-                let separated = padding.len() > 1
-                    && (padding.is_space(1) || padding.text(1) == Some("\n"));
+                let separated =
+                    padding.is_space(1) == Some(true) || padding.text(1) == Some("\n");
                 if value.chars().count() >= value_length && !separated {
                     space = " ";
                 }
@@ -877,6 +882,13 @@ mod test_value_node {
         assert_eq!(node.set_value(ValueType::Float(Some(1.0))), Err(SetValueError::TypeChanged));
         assert_eq!(node.set_value(ValueType::Int(Some(5))), Ok(()));
         assert!(node.value_changed(1e-9, 0.0));
+        assert_eq!(text(&mut node), "5 ");
+    }
+
+    #[test]
+    fn test_never_pad_adds_no_end_padding() {
+        let mut node = ValueNode::new_as_i64(gen_span("j"), None, true);
+        node.set_value(ValueType::Int(Some(5))).unwrap();
         assert_eq!(text(&mut node), "5");
     }
 

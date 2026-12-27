@@ -12,7 +12,7 @@ pub mod constants {
 #[pymodule]
 pub mod syntax_node {
 
-    pub use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+    pub use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
     pub use crate::syntax_node::value_node::{StrSpan, ValueNode};
     use indexmap::IndexMap;
     use serde::{Serialize, Deserialize};
