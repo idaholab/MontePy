@@ -3,7 +3,7 @@ use pyo3::prelude::*;
 #[pymodule]
 pub mod mcnp_input {
     use crate::syntax_node::syntax_node::SyntaxNode;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     #[derive(Copy, Clone, Debug, PartialEq)]
@@ -15,12 +15,14 @@ pub mod mcnp_input {
         Data,
     }
 
+    #[derive(Clone, Debug)]
     pub struct Input {
         _input_file: Arc<InputFile>,
         _block_type: BlockType,
         _line_no: usize,
         _input_text: Arc<str>,
         _root_node: Option<SyntaxNode>,
+        _read_target: Option<Arc<InputFile>>,
     }
 
     impl Input {
@@ -36,11 +38,35 @@ pub mod mcnp_input {
                 _line_no: line_no,
                 _input_text: input_text,
                 _root_node: None,
+                _read_target: None,
             }
+        }
+
+        /// The file whose inputs MCNP inserts after this one, if this is a
+        /// `read` input.
+        pub fn read_target(&self) -> Option<&Arc<InputFile>> {
+            self._read_target.as_ref()
+        }
+
+        pub(crate) fn set_read_target(&mut self, target: Arc<InputFile>) {
+            self._read_target = Some(target);
+        }
+
+        pub fn block_type(&self) -> BlockType {
+            self._block_type
+        }
+
+        /// The line this input started on, starting at 1.
+        pub fn line_no(&self) -> usize {
+            self._line_no
+        }
+
+        pub fn input_text(&self) -> &str {
+            &self._input_text
         }
     }
 
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct InputFile {
         _path: Option<PathBuf>,
     }
@@ -48,6 +74,10 @@ pub mod mcnp_input {
     impl InputFile {
         pub fn new(path: Option<PathBuf>) -> Self {
             Self { _path: path }
+        }
+
+        pub fn path(&self) -> Option<&Path> {
+            self._path.as_deref()
         }
     }
 }
