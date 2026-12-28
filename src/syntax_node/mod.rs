@@ -199,6 +199,8 @@ pub mod syntax_node {
 #[cfg(test)]
 mod test {
     use super::syntax_node::*;
+    use crate::syntax_node::padding_node::PaddingNode;
+    use crate::syntax_node::value_node::{StrSpan, ValueNode};
     use std::sync::Arc;
 
     fn assert_node<T: Node>(_: &T) {}

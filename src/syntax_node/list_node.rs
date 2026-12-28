@@ -1,4 +1,4 @@
-use crate::syntax_node::number_format::{is_close, parse_fortran};
+use crate::syntax_node::number_format::is_close;
 use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
 use crate::syntax_node::syntax_node::{Formatted, Node, Shared, Tolerances, share};
 use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
@@ -1543,6 +1543,6 @@ mod test {
         let never_pad = share(ValueNode::from_value(ValueType::Float(Some(1.0)), true).unwrap());
         list.push(ListItem::Value(never_pad));
         list.push(ListItem::Value(num(2.0)));
-        assert_eq!(list.format(tolerances()).0, "12 ");
+        assert_eq!(list.format(tolerances()), ("12 ".to_string(), None));
     }
 }
