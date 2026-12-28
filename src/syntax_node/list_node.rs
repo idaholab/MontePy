@@ -233,7 +233,10 @@ fn format_value(value: &Shared<ValueNode>, tolerances: Tolerances) -> Formatted 
 }
 
 fn format_optional_value(value: Option<&Shared<ValueNode>>, tolerances: Tolerances) -> Formatted {
-    value.map_or_else(|| (String::new(), None), |value| format_value(value, tolerances))
+    value.map_or_else(
+        || (String::new(), None),
+        |value| format_value(value, tolerances),
+    )
 }
 
 fn format_padding(padding: Option<&Shared<PaddingNode>>, tolerances: Tolerances) -> Formatted {
@@ -554,7 +557,12 @@ impl ShortcutNode {
         self._expansion.len() == 1 && !self._full
     }
 
-    fn interpolate_accepts(&self, value: &ValueType, direction: i8, tolerances: Tolerances) -> bool {
+    fn interpolate_accepts(
+        &self,
+        value: &ValueType,
+        direction: i8,
+        tolerances: Tolerances,
+    ) -> bool {
         let Some(node_number) = number(value) else {
             return false;
         };
@@ -563,7 +571,11 @@ impl ShortcutNode {
         };
         let is_log = self._kind == ShortcutKind::LogInterpolate;
         let predicted = if self._expansion.is_empty() {
-            let begin_or_end = if direction == 1 { range.begin } else { range.end };
+            let begin_or_end = if direction == 1 {
+                range.begin
+            } else {
+                range.end
+            };
             if is_log {
                 10f64.powf(begin_or_end)
             } else {
@@ -580,7 +592,12 @@ impl ShortcutNode {
                 edge + step
             }
         };
-        is_close(predicted, node_number, tolerances.rel_tol, tolerances.abs_tol)
+        is_close(
+            predicted,
+            node_number,
+            tolerances.rel_tol,
+            tolerances.abs_tol,
+        )
     }
 
     /// Writes the shortcut as it should be written after `leading`, the number of the
@@ -603,7 +620,13 @@ impl ShortcutNode {
             return (String::new(), None);
         }
         join([
-            format_count(&self._count, count as f64, NumberKind::Int, true, tolerances),
+            format_count(
+                &self._count,
+                count as f64,
+                NumberKind::Int,
+                true,
+                tolerances,
+            ),
             format_value(&self._letter, tolerances),
         ])
     }
@@ -626,7 +649,13 @@ impl ShortcutNode {
         let count = self._expansion.len().saturating_sub(extra);
         join([
             first,
-            format_count(&self._count, count as f64, NumberKind::Int, true, tolerances),
+            format_count(
+                &self._count,
+                count as f64,
+                NumberKind::Int,
+                true,
+                tolerances,
+            ),
             format_value(&self._letter, tolerances),
         ])
     }
@@ -659,7 +688,11 @@ impl ShortcutNode {
         let is_log = self._kind == ShortcutKind::LogInterpolate;
         let leading_matches = match (self._range, leading) {
             (Some(range), Some(leading)) => {
-                let begin = if is_log { 10f64.powf(range.begin) } else { range.begin };
+                let begin = if is_log {
+                    10f64.powf(range.begin)
+                } else {
+                    range.begin
+                };
                 is_close(begin, leading, tolerances.rel_tol, tolerances.abs_tol)
             }
             _ => false,
@@ -672,7 +705,13 @@ impl ShortcutNode {
         let count = self._expansion.len().saturating_sub(extra);
         join([
             start,
-            format_count(&self._count, count as f64, NumberKind::Int, true, tolerances),
+            format_count(
+                &self._count,
+                count as f64,
+                NumberKind::Int,
+                true,
+                tolerances,
+            ),
             format_value(&self._letter, tolerances),
             format_padding(Some(&self._letter_padding), tolerances),
             format_value(back, tolerances),
@@ -713,7 +752,12 @@ impl Update<'_> {
     }
 
     /// Whether the shortcut takes value `i`, looking forward from the shortcut.
-    fn try_expansion(&mut self, shortcut: &Shared<ShortcutNode>, i: usize, last_end: usize) -> bool {
+    fn try_expansion(
+        &mut self,
+        shortcut: &Shared<ShortcutNode>,
+        i: usize,
+        last_end: usize,
+    ) -> bool {
         let last_edge = i == last_end + 1 && last_end != 0;
         let value = self.snapshot(i);
         let status = shortcut.lock().unwrap().consume(
@@ -733,14 +777,22 @@ impl Update<'_> {
 
     /// Takes the values before `i` that the shortcut will have, walking back from `i`.
     /// Index 0 is included when nothing claimed before `i`.
-    fn try_reverse_expansion(&mut self, shortcut: &Shared<ShortcutNode>, i: usize, last_end: usize) {
+    fn try_reverse_expansion(
+        &mut self,
+        shortcut: &Shared<ShortcutNode>,
+        i: usize,
+        last_end: usize,
+    ) {
         let lowest = if last_end == 0 { 0 } else { last_end + 1 };
         for j in (lowest..i).rev() {
             let value = self.snapshot(j);
-            let status = shortcut
-                .lock()
-                .unwrap()
-                .consume(&self.values[j], &value, -1, false, self.tolerances);
+            let status = shortcut.lock().unwrap().consume(
+                &self.values[j],
+                &value,
+                -1,
+                false,
+                self.tolerances,
+            );
             if status {
                 self.claims[j] = Claim::Shortcut(Arc::clone(shortcut));
             } else {
@@ -890,7 +942,11 @@ impl ListNode {
     /// Each existing shortcut that held one of `new_values` is first re-bound to it. Then
     /// shortcuts take their neighbours, and any unset value no shortcut takes becomes a
     /// jump. A trailing jump is dropped, unless `explicit_jumps` is set.
-    pub fn update_with_new_values(&mut self, new_values: &[Shared<ValueNode>], explicit_jumps: bool) {
+    pub fn update_with_new_values(
+        &mut self,
+        new_values: &[Shared<ValueNode>],
+        explicit_jumps: bool,
+    ) {
         if new_values.is_empty() {
             self._items.clear();
             return;
@@ -1052,7 +1108,11 @@ impl GroupNode {
         }
     }
 
-    pub fn new_path(open: Shared<ValueNode>, levels: Vec<PathLevel>, close: Shared<ValueNode>) -> Self {
+    pub fn new_path(
+        open: Shared<ValueNode>,
+        levels: Vec<PathLevel>,
+        close: Shared<ValueNode>,
+    ) -> Self {
         Self {
             _open: open,
             _body: GroupBody::Path { levels },
@@ -1228,7 +1288,10 @@ impl LatticeNode {
 
 impl Node for LatticeNode {
     fn format(&self, tolerances: Tolerances) -> Formatted {
-        let elements = self._elements.iter().map(|element| element.format(tolerances));
+        let elements = self
+            ._elements
+            .iter()
+            .map(|element| element.format(tolerances));
         join(
             [
                 self._cell.format(tolerances),
@@ -1253,7 +1316,9 @@ impl LatticeCell {
     fn comments(&self) -> Vec<Shared<CommentNode>> {
         match self {
             LatticeCell::Value(value) => value_comments(value),
-            LatticeCell::Shortcut(_) => unimplemented!("a shortcut as a lattice cell isn't ported yet"),
+            LatticeCell::Shortcut(_) => {
+                unimplemented!("a shortcut as a lattice cell isn't ported yet")
+            }
         }
     }
 }
@@ -1262,7 +1327,9 @@ impl Node for LatticeCell {
     fn format(&self, tolerances: Tolerances) -> Formatted {
         match self {
             LatticeCell::Value(value) => format_value(value, tolerances),
-            LatticeCell::Shortcut(_) => unimplemented!("a shortcut as a lattice cell isn't ported yet"),
+            LatticeCell::Shortcut(_) => {
+                unimplemented!("a shortcut as a lattice cell isn't ported yet")
+            }
         }
     }
 }
@@ -1285,8 +1352,11 @@ impl LatticeElement {
     }
 
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out: Vec<Shared<CommentNode>> =
-            self._indices.iter().flat_map(LatticeIndex::comments).collect();
+        let mut out: Vec<Shared<CommentNode>> = self
+            ._indices
+            .iter()
+            .flat_map(LatticeIndex::comments)
+            .collect();
         out.extend(optional_value_comments(self._comma.as_ref()));
         out
     }
