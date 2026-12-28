@@ -7,16 +7,21 @@ use std::sync::Arc;
 const MAX_ASCII: u8 = 127;
 const CONTINUE_SPACE: &str = "     ";
 
-fn read_inputs_from_file(path: &std::path::Path) -> io::Result<VecDeque<Input>> {
+fn read_inputs_from_file(
+    path: &std::path::Path,
+    start_block: Option<BlockType>,
+) -> io::Result<VecDeque<Input>> {
     read_inputs(
         io::BufReader::new(File::open(path)?),
         Some(InputFile::new(Some(path.to_path_buf()))),
+        start_block,
     )
 }
 
 fn read_inputs<R: io::BufRead>(
     mut reader: R,
     input_file: Option<InputFile>,
+    start_block: Option<BlockType>,
 ) -> io::Result<VecDeque<Input>> {
     // TODO doc ignores /r
     let inp_file = if let Some(inp) = input_file {
@@ -26,25 +31,12 @@ fn read_inputs<R: io::BufRead>(
     };
     let mut line: Vec<u8> = Vec::new();
     let mut inputs = VecDeque::<Input>::new();
-    let mut block = BlockType::Title;
+    let mut block = start_block.or(Some(BlockType::Message)).unwrap();
     let mut current_str: Option<String> = None;
     let mut start_lineno: Option<usize> = None;
     let mut line_no: usize = 0;
     let prev_continue = false;
 
-    fn flush_input(
-        in_str: &String,
-        current_str: &mut Option<String>,
-        start_lineno: &mut Option<usize>,
-        inp_file: Arc<InputFile>,
-        block: BlockType,
-        line_no: usize,
-    ) -> Input {
-        let inp = Input::new(inp_file.clone(), block, line_no, Arc::from(in_str.as_str()));
-        current_str = None;
-        start_lineno = None;
-        inp
-    };
     loop {
         line.clear();
         line_no += 1;
@@ -55,21 +47,18 @@ fn read_inputs<R: io::BufRead>(
         clean(&mut line)?;
         let text = std::str::from_utf8(&line).expect("This is only ASCII! How did it fail???");
 
-        let continuation =
-            prev_continue || block == BlockType::Message || text.starts_with(CONTINUE_SPACE);
-
         let input_str = current_str.get_or_insert_with(String::new);
         // TODO handle message
-        // advance to next block
+        // advance to next block. Title is always one line
         if text.trim().is_empty() || block == BlockType::Title {
-            inputs.push_back(flush_input(
-                input_str,
-                &mut current_str,
-                &mut start_lineno,
-                inp_file,
+            inputs.push_back(Input::new(
+                inp_file.clone(),
                 block,
-                start_lineno.unwrap(),
+                line_no,
+                Arc::from(input_str.as_str()),
             ));
+            current_str = None;
+            start_lineno = None;
             if let Some(next) = next_block(block) {
                 block = next;
             // it's after the data
@@ -82,16 +71,22 @@ fn read_inputs<R: io::BufRead>(
         if start_lineno.is_none() {
             start_lineno = Some(line_no);
         }
+        // decide to skip Message or not
+        if (line_no == 1 && !text.to_lowercase().starts_with("message:")) {
+            block = BlockType::Title;
+        }
+        let continuation =
+            prev_continue || block == BlockType::Message || text.starts_with(CONTINUE_SPACE);
 
         if !continuation {
-            inputs.push_back(flush_input(
-                input_str,
-                &mut current_str,
-                &mut start_lineno,
-                inp_file,
+            inputs.push_back(Input::new(
+                inp_file.clone(),
                 block,
-                start_lineno.unwrap(),
+                line_no,
+                Arc::from(input_str.as_str()),
             ));
+            current_str = None;
+            start_lineno = None;
             let mut buffer = text.to_string();
             buffer.push_str("\n");
             current_str = Some(buffer);
