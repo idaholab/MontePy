@@ -1,5 +1,5 @@
 use crate::syntax_node::number_format::{self, is_close};
-use crate::syntax_node::padding_node::PaddingNode;
+use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
 use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Shared, Tolerances, share};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -380,6 +380,29 @@ impl ValueNode {
 
     pub fn has_value(&self) -> bool {
         self._value.has_value()
+    }
+
+    /// A copy of the value, for storing elsewhere.
+    pub fn value_type(&self) -> ValueType {
+        self._value.clone()
+    }
+
+    /// Whether a space must be written after this value to keep it apart from the next.
+    /// That is the case when it has no padding of its own, unless it is `never_pad`.
+    pub fn needs_separator(&self) -> bool {
+        self._padding.is_none() && !self._never_pad
+    }
+
+    /// A copy of the value with no padding, for a value that is only stored, never written.
+    pub fn unpadded_copy(&self) -> Result<Self, ValueError> {
+        Self::from_value(self._value.clone(), true)
+    }
+
+    /// The comments in this value's padding, if it has any.
+    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
+        self._padding
+            .as_ref()
+            .map_or_else(Vec::new, |padding| padding.lock().unwrap().comments())
     }
 
     /// Whether the value differs from what was first parsed.
