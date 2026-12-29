@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
 
-mod file_reader;
+//mod file_reader;
 mod mcnp_input;
 mod syntax_node;
 

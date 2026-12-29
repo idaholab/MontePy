@@ -3,6 +3,7 @@ use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
 use crate::syntax_node::syntax_node::{Formatted, LineExpansion, Node, Shared, Tolerances, share};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::boxed::Box;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
@@ -230,8 +231,8 @@ pub struct FloatValueFormatter {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ValueNode {
     _value: ValueType,
-    _token: Option<StrSpan>, // None for nodes made from scratch
-    _og_value: ValueType,    // has no value for nodes made from scratch
+    _token: Option<Box<str>>, // None for nodes made from scratch
+    _og_value: ValueType,     // has no value for nodes made from scratch
     _padding: Option<Shared<PaddingNode>>,
     _never_pad: bool,
 }
@@ -239,16 +240,12 @@ pub struct ValueNode {
 impl ValueNode {
     // TODO: a jump (`j`) is kept as text here, where Python gives it no value.
     // Numeric constructors already treat it as unset.
-    pub fn new_as_str(
-        token: StrSpan,
-        padding: Option<Shared<PaddingNode>>,
-        never_pad: bool,
-    ) -> Self {
+    pub fn new_as_str(token: &str, padding: Option<Shared<PaddingNode>>, never_pad: bool) -> Self {
         Self {
-            _value: ValueType::Str(Some(token.to_string())),
+            _value: ValueType::Str(Some(Box::new(token))),
             // copied to avoid pointer to something mutable
-            _og_value: ValueType::Str(Some(token.to_string())),
-            _token: Some(token),
+            _og_value: ValueType::Str(Some(Box::new(token))),
+            _token: Some(Box::new(token)),
             _padding: Self::or_default_padding(padding, never_pad),
             _never_pad: never_pad,
         }

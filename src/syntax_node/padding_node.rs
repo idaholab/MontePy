@@ -5,10 +5,12 @@ use crate::syntax_node::syntax_node::{Formatted, Node, Shared, Tolerances, share
 use crate::syntax_node::value_node::StrSpan;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::boxed::Box;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
 static COMMENT_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
+    // TODO move to parsing
     Regex::new(&format!(
         r"(?i)^(?P<delim>(\s{{0,{}}}C\s?)|(\$\s?))(?P<contents>.*)",
         BLANK_SPACE_CONTINUE - 1
@@ -19,8 +21,8 @@ static COMMENT_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
 /// One comment: either a `c` line or a `$` comment.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CommentNode {
-    _delimiter: StrSpan,
-    _data: StrSpan,
+    _delimiter: Box<str>,
+    _data: Box<str>,
 }
 
 impl CommentNode {
@@ -75,10 +77,10 @@ impl Node for CommentNode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum PaddingElement {
     /// Only whitespace, without a newline. An empty string counts.
-    Space(StrSpan),
+    Space(Box<str>),
     NewLine,
     /// Syntax without a value, such as `(`, `:`, `&` or ` = `.
-    Text(StrSpan),
+    Text(Box<str>),
     /// Shared, so Python can hold the same comment that's in the tree.
     Comment(Shared<CommentNode>),
 }
