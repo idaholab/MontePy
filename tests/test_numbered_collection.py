@@ -1047,3 +1047,57 @@ M5 1001.80c 1.0
         mat.number = 7
         assert cell.material is mat
         assert cell.material.number == 7
+
+
+class TestRenumberParsesOnlyReferrers:
+    """Renumbering an object parses only the unparsed objects that may refer to it."""
+
+    @staticmethod
+    def problem():
+        cells = [f"{n} 0 -1 imp:n=1" for n in range(1, 81)]
+        cells.append("90 0 #7 imp:n=1")
+        text = (
+            "title\n"
+            + "\n".join(cells)
+            + "\n\n1 SO 1\n\nmode n\n"
+            + "f4:n 1 3i 5\nf14:n 17 70\nf24:n 7 8\n"
+        )
+        return montepy.read_input(io.StringIO(text))
+
+    def test_renumber_cell_parses_only_referrers(self):
+        # Regression test: the text search was for "7" anywhere, so
+        # renumbering cell 7 also parsed cells 17, 70-79 and tally 14.
+        problem = self.problem()
+        problem.cells[7].number = 700
+        parsed = sorted(c.number for c in problem._cells._objects if c.fully_parsed)
+        assert parsed == [90, 700]
+        tallies = sorted(t.number for t in problem._tallies._objects if t.fully_parsed)
+        # f4 is parsed for its 3i shortcut, which may make a 7.
+        assert tallies == [4, 24]
+        assert "#700" in problem.cells[90].mcnp_str()
+        assert problem.tallies[24].mcnp_str() == "f24:n 700 8"
+        assert problem.tallies[14].mcnp_str() == "f14:n 17 70"
+
+    def test_renumber_reaches_number_in_shortcut(self):
+        problem = self.problem()
+        problem.cells[3].number = 300
+        assert problem.tallies[4].mcnp_str() == "f4:n 1 2 300 4 5"
+
+    def test_renumber_new_object_parses_nothing(self):
+        # An object that wasn't read from the input has no old number, so no
+        # unparsed input can refer to it.
+        problem = self.problem()
+        cell = montepy.Cell(number=500)
+        problem.cells.append(cell)
+        cell.number = 501
+        assert 501 in problem.cells.numbers
+        parsed = [c.number for c in problem._cells._objects if c.fully_parsed]
+        assert parsed == [501]
+        assert not any(t.fully_parsed for t in problem._tallies._objects)
+
+    def test_renumber_material_without_problem(self):
+        materials = montepy.Materials()
+        mat = montepy.Material(number=1)
+        materials.append(mat)
+        mat.number = 5
+        assert list(materials.numbers) == [5]

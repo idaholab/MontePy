@@ -26,7 +26,7 @@ class GeneralPlane(Parent):
     ----------
     input : Union[Input, str]
         The Input object representing the input
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     """
 

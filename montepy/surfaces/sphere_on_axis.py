@@ -28,7 +28,7 @@ class SphereOnAxis(Parent):
     ----------
     input : Union[Input, str]
         The Input object representing the input
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : Union[SurfaceType, str]
         The surface_type to set for this object

@@ -58,7 +58,7 @@ class CellModifierInput(DataInputAbstract):
         the key from the key-value pair in a cell
     value : SyntaxNode
         the value syntax tree from the key-value pair in a cell
-    problem: MCNP_Problem
+    problem : montepy.MCNP_Problem
         the base problem to be linked to.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -404,19 +404,6 @@ class CellModifierInput(DataInputAbstract):
         else:
             new_vals = self._collect_new_values()
             self.data.update_with_new_values(new_vals)
-
-    def _format_tree(self) -> str:
-        """Formats the syntax tree for printing in an input file.
-
-        By default this runs ``self._tree.format()``.
-
-        Returns
-        -------
-        str
-            a string of the text to write out to the input file (not
-            wrapped yet for MCNP).
-        """
-        return self._tree.format()
 
     @args_checked
     def format_for_mcnp_input(

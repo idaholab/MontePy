@@ -260,7 +260,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type: SurfaceType | str
         The surface_type to set for this object
@@ -279,7 +279,11 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
 
     @staticmethod
     def _parent_collections():
-        return (("cells", "surfaces", True), ("surfaces", "periodic_surface", False))
+        return (
+            ("cells", "surfaces", True),
+            ("surfaces", "periodic_surface", False),
+            ("tallies", "groups", True),
+        )
 
     @args_checked
     def __init__(
@@ -680,7 +684,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         collections.abc.Generator
         """
         if self._problem:
-            for cell in self._problem.cells:
+            for cell in self._possible_referrers(self._problem.cells):
                 if self in cell.surfaces:
                     yield cell
 
@@ -745,7 +749,7 @@ class Surface(Numbered_MCNP_Object, metaclass=_SurfaceClassFactory):
         ----------
         surfaces : list
             a list of the surfaces to compare against this one.
-        tolerance : float
+        tolerance : ty.PositiveReal
             the amount of relative error to allow
 
         Returns
@@ -853,7 +857,7 @@ class CylinderOnAxis(
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : SurfaceType | str
         The surface_type to set for this object
@@ -934,7 +938,7 @@ class XCylinder(CylinderOnAxis, metaclass=_SurfaceClassFactory, spec=_x_cylinder
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -962,7 +966,7 @@ class YCylinder(CylinderOnAxis, metaclass=_SurfaceClassFactory, spec=_y_cylinder
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -990,7 +994,7 @@ class ZCylinder(CylinderOnAxis, metaclass=_SurfaceClassFactory, spec=_z_cylinder
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1059,7 +1063,7 @@ class CylinderParAxis(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : SurfaceType | str
         The surface type to set for this object
@@ -1219,7 +1223,7 @@ class XCylinderParAxis(
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1250,7 +1254,7 @@ class YCylinderParAxis(
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1281,7 +1285,7 @@ class ZCylinderParAxis(
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1344,7 +1348,7 @@ class AxisPlane(Surface, metaclass=_SurfaceClassFactory, spec=_axis_plane_spec):
     ----------
     input : Input | str
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : SurfaceType | str
         The surface_type to set for this object
@@ -1467,7 +1471,7 @@ class XPlane(AxisPlane, metaclass=_SurfaceClassFactory, spec=_x_plane_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1495,7 +1499,7 @@ class YPlane(AxisPlane, metaclass=_SurfaceClassFactory, spec=_y_plane_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1523,7 +1527,7 @@ class ZPlane(AxisPlane, metaclass=_SurfaceClassFactory, spec=_z_plane_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1612,7 +1616,7 @@ class GeneralPlane(Surface, metaclass=_SurfaceClassFactory, spec=_general_plane_
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1677,7 +1681,7 @@ class SphereAtOrigin(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1768,7 +1772,7 @@ class GeneralSphere(Surface, metaclass=_SurfaceClassFactory, spec=_general_spher
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1829,7 +1833,7 @@ class SphereOnAxis(Surface, metaclass=_SurfaceClassFactory, spec=_sphere_on_axis
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : Union[SurfaceType, str]
         The surface type to set for this object
@@ -1955,7 +1959,7 @@ class XSphere(SphereOnAxis, metaclass=_SurfaceClassFactory, spec=_x_sphere_spec)
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -1983,7 +1987,7 @@ class YSphere(SphereOnAxis, metaclass=_SurfaceClassFactory, spec=_y_sphere_spec)
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2011,7 +2015,7 @@ class ZSphere(SphereOnAxis, metaclass=_SurfaceClassFactory, spec=_z_sphere_spec)
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2075,7 +2079,7 @@ class ConeOnAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_on_axis_spe
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : Union[SurfaceType, str]
         The surface type to set for this object
@@ -2253,7 +2257,7 @@ class XCone(ConeOnAxis, metaclass=_SurfaceClassFactory, spec=_x_cone_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2285,7 +2289,7 @@ class YCone(ConeOnAxis, metaclass=_SurfaceClassFactory, spec=_y_cone_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2317,7 +2321,7 @@ class ZCone(ConeOnAxis, metaclass=_SurfaceClassFactory, spec=_z_cone_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2405,7 +2409,7 @@ class ConeParAxis(Surface, metaclass=_SurfaceClassFactory, spec=_cone_par_axis_s
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : Union[SurfaceType, str]
         The surface type to set for this object
@@ -2637,7 +2641,7 @@ class XConeParAxis(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2672,7 +2676,7 @@ class YConeParAxis(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2707,7 +2711,7 @@ class ZConeParAxis(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2837,7 +2841,7 @@ class AxisAlignedQuadric(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -2960,7 +2964,7 @@ class GeneralQuadric(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3095,7 +3099,7 @@ class Torus(Surface, metaclass=_SurfaceClassFactory, spec=_torus_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     surface_type : Union[SurfaceType, str]
         The surface type to set for this object
@@ -3465,7 +3469,7 @@ class XTorus(Torus, metaclass=_SurfaceClassFactory, spec=_x_torus_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3493,7 +3497,7 @@ class YTorus(Torus, metaclass=_SurfaceClassFactory, spec=_y_torus_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3521,7 +3525,7 @@ class ZTorus(Torus, metaclass=_SurfaceClassFactory, spec=_z_torus_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3592,7 +3596,7 @@ class Box(Surface, metaclass=_SurfaceClassFactory, spec=_box_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3698,7 +3702,7 @@ class RectangularParallelepiped(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3772,7 +3776,7 @@ class SphereMacrobody(
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3854,7 +3858,7 @@ class RightCircularCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rcc_s
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -3955,7 +3959,7 @@ class RightHexagonalPrism(Surface, metaclass=_SurfaceClassFactory, spec=_rhp_spe
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -4047,7 +4051,7 @@ class RightEllipticalCylinder(Surface, metaclass=_SurfaceClassFactory, spec=_rec
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -4137,7 +4141,7 @@ class TruncatedRightCone(Surface, metaclass=_SurfaceClassFactory, spec=_trc_spec
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -4197,7 +4201,7 @@ class Ellipsoid(Surface, metaclass=_SurfaceClassFactory, spec=_ellipsoid_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -4268,7 +4272,7 @@ class Wedge(Surface, metaclass=_SurfaceClassFactory, spec=_wedge_spec):
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -4421,7 +4425,7 @@ class ArbitraryPolyhedron(Surface, metaclass=_SurfaceClassFactory, spec=_arb_spe
     ----------
     input : InitInput
         The Input object representing the input
-    number : PositiveInt
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.

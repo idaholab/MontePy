@@ -1,6 +1,6 @@
 # Copyright 2024-2025, Battelle Energy Alliance, LLC All Rights Reserved.
 from __future__ import annotations
-from abc import ABC
+from abc import ABC, abstractmethod
 import itertools as it
 import re
 import typing
@@ -8,7 +8,10 @@ import weakref
 
 import montepy
 from montepy.utilities import *
-from montepy.numbered_mcnp_object import Numbered_MCNP_Object
+from montepy.numbered_mcnp_object import (
+    Numbered_MCNP_Object,
+    _NUMBER_MAKING_SHORTCUT,
+)
 from montepy.exceptions import *
 from montepy.utilities import *
 import montepy.types as ty
@@ -136,7 +139,7 @@ class NumberedObjectCollection(ABC):
 
     Parameters
     ----------
-    obj_class : type
+    obj_class : type[Numbered_MCNP_Object]
         the class of numbered objects being collected
     objects : list
         the list of cells to start with if needed
@@ -252,7 +255,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        number : int
+        number : ty.NonNegativeInt
             The number to check.
 
         Raises
@@ -271,27 +274,58 @@ class NumberedObjectCollection(ABC):
             )
 
     def search_parent_objs_by_child(self, child, parent_prop, prop_container=False):
-        """Searches the parent collection (e.g., cells for surfaces) that may has this child object, and parse it."""
-        search_str = str(child.number)
-        for obj in self:
-            # possible candidate without full parsing
-            # treat no input as a negative find since it will already be parsed
-            if obj.search(search_str):
-                # trigger full parse
-                if isinstance(parent_prop, tuple):
-                    parent_obj = obj
-                    for prop in parent_prop:
-                        # go through multiple levels of getattr
-                        parent_obj = getattr(parent_obj, prop)
-                else:
-                    parent_obj = getattr(obj, parent_prop)
-                if prop_container:
-                    if child in parent_obj:
-                        # already parsed and linked by this point, nothing further to do.
-                        pass
-                else:
-                    if child is parent_obj:
-                        pass
+        """Fully parse and link the objects of this collection that may refer to ``child``.
+
+        This is called before ``child`` is renumbered, so that every object that
+        refers to it holds the object itself, and follows the new number,
+        rather than the old number in its text.
+
+        The unparsed candidates are found as for reverse lookups, such as
+        :attr:`montepy.Surface.cells`, so one is only parsed if ``child``'s old number is a whole word in its
+        text, or its text has a shortcut that makes numbers. A parsed object
+        may not have linked its references yet, e.g. :attr:`~montepy.Cell.surfaces`
+        are linked when first needed, so a parsed candidate whose text passes
+        the same test is linked too.
+
+        .. versionchanged:: 1.6.0
+            Only objects with ``child``'s old number as a whole word, or a
+            shortcut that makes numbers, are parsed, not every object with its
+            digits anywhere in its text.
+
+        Parameters
+        ----------
+        child : Numbered_MCNP_Object
+            The object about to be renumbered.
+        parent_prop : str | tuple[str, ...]
+            The property of a parent that refers to ``child``, or a chain of
+            properties to follow, e.g. ``("fill", "transform")``. Getting it
+            links the parent.
+        prop_container : bool
+            Whether the property is a container of such objects.
+        """
+        props = parent_prop if isinstance(parent_prop, tuple) else (parent_prop,)
+        old_number = child.old_number
+        if old_number is None or old_number < 0:
+            pattern = None
+        else:
+            pattern = re.compile(rf"\b{old_number}\b")
+
+        def may_refer(obj):
+            if not obj.fully_parsed:
+                # Left to _possible_referrers.
+                return True
+            return pattern is not None and bool(
+                obj.search(pattern) or obj.search(_NUMBER_MAKING_SHORTCUT)
+            )
+
+        candidates = (obj for obj in self if may_refer(obj))
+        for obj in child._possible_referrers(candidates):
+            # Getting the property links the parent to the live objects.
+            parent_obj = obj
+            for prop in props:
+                parent_obj = getattr(parent_obj, prop)
+                if parent_obj is None:
+                    break
 
     def get_by_comment(
         self, searcher: str | re.Pattern
@@ -333,9 +367,9 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        old_num : int
+        old_num : ty.NonNegativeInt
             the previous number the object had.
-        new_num : int
+        new_num : ty.NonNegativeInt
             the number that is being set to.
         obj : self._obj_class
             the object being updated.
@@ -365,7 +399,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        pos : int
+        pos : ty.Integral
             The index of the element to pop from the internal list.
 
         Returns
@@ -454,15 +488,15 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        starting_number : int
+        starting_number : ty.PositiveInt
             The starting number to request for a new object numbers.
-        step : int
+        step : ty.PositiveInt
             the step size to use to find a new valid number.
 
         Returns
         -------
-        type(self)
-            a cloned copy of this object.
+        NumberedObjectCollection
+            a cloned copy of this object, of the same class.
         """
         if starting_number is None:
             starting_number = self.starting_number
@@ -670,7 +704,7 @@ class NumberedObjectCollection(ABC):
         ----------
         obj : Numbered_MCNP_Object
             The MCNP object being added to the collection.
-        step : int
+        step : ty.PositiveInt
             the incrementing step to use to find a new number.
 
         Returns
@@ -712,7 +746,7 @@ class NumberedObjectCollection(ABC):
         ----------
         other_list : list
             the list of objects to add.
-        step : int
+        step : ty.PositiveInt
             the incrementing step to use to find new numbers (default: 1).
 
         """
@@ -749,9 +783,9 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        start_num : int
+        start_num : ty.PositiveInt
             Suggested starting number to check. Not guaranteed to be the returned value.
-        step : int
+        step : ty.PositiveInt
             the increment to jump by to find new numbers.
 
         Returns
@@ -789,7 +823,7 @@ class NumberedObjectCollection(ABC):
 
         Parameters
         ----------
-        step : int
+        step : ty.PositiveInt
             how much to increase the last number by
         """
         return max(self.numbers) + step
@@ -1163,12 +1197,12 @@ class NumberedObjectCollection(ABC):
         except (TypeError, KeyError) as e:
             pass
 
-    def get(self, i: int, default=None) -> (Numbered_MCNP_Object, None):
+    def get(self, i: ty.Integral, default=None) -> (Numbered_MCNP_Object, None):
         """Get ``i`` if possible, or else return ``default``.
 
         Parameters
         ----------
-        i : int
+        i : ty.Integral
             number of the object to get, not it's location in the
             internal list
         default : object
@@ -1298,3 +1332,126 @@ class NumberedDataObjectCollection(NumberedObjectCollection):
                 self._problem.data_inputs.remove(obj)
         self._last_index = None
         super().clear()
+
+
+class NumberedDataWithLinksObjectCollection(NumberedDataObjectCollection):
+    """An abstract collection of numbered data inputs that other data inputs modify.
+
+    Some data inputs modify the numbered object with the same number, and
+    are linked to it rather than collected on their own, e.g. an ``MT`` input
+    modifies the ``M`` input of its number, and an ``FM`` input the tally of
+    its number. These linked inputs are appended to the collection of the
+    objects they modify. Each is linked to the object with its number, or, if
+    that object isn't in the collection yet, held until it is appended.
+
+    A subclass lists the classes it links, and the attribute of the
+    collected object that holds each, in ``_linked_classes()``. A linked
+    input must have an ``_old_number`` node, which holds the number it was
+    read with, and a ``_link_to_parent`` method, which is given the object
+    it is linked to.
+
+    .. versionadded:: 1.6.0
+
+    Parameters
+    ----------
+    obj_class : type[Numbered_MCNP_Object]
+        the class of numbered objects being collected
+    objects : list
+        the list of objects to start with if needed
+    problem : MCNP_Problem
+        the problem to link this collection to.
+    """
+
+    def __init__(self, obj_class, objects=None, problem=None):
+        # Linked inputs waiting for an object, by their class and number.
+        self._link_queue = {}
+        super().__init__(obj_class, objects, problem)
+
+    @staticmethod
+    @abstractmethod
+    def _linked_classes() -> dict[type, str]:
+        """The classes of the inputs linked to the collected objects.
+
+        Returns
+        -------
+        dict[type, str]
+            The name of the attribute of a collected object that holds the
+            linked input, by the linked input's class.
+        """
+        pass
+
+    def append(self, obj, **kwargs):
+        """Append the given object, or link the given linked input, to this collection.
+
+        Parameters
+        ----------
+        obj : Numbered_MCNP_Object
+            The object to append, or an input of one of the classes of
+            ``_linked_classes()``.
+        **kwargs
+            keyword arguments passed through to the append hooks.
+
+        Raises
+        ------
+        TypeError
+            If the object is of the wrong type.
+        NumberConflictError
+            If this object's number is already in use in the collection.
+        """
+        if isinstance(obj, self._obj_class):
+            for linked_class, attr in self._linked_classes().items():
+                linked = self._link_queue.pop((linked_class, obj.number), None)
+                if linked is not None:
+                    self._link(linked, obj, attr)
+            super().append(obj, **kwargs)
+            return
+        for linked_class, attr in self._linked_classes().items():
+            if isinstance(obj, linked_class):
+                break
+        else:
+            raise TypeError(
+                f"Object must be of type: {self._obj_class.__name__}, or one of: "
+                f"{', '.join(cls.__name__ for cls in self._linked_classes())}. "
+                f"{obj} given."
+            )
+        number = self._linked_number(obj)
+        try:
+            parent = self[number]
+        except KeyError:
+            self._link_queue[(linked_class, number)] = obj
+        else:
+            self._link(obj, parent, attr)
+        self._append_linked_hook(obj, **kwargs)
+
+    @staticmethod
+    def _link(linked, parent, attr: str):
+        """Link ``linked`` to ``parent``, and store it on ``parent`` as ``attr``."""
+        linked._link_to_parent(parent)
+        setattr(parent, attr, linked)
+
+    @staticmethod
+    def _linked_number(linked) -> int:
+        """The number of the object a linked input modifies.
+
+        This is the number the input was read with. An input built from
+        scratch, which wasn't read with one, uses its current ``number``
+        instead, if it has one.
+        """
+        number = linked._old_number.value
+        if number is None or number < 0:
+            number = getattr(linked, "number", number)
+        return number
+
+    def _append_linked_hook(self, linked, **kwargs):
+        """A hook that is called every time a linked input is appended."""
+        pass
+
+    def finalize_init(self, jit_parse: bool = False):
+        # Raise an error for a linked input with no object to link to.
+        for (linked_class, number), linked in self._link_queue.items():
+            raise MalformedInputError(
+                linked._input,
+                f'{linked_class.__name__} "{linked._class_prefix().upper()}" input '
+                f"has no parent {self._obj_class.__name__} with number: {number}",
+            )
+        super().finalize_init(jit_parse=jit_parse)

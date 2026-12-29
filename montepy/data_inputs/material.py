@@ -156,7 +156,7 @@ class _MatCompWrapper:
         self._parent[idx] = new_val
 
 
-class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
+class Material(Numbered_MCNP_Object, data_input.DataInputAbstract):
     """A class to represent an MCNP material.
 
     Examples
@@ -299,7 +299,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
     ----------
     input : Input | str
         The Input syntax object this will wrap and parse.
-    number : int
+    number : ty.PositiveInt
         The number to set for this object.
     jit_parse : bool
         Parse the object just-in-time, when the information is actually needed, if True.
@@ -313,6 +313,14 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
     def _parent_collections():
         return (("cells", "material", False),)
 
+    def _find_impacted_parents(self):
+        super()._find_impacted_parents()
+        if not self._problem:
+            return
+        # FM cards aren't in a numbered collection, so they're done here.
+        for multiplier in self._possible_referrers(self._problem.tallies.multipliers):
+            multiplier._link_material(self)
+
     @args_checked
     def __init__(
         self,
@@ -322,7 +330,7 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
         jit_parse: bool = True,
         **kwargs,
     ):
-        Numbered_MCNP_Object.__init__(self, input, number, jit_parse=jit_parse)
+        super().__init__(input, number, jit_parse=jit_parse)
 
     def _init_blank(self):
         self._components = []
@@ -382,9 +390,10 @@ class Material(data_input.DataInputAbstract, Numbered_MCNP_Object):
 
     def _generate_default_tree(self, number=-1):
         classifier = syntax_node.ClassifierNode()
-        number = self._generate_default_node(int, number)
-        classifier.number = number
-        classifier.number.never_pad = True
+        # The classifier's padding separates the number from the data.
+        classifier.number = self._generate_default_node(
+            int, number, padding=None, never_pad=True, placeholder=True
+        )
         classifier.prefix = syntax_node.ValueNode("M", str, never_pad=True)
         classifier.padding = syntax_node.PaddingNode(" ")
         mats = syntax_node.MaterialsNode("mat stuff")
@@ -662,7 +671,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
         Parameters
         ----------
-        nuclide_frac_pair : tuple[Nuclide, float]
+        nuclide_frac_pair : tuple[Nuclide, ty.NonNegativeReal]
             a tuple of the nuclide and the fraction to add.
         """
         self._elements.add(nuclide_frac_pair[0].element)
@@ -728,10 +737,10 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
 
         Parameters
         ----------
-        nuclide : Nuclide, str, int
+        nuclide : Nuclide, str, ty.PositiveInt
             The nuclide to add, which can be a string Identifier, or
             ZAID.
-        fraction : float
+        fraction : ty.NonNegativeReal
             the fraction of this component being added.
         """
         nuclide = self._promote_nuclide(nuclide, True)
@@ -789,7 +798,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         ----------
         *nuclides : NuclideLike
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.PositiveReal
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -854,7 +863,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
         ----------
         *nuclides : NuclideLike
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.PositiveReal
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -1224,11 +1233,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             The name to pass to Nuclide to search by a specific Nuclide.
             If an element name is passed this will only match elemental
             nuclides.
-        element : Element, str, int, slice
+        element : Element, str, ty.Integral, slice
             the element to filter by, slices must be slices of integers.
             This will match all nuclides that are based on this element.
             e.g., "U" will match U-235 and U-238.
-        A : int, slice
+        A : ty.PositiveInt, slice
             the filter for the nuclide A number.
         meta_state : int, slice
             the metastable isomer filter.
@@ -1327,11 +1336,11 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             The name to pass to Nuclide to search by a specific Nuclide.
             If an element name is passed this will only match elemental
             nuclides.
-        element : Element, str, int, slice
+        element : Element, str, ty.PositiveInt, slice
             the element to filter by, slices must be slices of integers.
             This will match all nuclides that are based on this element.
             e.g., "U" will match U-235 and U-238.
-        A : int, slice
+        A : ty.PositiveInt, slice
             the filter for the nuclide A number.
         meta_state : int, slice
             the metastable isomer filter.
@@ -1377,7 +1386,7 @@ See <https://www.montepy.org/migrations/migrate0_1.html> for more information ""
             an iterator of the Cell objects which use this.
         """
         if self._problem:
-            for cell in self._problem.cells:
+            for cell in self._possible_referrers(self._problem.cells):
                 if cell.material == self:
                     yield cell
 

@@ -106,9 +106,9 @@ class Materials(NumberedDataObjectCollection):
 
         Parameters
         ----------
-        *nuclides : Nuclide | Nucleus | Element | str | int
+        *nuclides : Nuclide | Nucleus | Element | str | ty.PositiveInt
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.Real
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -165,9 +165,9 @@ class Materials(NumberedDataObjectCollection):
 
         Parameters
         ----------
-        *nuclides : Nuclide | Nucleus | Element | str | int
+        *nuclides : Nuclide | Nucleus | Element | str | ty.PositiveInt
             a plurality of nuclides to check for.
-        threshold : float
+        threshold : ty.Real
             the minimum concentration of a nuclide to be considered. The
             material components are not first normalized.
         strict : bool
@@ -313,9 +313,9 @@ class Materials(NumberedDataObjectCollection):
         fractions
             the corresponding fractions for each material in either atom
             or mass fractions, depending on the materials fraction type.
-        starting_number : int | None
+        starting_number : ty.PositiveInt | None
             the starting number to assign this new material.
-        step : int | None
+        step : ty.PositiveInt | None
             the step size to take when finding a new number.
 
         Returns

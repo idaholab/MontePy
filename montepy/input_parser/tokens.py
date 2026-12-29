@@ -1,4 +1,4 @@
-# Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
+# Copyright 2024-2026, Battelle Energy Alliance, LLC All Rights Reserved.
 from montepy import constants
 from montepy.utilities import fortran_float
 import re
@@ -89,14 +89,31 @@ class MCNP_Lexer(Lexer):
         self.lineno += t.value.count("\n")
         return t
 
+    _COMMENT_PREFIX = re.compile(r"\s{0,4}")
+
     @_(r"C\n", r"C\s.*")
     def COMMENT(self, t):
-        """A ``c`` style comment."""
-        self.lineno += t.value.count("\n")
-        start = self.find_column(self.text, t)
-        if start > 5:
-            t.type = "TEXT"
-        return t
+        """A ``c`` style comment.
+
+        A ``C`` followed by a blank only starts a comment if it is in columns 1–5,
+        with only blanks before it on its line (:manual631:`4.4.3`).
+        Anywhere else only the ``C`` is taken, and it is lexed as :func:`TEXT` would
+        lex it (e.g., a ``PARTICLE`` in a :class:`ParticleLexer`).
+        The rest of the line is lexed again, so a comment after the ``C`` stays a
+        comment.
+
+        .. versionchanged:: 1.6.0
+
+            A ``C`` past column 5 no longer takes the rest of its line with it.
+        """
+        line_start = self.text.rfind("\n", 0, t.index) + 1
+        if self._COMMENT_PREFIX.fullmatch(self.text, line_start, t.index):
+            self.lineno += t.value.count("\n")
+            return t
+        t.type = "TEXT"
+        t.value = t.value[0]
+        self.index = t.end = t.index + 1
+        return self.TEXT(t)
 
     @_(r"SC\d+.*")
     def SOURCE_COMMENT(self, t):
@@ -470,6 +487,25 @@ class DataLexer(ParticleLexer):
         elif t.value.lower() in self._PARTICLES:
             t.type = "PARTICLE"
         return t
+
+
+class TallyLexer(DataLexer):
+    """A lexer for tally inputs.
+
+    Adds ``[`` and ``]`` as literals so lattice index syntax like
+    ``[0 0 0]`` tokenizes correctly instead of being consumed by FILE_PATH.
+    Tally inputs never legitimately contain a ``READ``-style file path, and the
+    tally grammar never references the ``file_atom``/``file_name`` productions
+    that are the only consumers of a FILE_PATH token, so FILE_PATH is disabled
+    outright here (rather than merely narrowed) with a regex that can never
+    match, ``(?!)``. This is stricter than necessary for lattice brackets alone,
+    but safer: it guarantees no tally input can ever be silently misread as a
+    file path.
+    """
+
+    tokens = DataLexer.tokens
+    literals = DataLexer.literals | {"[", "]"}
+    FILE_PATH = r"(?!)"
 
 
 class SurfaceLexer(MCNP_Lexer):
