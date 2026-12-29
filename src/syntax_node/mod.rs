@@ -1,8 +1,8 @@
 use pyo3::prelude::*;
-mod list_node;
+pub(crate) mod list_node;
 mod number_format;
-mod padding_node;
-mod value_node;
+pub(crate) mod padding_node;
+pub(crate) mod value_node;
 
 #[pymodule]
 pub mod constants {
@@ -13,7 +13,7 @@ pub mod constants {
 pub mod syntax_node {
 
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
-    use crate::syntax_node::value_node::{StrSpan, ValueError, ValueNode, ValueType};
+    use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
@@ -30,8 +30,26 @@ pub mod syntax_node {
     #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {
         SyntaxNode(SyntaxNode),
-        ValueNode(ValueNode),
+        ValueNode(Shared<ValueNode>),
         PaddingNode(Shared<PaddingNode>),
+    }
+
+    impl From<SyntaxNode> for SyntaxNodeEnum {
+        fn from(node: SyntaxNode) -> Self {
+            SyntaxNodeEnum::SyntaxNode(node)
+        }
+    }
+
+    impl From<ValueNode> for SyntaxNodeEnum {
+        fn from(node: ValueNode) -> Self {
+            SyntaxNodeEnum::ValueNode(share(node))
+        }
+    }
+
+    impl From<PaddingNode> for SyntaxNodeEnum {
+        fn from(node: PaddingNode) -> Self {
+            SyntaxNodeEnum::PaddingNode(share(node))
+        }
     }
 
     /// The tolerances used while formatting. They're passed in because Python can
@@ -65,8 +83,28 @@ pub mod syntax_node {
 
     pub type Formatted = (String, Option<Vec<LineExpansion>>);
 
+    /// Runs `write`, collecting what it writes into a new string.
+    pub(crate) fn collect(write: impl FnOnce(&mut String, &mut Vec<LineExpansion>)) -> Formatted {
+        let mut text = String::new();
+        let mut expansions = Vec::new();
+        write(&mut text, &mut expansions);
+        (text, (!expansions.is_empty()).then_some(expansions))
+    }
+
     pub trait Node {
-        fn format(&self, tolerances: Tolerances) -> Formatted;
+        /// Appends the node's text to `out`, and any values that no longer fit to
+        /// `expansions`.
+        fn format_into(
+            &self,
+            out: &mut String,
+            tolerances: Tolerances,
+            expansions: &mut Vec<LineExpansion>,
+        );
+
+        /// The node's text on its own. Use `format_into` to write several nodes.
+        fn format(&self, tolerances: Tolerances) -> Formatted {
+            collect(|out, expansions| self.format_into(out, tolerances, expansions))
+        }
     }
 
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -86,23 +124,30 @@ pub mod syntax_node {
     }
 
     impl Node for SyntaxNode {
-        fn format(&self, tolerances: Tolerances) -> Formatted {
-            let mut text = String::new();
-            let mut expansions = Vec::new();
+        fn format_into(
+            &self,
+            out: &mut String,
+            tolerances: Tolerances,
+            expansions: &mut Vec<LineExpansion>,
+        ) {
             for node in self._nodes.values() {
-                let (part, warnings) = match node {
-                    // a value that isn't set isn't written, nor is its padding
-                    SyntaxNodeEnum::ValueNode(value) if !value.has_value() => continue,
-                    SyntaxNodeEnum::ValueNode(value) => value.format(tolerances),
-                    SyntaxNodeEnum::SyntaxNode(tree) => tree.format(tolerances),
-                    SyntaxNodeEnum::PaddingNode(padding) => {
-                        padding.lock().unwrap().format(tolerances)
+                match node {
+                    SyntaxNodeEnum::ValueNode(value) => {
+                        let value = value.lock().unwrap();
+                        // a value that isn't set isn't written, nor is its padding
+                        if value.has_value() {
+                            value.format_into(out, tolerances, expansions);
+                        }
                     }
-                };
-                text.push_str(&part);
-                expansions.extend(warnings.into_iter().flatten());
+                    SyntaxNodeEnum::SyntaxNode(tree) => {
+                        tree.format_into(out, tolerances, expansions)
+                    }
+                    SyntaxNodeEnum::PaddingNode(padding) => padding
+                        .lock()
+                        .unwrap()
+                        .format_into(out, tolerances, expansions),
+                }
             }
-            (text, (!expansions.is_empty()).then_some(expansions))
         }
     }
 
@@ -155,19 +200,19 @@ pub mod syntax_node {
                 Some(token) => {
                     if token_type.is(&py_int) {
                         Ok(Self::wrap(ValueNode::new_as_i64(
-                            whole_span(token),
+                            token,
                             Self::shared_pad(padding),
                             never_pad,
                         )?))
                     } else if token_type.is(&py_float) {
                         Ok(Self::wrap(ValueNode::new_as_f64(
-                            whole_span(token),
+                            token,
                             Self::shared_pad(padding),
                             never_pad,
                         )?))
                     } else if token_type.is(&py_str) {
                         Ok(Self::wrap(ValueNode::new_as_str(
-                            whole_span(token),
+                            token,
                             Self::shared_pad(padding),
                             never_pad,
                         )))
@@ -177,10 +222,6 @@ pub mod syntax_node {
                 }
             }
         }
-    }
-
-    fn whole_span(text: &str) -> StrSpan {
-        StrSpan::new(&Arc::from(text), 0, text.len())
     }
 
     impl ValueNodeWrap {
@@ -200,8 +241,7 @@ pub mod syntax_node {
 mod test {
     use super::syntax_node::*;
     use crate::syntax_node::padding_node::PaddingNode;
-    use crate::syntax_node::value_node::{StrSpan, ValueNode};
-    use std::sync::Arc;
+    use crate::syntax_node::value_node::ValueNode;
 
     fn assert_node<T: Node>(_: &T) {}
 
@@ -217,7 +257,7 @@ mod test {
         // listed here, and listing it requires it to be a `Node`.
         let _check = |node: &SyntaxNodeEnum| match node {
             SyntaxNodeEnum::SyntaxNode(inner) => assert_node(inner),
-            SyntaxNodeEnum::ValueNode(inner) => assert_node(inner),
+            SyntaxNodeEnum::ValueNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
         };
     }
@@ -225,9 +265,8 @@ mod test {
     #[test]
     fn syntax_node_skips_unset_values() {
         let value = |text: &str| {
-            let token = StrSpan::new(&Arc::from(text), 0, text.len());
-            SyntaxNodeEnum::ValueNode(
-                ValueNode::new_as_i64(token, Some(share(PaddingNode::default())), false).unwrap(),
+            SyntaxNodeEnum::from(
+                ValueNode::new_as_i64(text, Some(share(PaddingNode::default())), false).unwrap(),
             )
         };
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
@@ -248,5 +287,45 @@ mod test {
             ],
         );
         assert_eq!(tree.format(Tolerances::default()).0, "(  )");
+    }
+
+    /// A tree of `count` values, each followed by a comment.
+    fn commented_tree(count: usize) -> SyntaxNode {
+        let keys: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+        let values = (0..count)
+            .map(|_| {
+                let mut padding = PaddingNode::new(" ");
+                padding.append_comment("$ hi");
+                padding.append("\n");
+                ValueNode::new_as_f64("1.50", Some(share(padding)), false)
+                    .unwrap()
+                    .into()
+            })
+            .collect();
+        SyntaxNode::new(keys.iter().map(String::as_str).collect(), values)
+    }
+
+    #[test]
+    fn json_round_trip_writes_the_same_text() {
+        let tree = commented_tree(3);
+        let json = serde_json::to_string(&tree).unwrap();
+        let loaded: SyntaxNode = serde_json::from_str(&json).unwrap();
+        let tolerances = Tolerances::default();
+        assert_eq!(loaded.format(tolerances), tree.format(tolerances));
+        assert_eq!(loaded.format(tolerances).0, "1.50 $ hi\n".repeat(3));
+    }
+
+    #[test]
+    fn json_size_grows_linearly() {
+        let size = |count| serde_json::to_string(&commented_tree(count)).unwrap().len();
+        // each node adds the same amount, apart from the longer keys
+        assert!(size(1000) < 11 * size(100));
+    }
+
+    #[test]
+    fn token_serializes_as_a_plain_string() {
+        let node = ValueNode::new_as_f64("1.50", None, false).unwrap();
+        let json = serde_json::to_value(&node).unwrap();
+        assert_eq!(json["_token"], "1.50");
     }
 }

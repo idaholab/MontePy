@@ -1,11 +1,9 @@
 //! Padding: everything that doesn't carry a value, such as spaces and comments.
 
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
-use crate::syntax_node::syntax_node::{Formatted, Node, Shared, Tolerances, share};
-use crate::syntax_node::value_node::StrSpan;
+use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances, share};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::boxed::Box;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
@@ -27,33 +25,27 @@ pub struct CommentNode {
 
 impl CommentNode {
     /// A token that doesn't look like a comment is kept whole as the delimiter.
-    pub fn new(token: StrSpan) -> Self {
-        let span =
-            |start: usize, end: usize| token.sub_slice(token.start() + start, token.start() + end);
-        let (delimiter, data) = match COMMENT_MATCHER.captures(token.to_str()) {
-            Some(captures) => {
-                let delimiter = &captures["delim"];
-                let contents = captures.name("contents").map_or(0..0, |m| m.range());
-                (span(0, delimiter.len()), span(contents.start, contents.end))
-            }
-            None => {
-                let end = token.to_str().len();
-                (span(0, end), span(end, end))
-            }
+    pub fn new(token: &str) -> Self {
+        let (delimiter, data) = match COMMENT_MATCHER.captures(token) {
+            Some(captures) => (
+                captures.name("delim").map_or("", |m| m.as_str()),
+                captures.name("contents").map_or("", |m| m.as_str()),
+            ),
+            None => (token, ""),
         };
         Self {
-            _delimiter: delimiter,
-            _data: data,
+            _delimiter: delimiter.into(),
+            _data: data.into(),
         }
     }
 
     pub fn delimiter(&self) -> &str {
-        self._delimiter.to_str()
+        &self._delimiter
     }
 
     /// The text of the comment, without its delimiter.
     pub fn contents(&self) -> &str {
-        self._data.to_str()
+        &self._data
     }
 
     /// Whether this is a `$` comment.
@@ -69,8 +61,14 @@ impl fmt::Display for CommentNode {
 }
 
 impl Node for CommentNode {
-    fn format(&self, _tolerances: Tolerances) -> Formatted {
-        (self.to_string(), None)
+    fn format_into(
+        &self,
+        out: &mut String,
+        _tolerances: Tolerances,
+        _expansions: &mut Vec<LineExpansion>,
+    ) {
+        out.push_str(self.delimiter());
+        out.push_str(self.contents());
     }
 }
 
@@ -87,18 +85,18 @@ pub enum PaddingElement {
 
 impl PaddingElement {
     /// Classifies text that has no newline in it.
-    fn from_line(span: StrSpan) -> Self {
-        if span.to_str().trim().is_empty() {
-            Self::Space(span)
+    fn from_line(line: &str) -> Self {
+        if line.trim().is_empty() {
+            Self::Space(line.into())
         } else {
-            Self::Text(span)
+            Self::Text(line.into())
         }
     }
 
     /// The element's text, or `None` for a comment.
     fn text(&self) -> Option<&str> {
         match self {
-            Self::Space(span) | Self::Text(span) => Some(span.to_str()),
+            Self::Space(span) | Self::Text(span) => Some(span),
             Self::NewLine => Some("\n"),
             Self::Comment(_) => None,
         }
@@ -122,45 +120,33 @@ pub struct PaddingNode {
     _nodes: Vec<PaddingElement>,
 }
 
-fn whole_span(text: &str) -> StrSpan {
-    StrSpan::new(&Arc::from(text), 0, text.len())
-}
-
 impl PaddingNode {
-    /// Padding made from scratch. Parsed padding should use `append_span`, which
-    /// doesn't copy the text.
+    /// Padding made from the given text.
     pub fn new(text: &str) -> Self {
         let mut padding = Self::default();
         padding.append(text);
         padding
     }
 
-    pub fn append(&mut self, text: &str) {
-        self.append_span(whole_span(text));
-    }
-
     /// Adds text that isn't a comment, giving each newline its own element.
-    pub fn append_span(&mut self, span: StrSpan) {
-        if !span.to_str().contains('\n') {
-            self._nodes.push(PaddingElement::from_line(span));
+    pub fn append(&mut self, text: &str) {
+        if !text.contains('\n') {
+            self._nodes.push(PaddingElement::from_line(text));
             return;
         }
-        let mut start = span.start();
-        for piece in span.to_str().split_inclusive('\n') {
+        for piece in text.split_inclusive('\n') {
             let line = piece.strip_suffix('\n');
-            let length = line.unwrap_or(piece).len();
-            if length > 0 {
-                let part = span.sub_slice(start, start + length);
-                self._nodes.push(PaddingElement::from_line(part));
+            let content = line.unwrap_or(piece);
+            if !content.is_empty() {
+                self._nodes.push(PaddingElement::from_line(content));
             }
             if line.is_some() {
                 self._nodes.push(PaddingElement::NewLine);
             }
-            start += piece.len();
         }
     }
 
-    pub fn append_comment(&mut self, token: StrSpan) {
+    pub fn append_comment(&mut self, token: &str) {
         self._nodes
             .push(PaddingElement::Comment(share(CommentNode::new(token))));
     }
@@ -205,10 +191,15 @@ impl PaddingNode {
     /// The text of every element from `start` on.
     pub fn format_from(&self, start: usize) -> String {
         let mut out = String::new();
-        for node in self._nodes.iter().skip(start) {
-            node.write_to(&mut out);
-        }
+        self.write_from(start, &mut out);
         out
+    }
+
+    /// Appends the text of every element from `start` on to `out`.
+    pub fn write_from(&self, start: usize, out: &mut String) {
+        for node in self._nodes.iter().skip(start) {
+            node.write_to(out);
+        }
     }
 
     pub fn comments(&self) -> Vec<Shared<CommentNode>> {
@@ -284,8 +275,13 @@ impl PartialEq for PaddingNode {
 }
 
 impl Node for PaddingNode {
-    fn format(&self, _tolerances: Tolerances) -> Formatted {
-        (self.format_from(0), None)
+    fn format_into(
+        &self,
+        out: &mut String,
+        _tolerances: Tolerances,
+        _expansions: &mut Vec<LineExpansion>,
+    ) {
+        self.write_from(0, out);
     }
 }
 
@@ -295,7 +291,7 @@ mod test {
     use super::*;
 
     fn comment(text: &str) -> CommentNode {
-        CommentNode::new(whole_span(text))
+        CommentNode::new(text)
     }
 
     #[test]
@@ -305,16 +301,14 @@ mod test {
             padding.append(text);
             assert_eq!(padding.len(), length);
         }
-        padding.append_comment(whole_span("$ hi"));
+        padding.append_comment("$ hi");
         assert_eq!(padding.len(), 6);
         assert_eq!(padding.format_from(0), " \n  \n$ hi");
     }
 
     #[test]
-    fn append_span_takes_part_of_a_buffer() {
-        let buffer: Arc<str> = Arc::from("12 \n\n     34");
-        let mut padding = PaddingNode::default();
-        padding.append_span(StrSpan::new(&buffer, 2, 10));
+    fn append_keeps_consecutive_newlines() {
+        let padding = PaddingNode::new(" \n\n     ");
         let texts: Vec<_> = (0..padding.len()).map(|i| padding.text(i)).collect();
         assert_eq!(texts, [Some(" "), Some("\n"), Some("\n"), Some("     ")]);
     }
@@ -335,7 +329,7 @@ mod test {
             );
         }
         let mut padding = PaddingNode::default();
-        padding.append_comment(whole_span("$ hi"));
+        padding.append_comment("$ hi");
         assert_eq!(padding.is_space(0), Some(false));
         assert_eq!(padding.is_space(5), None);
         assert!(!padding.has_space());
@@ -365,10 +359,10 @@ mod test {
     #[test]
     fn trailing_comment_starts_at_first_c_comment() {
         let mut padding = PaddingNode::new(" ");
-        padding.append_comment(whole_span("$ keep"));
+        padding.append_comment("$ keep");
         assert!(padding.trailing_comment().is_none());
         padding.append("\n");
-        padding.append_comment(whole_span("c drop"));
+        padding.append_comment("c drop");
         padding.append("\n");
         assert_eq!(
             padding.trailing_comment().map(|elements| elements.len()),
@@ -382,9 +376,9 @@ mod test {
     #[test]
     fn grab_beginning_comment() {
         let mut extra = PaddingNode::default();
-        extra.append_comment(whole_span("c hi"));
+        extra.append_comment("c hi");
         extra.append("\n");
-        extra.append_comment(whole_span("c foo"));
+        extra.append_comment("c foo");
         let mut padding = PaddingNode::new(" ");
         padding.grab_beginning_comment(extra.elements().to_vec());
         assert_eq!(padding.len(), 5);
@@ -395,7 +389,7 @@ mod test {
     fn graveyard_comment() {
         let mut padding = PaddingNode::new(" ");
         assert!(!padding.has_graveyard_comment());
-        padding.append_comment(whole_span("$ test"));
+        padding.append_comment("$ test");
         assert!(padding.has_graveyard_comment());
         padding.append(" ");
         assert!(padding.has_graveyard_comment());
@@ -403,7 +397,7 @@ mod test {
         assert!(!padding.has_graveyard_comment());
 
         let mut lone = PaddingNode::default();
-        lone.append_comment(whole_span("C\n"));
+        lone.append_comment("C\n");
         assert!(!lone.has_graveyard_comment());
     }
 
@@ -421,7 +415,7 @@ mod test {
     #[test]
     fn format_writes_every_element() {
         let mut padding = PaddingNode::new(" ");
-        padding.append_comment(whole_span("$ hi"));
+        padding.append_comment("$ hi");
         let tolerances = Tolerances::default();
         assert_eq!(padding.format(tolerances), (" $ hi".to_string(), None));
         assert_eq!(

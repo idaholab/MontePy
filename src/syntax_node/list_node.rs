@@ -1,9 +1,12 @@
 use crate::syntax_node::number_format::is_close;
 use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
-use crate::syntax_node::syntax_node::{Formatted, Node, Shared, Tolerances, share};
+use crate::syntax_node::syntax_node::{
+    Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
+};
 use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 /// The five shortcuts MCNP allows: `nR`, `xM`, `nI`, `nILOG` and `nJ`.
@@ -109,6 +112,30 @@ pub enum ListItem {
     Lattice(Shared<LatticeNode>),
 }
 
+impl From<ValueNode> for ListItem {
+    fn from(node: ValueNode) -> Self {
+        ListItem::Value(share(node))
+    }
+}
+
+impl From<ShortcutNode> for ListItem {
+    fn from(node: ShortcutNode) -> Self {
+        ListItem::Shortcut(share(node))
+    }
+}
+
+impl From<GroupNode> for ListItem {
+    fn from(node: GroupNode) -> Self {
+        ListItem::Group(share(node))
+    }
+}
+
+impl From<LatticeNode> for ListItem {
+    fn from(node: LatticeNode) -> Self {
+        ListItem::Lattice(share(node))
+    }
+}
+
 /// A parenthesized group. Its existence is what makes it grouped (`is_grouped`),
 /// so there is no separate flag. Groups can nest in both `F` and `FM` tallies.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -211,39 +238,34 @@ fn make_number(number: f64, kind: NumberKind) -> Result<ValueNode, ValueError> {
     ValueNode::from_value(value, false)
 }
 
-/// Joins formatted parts in order, keeping every line expansion.
-fn join(parts: impl IntoIterator<Item = Formatted>) -> Formatted {
-    let mut text = String::new();
-    let mut expansions = Vec::new();
-    for (part, warnings) in parts {
-        text.push_str(&part);
-        expansions.extend(warnings.into_iter().flatten());
-    }
-    (text, (!expansions.is_empty()).then_some(expansions))
-}
-
-/// Formats a value. An unset value isn't written, and neither is its padding.
-fn format_value(value: &Shared<ValueNode>, tolerances: Tolerances) -> Formatted {
+/// Writes a value. An unset value isn't written, and neither is its padding.
+fn write_value(
+    value: &Shared<ValueNode>,
+    out: &mut String,
+    tolerances: Tolerances,
+    expansions: &mut Vec<LineExpansion>,
+) {
     let guard = value.lock().unwrap();
     if guard.has_value() {
-        guard.format(tolerances)
-    } else {
-        (String::new(), None)
+        guard.format_into(out, tolerances, expansions);
     }
 }
 
-fn format_optional_value(value: Option<&Shared<ValueNode>>, tolerances: Tolerances) -> Formatted {
-    value.map_or_else(
-        || (String::new(), None),
-        |value| format_value(value, tolerances),
-    )
+fn write_optional_value(
+    value: Option<&Shared<ValueNode>>,
+    out: &mut String,
+    tolerances: Tolerances,
+    expansions: &mut Vec<LineExpansion>,
+) {
+    if let Some(value) = value {
+        write_value(value, out, tolerances, expansions);
+    }
 }
 
-fn format_padding(padding: Option<&Shared<PaddingNode>>, tolerances: Tolerances) -> Formatted {
-    padding.map_or_else(
-        || (String::new(), None),
-        |padding| padding.lock().unwrap().format(tolerances),
-    )
+fn write_padding(padding: Option<&Shared<PaddingNode>>, out: &mut String) {
+    if let Some(padding) = padding {
+        padding.lock().unwrap().write_from(0, out);
+    }
 }
 
 /// The comments a value writes. An unset value writes none, so none are listed.
@@ -275,7 +297,7 @@ fn repeat_matches(edge: &ValueType, node: &ValueType, tolerances: Tolerances) ->
 /// A letter node, as written, e.g. `I` or `ILOG`. Letters are never padded.
 fn letter_node(text: &str) -> Shared<ValueNode> {
     share(
-        ValueNode::from_value(ValueType::Str(Some(text.to_string())), true)
+        ValueNode::from_value(ValueType::Str(Some(text.into())), true)
             .expect("a string is always a valid value"),
     )
 }
@@ -298,27 +320,30 @@ fn int_count(count: &Shared<ValueNode>) -> Option<usize> {
 ///
 /// A count that was left out stays left out while it is 1, when `omit_one` is set. A
 /// count that is still the parsed value is written as it was, so its token is kept.
-fn format_count(
+fn write_count(
     count: &Shared<ValueNode>,
     derived: f64,
     kind: NumberKind,
     omit_one: bool,
+    out: &mut String,
     tolerances: Tolerances,
-) -> Formatted {
+    expansions: &mut Vec<LineExpansion>,
+) {
     let guard = count.lock().unwrap();
     if omit_one && derived == 1.0 && !guard.has_value() {
-        return (String::new(), None);
+        return;
     }
     if guard.has_value() && number(&guard.value_type()) == Some(derived) {
-        return guard.format(tolerances);
+        guard.format_into(out, tolerances, expansions);
+        return;
     }
     let fresh = match kind {
         NumberKind::Int => ValueType::Int(Some(derived as i64)),
         NumberKind::Float => ValueType::Float(Some(derived)),
     };
     match ValueNode::from_value(fresh, true) {
-        Ok(value) => value.format(tolerances),
-        Err(_) => (derived.to_string(), None),
+        Ok(value) => value.format_into(out, tolerances, expansions),
+        Err(_) => write!(out, "{derived}").expect("writing to a String can't fail"),
     }
 }
 
@@ -603,37 +628,59 @@ impl ShortcutNode {
     /// Writes the shortcut as it should be written after `leading`, the number of the
     /// value before it when that was another shortcut.
     pub fn format(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
-        let body = match self._kind {
-            ShortcutKind::Jump => self.format_jump(tolerances),
-            ShortcutKind::Repeat => self.format_repeat(leading, tolerances),
-            ShortcutKind::Multiply => self.format_multiply(leading, tolerances),
-            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
-                self.format_interpolate(leading, tolerances)
-            }
-        };
-        join([body, format_padding(self._end_pad.as_ref(), tolerances)])
+        collect(|out, expansions| self.format_into(leading, out, tolerances, expansions))
     }
 
-    fn format_jump(&self, tolerances: Tolerances) -> Formatted {
+    /// The same as [`Self::format`], appending to `out`.
+    pub fn format_into(
+        &self,
+        leading: Option<f64>,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        match self._kind {
+            ShortcutKind::Jump => self.write_jump(out, tolerances, expansions),
+            ShortcutKind::Repeat => self.write_repeat(leading, out, tolerances, expansions),
+            ShortcutKind::Multiply => self.write_multiply(leading, out, tolerances, expansions),
+            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
+                self.write_interpolate(leading, out, tolerances, expansions)
+            }
+        }
+        write_padding(self._end_pad.as_ref(), out);
+    }
+
+    fn write_jump(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         let count = self._expansion.len();
         if count == 0 {
-            return (String::new(), None);
+            return;
         }
-        join([
-            format_count(
-                &self._count,
-                count as f64,
-                NumberKind::Int,
-                true,
-                tolerances,
-            ),
-            format_value(&self._letter, tolerances),
-        ])
+        write_count(
+            &self._count,
+            count as f64,
+            NumberKind::Int,
+            true,
+            out,
+            tolerances,
+            expansions,
+        );
+        write_value(&self._letter, out, tolerances, expansions);
     }
 
-    fn format_repeat(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
+    fn write_repeat(
+        &self,
+        leading: Option<f64>,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         let Some(front) = self._expansion.front() else {
-            return (String::new(), None);
+            return;
         };
         let leading_matches = match (leading, number_of(front)) {
             (Some(leading), Some(front)) => {
@@ -641,49 +688,66 @@ impl ShortcutNode {
             }
             _ => false,
         };
-        let (first, extra) = if leading_matches {
-            ((String::new(), None), 0)
+        let extra = if leading_matches {
+            0
         } else {
-            (format_value(front, tolerances), 1)
+            write_value(front, out, tolerances, expansions);
+            1
         };
         let count = self._expansion.len().saturating_sub(extra);
-        join([
-            first,
-            format_count(
-                &self._count,
-                count as f64,
-                NumberKind::Int,
-                true,
-                tolerances,
-            ),
-            format_value(&self._letter, tolerances),
-        ])
+        write_count(
+            &self._count,
+            count as f64,
+            NumberKind::Int,
+            true,
+            out,
+            tolerances,
+            expansions,
+        );
+        write_value(&self._letter, out, tolerances, expansions);
     }
 
-    fn format_multiply(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
+    fn write_multiply(
+        &self,
+        leading: Option<f64>,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         let (Some(front), Some(back)) = (self._expansion.front(), self._expansion.back()) else {
-            return (String::new(), None);
+            return;
         };
         // a zero leading value can't be the base, so the front is used instead
         let leading_base = leading.filter(|base| *base != 0.0 && self._expansion.len() == 1);
-        let (first, base) = match leading_base {
-            Some(base) => ((String::new(), None), Some(base)),
-            None => (format_value(front, tolerances), number_of(front)),
-        };
+        let base = leading_base.or_else(|| number_of(front));
         let (Some(base), Some(product)) = (base, number_of(back)) else {
-            return (String::new(), None);
+            return;
         };
         let factor = product / base;
-        join([
-            first,
-            format_count(&self._count, factor, NumberKind::Float, false, tolerances),
-            format_value(&self._letter, tolerances),
-        ])
+        if leading_base.is_none() {
+            write_value(front, out, tolerances, expansions);
+        }
+        write_count(
+            &self._count,
+            factor,
+            NumberKind::Float,
+            false,
+            out,
+            tolerances,
+            expansions,
+        );
+        write_value(&self._letter, out, tolerances, expansions);
     }
 
-    fn format_interpolate(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
+    fn write_interpolate(
+        &self,
+        leading: Option<f64>,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         let (Some(front), Some(back)) = (self._expansion.front(), self._expansion.back()) else {
-            return (String::new(), None);
+            return;
         };
         let is_log = self._kind == ShortcutKind::LogInterpolate;
         let leading_matches = match (self._range, leading) {
@@ -697,25 +761,25 @@ impl ShortcutNode {
             }
             _ => false,
         };
-        let (start, extra) = if !self._owns_start && leading_matches {
-            ((String::new(), None), 1)
+        let extra = if !self._owns_start && leading_matches {
+            1
         } else {
-            (format_value(front, tolerances), 2)
+            write_value(front, out, tolerances, expansions);
+            2
         };
         let count = self._expansion.len().saturating_sub(extra);
-        join([
-            start,
-            format_count(
-                &self._count,
-                count as f64,
-                NumberKind::Int,
-                true,
-                tolerances,
-            ),
-            format_value(&self._letter, tolerances),
-            format_padding(Some(&self._letter_padding), tolerances),
-            format_value(back, tolerances),
-        ])
+        write_count(
+            &self._count,
+            count as f64,
+            NumberKind::Int,
+            true,
+            out,
+            tolerances,
+            expansions,
+        );
+        write_value(&self._letter, out, tolerances, expansions);
+        write_padding(Some(&self._letter_padding), out);
+        write_value(back, out, tolerances, expansions);
     }
 
     pub fn comments(&self) -> Vec<Shared<CommentNode>> {
@@ -1000,23 +1064,24 @@ impl ListNode {
 }
 
 impl Node for ListNode {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
-        let mut parts = Vec::new();
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         let last_index = self._items.len().saturating_sub(1);
         let mut previous: Option<&ListItem> = None;
         for (i, item) in self._items.iter().enumerate() {
             let is_last = i == last_index;
-            let part = match item {
+            match item {
                 ListItem::Value(value) => {
                     let value = value.lock().unwrap();
-                    if !value.has_value() {
-                        (String::new(), None)
-                    } else {
-                        let (mut text, warnings) = value.format(tolerances);
+                    if value.has_value() {
+                        value.format_into(out, tolerances, expansions);
                         if !is_last && value.needs_separator() {
-                            text.push(' ');
+                            out.push(' ');
                         }
-                        (text, warnings)
                     }
                 }
                 ListItem::Shortcut(shortcut) => {
@@ -1026,20 +1091,25 @@ impl Node for ListNode {
                         _ => None,
                     };
                     let shortcut = shortcut.lock().unwrap();
-                    let (mut text, warnings) = shortcut.format(leading, tolerances);
-                    if !is_last && !text.is_empty() && !text.ends_with(char::is_whitespace) {
-                        text.push(' ');
+                    let start = out.len();
+                    shortcut.format_into(leading, out, tolerances, expansions);
+                    let written = &out[start..];
+                    if !is_last && !written.is_empty() && !written.ends_with(char::is_whitespace) {
+                        out.push(' ');
                     }
-                    (text, warnings)
                 }
-                ListItem::Group(group) => group.lock().unwrap().format(tolerances),
-                ListItem::Lattice(lattice) => lattice.lock().unwrap().format(tolerances),
-            };
-            parts.push(part);
+                ListItem::Group(group) => group
+                    .lock()
+                    .unwrap()
+                    .format_into(out, tolerances, expansions),
+                ListItem::Lattice(lattice) => lattice
+                    .lock()
+                    .unwrap()
+                    .format_into(out, tolerances, expansions),
+            }
             previous = Some(item);
         }
-        parts.push(format_padding(self._padding.as_ref(), tolerances));
-        join(parts)
+        write_padding(self._padding.as_ref(), out);
     }
 }
 
@@ -1083,14 +1153,28 @@ impl ListItem {
 }
 
 impl Node for ListItem {
-    /// Formats the item on its own. A list formats its shortcuts with their leading
+    /// Writes the item on its own. A list formats its shortcuts with their leading
     /// value, so use `ListNode::format` for a whole list.
-    fn format(&self, tolerances: Tolerances) -> Formatted {
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         match self {
-            ListItem::Value(value) => format_value(value, tolerances),
-            ListItem::Shortcut(shortcut) => shortcut.lock().unwrap().format(None, tolerances),
-            ListItem::Group(group) => group.lock().unwrap().format(tolerances),
-            ListItem::Lattice(lattice) => lattice.lock().unwrap().format(tolerances),
+            ListItem::Value(value) => write_value(value, out, tolerances, expansions),
+            ListItem::Shortcut(shortcut) => shortcut
+                .lock()
+                .unwrap()
+                .format_into(None, out, tolerances, expansions),
+            ListItem::Group(group) => group
+                .lock()
+                .unwrap()
+                .format_into(out, tolerances, expansions),
+            ListItem::Lattice(lattice) => lattice
+                .lock()
+                .unwrap()
+                .format_into(out, tolerances, expansions),
         }
     }
 }
@@ -1151,12 +1235,15 @@ impl GroupNode {
 }
 
 impl Node for GroupNode {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
-        join([
-            format_value(&self._open, tolerances),
-            self._body.format(tolerances),
-            format_value(&self._close, tolerances),
-        ])
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        write_value(&self._open, out, tolerances, expansions);
+        self._body.format_into(out, tolerances, expansions);
+        write_value(&self._close, out, tolerances, expansions);
     }
 }
 
@@ -1199,10 +1286,22 @@ impl GroupBody {
 }
 
 impl Node for GroupBody {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         match self {
-            GroupBody::Union(list) => list.lock().unwrap().format(tolerances),
-            GroupBody::Path { levels } => join(levels.iter().map(|level| level.format(tolerances))),
+            GroupBody::Union(list) => list
+                .lock()
+                .unwrap()
+                .format_into(out, tolerances, expansions),
+            GroupBody::Path { levels } => {
+                for level in levels {
+                    level.format_into(out, tolerances, expansions);
+                }
+            }
         }
     }
 }
@@ -1236,11 +1335,17 @@ impl PathLevel {
 }
 
 impl Node for PathLevel {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
-        join([
-            self._list.lock().unwrap().format(tolerances),
-            format_optional_value(self._sep.as_ref(), tolerances),
-        ])
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        self._list
+            .lock()
+            .unwrap()
+            .format_into(out, tolerances, expansions);
+        write_optional_value(self._sep.as_ref(), out, tolerances, expansions);
     }
 }
 
@@ -1287,20 +1392,18 @@ impl LatticeNode {
 }
 
 impl Node for LatticeNode {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
-        let elements = self
-            ._elements
-            .iter()
-            .map(|element| element.format(tolerances));
-        join(
-            [
-                self._cell.format(tolerances),
-                format_value(&self._open, tolerances),
-            ]
-            .into_iter()
-            .chain(elements)
-            .chain([format_value(&self._close, tolerances)]),
-        )
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        self._cell.format_into(out, tolerances, expansions);
+        write_value(&self._open, out, tolerances, expansions);
+        for element in &self._elements {
+            element.format_into(out, tolerances, expansions);
+        }
+        write_value(&self._close, out, tolerances, expansions);
     }
 }
 
@@ -1324,9 +1427,14 @@ impl LatticeCell {
 }
 
 impl Node for LatticeCell {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         match self {
-            LatticeCell::Value(value) => format_value(value, tolerances),
+            LatticeCell::Value(value) => write_value(value, out, tolerances, expansions),
             LatticeCell::Shortcut(_) => {
                 unimplemented!("a shortcut as a lattice cell isn't ported yet")
             }
@@ -1363,10 +1471,16 @@ impl LatticeElement {
 }
 
 impl Node for LatticeElement {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
-        let indices = self._indices.iter().map(|index| index.format(tolerances));
-        let comma = std::iter::once(format_optional_value(self._comma.as_ref(), tolerances));
-        join(indices.chain(comma))
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        for index in &self._indices {
+            index.format_into(out, tolerances, expansions);
+        }
+        write_optional_value(self._comma.as_ref(), out, tolerances, expansions);
     }
 }
 
@@ -1409,16 +1523,21 @@ impl LatticeIndex {
 }
 
 impl Node for LatticeIndex {
-    fn format(&self, tolerances: Tolerances) -> Formatted {
+    fn format_into(
+        &self,
+        out: &mut String,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
         match self {
-            LatticeIndex::Single(value) => format_value(value, tolerances),
+            LatticeIndex::Single(value) => write_value(value, out, tolerances, expansions),
             LatticeIndex::Range {
                 _start, _sep, _end, ..
-            } => join([
-                format_value(_start, tolerances),
-                format_value(_sep, tolerances),
-                format_value(_end, tolerances),
-            ]),
+            } => {
+                write_value(_start, out, tolerances, expansions);
+                write_value(_sep, out, tolerances, expansions);
+                write_value(_end, out, tolerances, expansions);
+            }
         }
     }
 }
@@ -1614,5 +1733,48 @@ mod test {
         list.push(ListItem::Value(never_pad));
         list.push(ListItem::Value(num(2.0)));
         assert_eq!(list.format(tolerances()), ("12 ".to_string(), None));
+    }
+
+    #[test]
+    fn path_with_a_lattice_writes_every_part_in_order() {
+        let token = |text: &str| {
+            share(ValueNode::from_value(ValueType::Str(Some(text.into())), true).unwrap())
+        };
+        let list = |items: Vec<ListItem>| {
+            let mut list = ListNode::new(None);
+            for item in items {
+                list.push(item);
+            }
+            share(list)
+        };
+        let element = LatticeElement::new(
+            vec![
+                LatticeIndex::single(token("1")),
+                LatticeIndex::range(token("2"), token(":"), token("3")),
+            ],
+            Some(token(",")),
+        );
+        let lattice = LatticeNode::new(
+            LatticeCell::Value(token("c")),
+            token("["),
+            vec![element],
+            token("]"),
+        );
+        let levels = vec![
+            PathLevel::new(list(vec![ListItem::Value(num(1.0))]), Some(token("<"))),
+            PathLevel::new(list(vec![lattice.into()]), None),
+        ];
+        let group = GroupNode::new_path(token("("), levels, token(")"));
+        let union = GroupNode::new_union(
+            token("("),
+            list(vec![ListItem::Value(num(4.0)), group.into()]),
+            token(")"),
+        );
+        let outer = list(vec![union.into(), ListItem::Value(num(5.0))]);
+        let outer = outer.lock().unwrap();
+        assert_eq!(
+            outer.format(tolerances()),
+            ("(4 (1 <c[12:3,]))5 ".to_string(), None)
+        );
     }
 }
