@@ -20,8 +20,11 @@
    - A blank line followed by content, and a trailing blank line.
    - The current linking test relies on file-relative names, so it needs new fixtures.
 
+## Also part of the parser rewrite
+- Keeping `read` files as separate files on write, with separate output names, so files
+  can be renamed, and `read` text regenerated (#143).
+- Writing comments around `read` inputs back out (#524).
+
 ## Later, not part of this change
 - Partial problem (#999): view and edit one file on its own. This is the intended answer
   for files that hold cells, surfaces and data.
-- Separate output names, so files can be renamed, with `read` text regenerated (#143).
-- Writing comments around `read` inputs back out (#524).
