@@ -861,12 +861,12 @@ impl ShortcutNode {
 
     /// Writes the shortcut as it should be written after `leading`, the number of the
     /// value before it when that was another shortcut.
-    pub fn format(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
-        collect(|out, expansions| self.format_into(leading, out, tolerances, expansions))
+    pub fn format_after(&self, leading: Option<f64>, tolerances: Tolerances) -> Formatted {
+        collect(|out, expansions| self.format_after_into(leading, out, tolerances, expansions))
     }
 
-    /// The same as [`Self::format`], appending to `out`.
-    pub fn format_into(
+    /// The same as [`Self::format_after`], appending to `out`.
+    pub fn format_after_into(
         &self,
         leading: Option<f64>,
         out: &mut Output,
@@ -1015,18 +1015,20 @@ impl ShortcutNode {
         write_padding(Some(&self.letter_padding), out);
         write_value(back, out, tolerances, expansions);
     }
+}
 
-    pub fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self.end_pad.as_ref()?.lock().unwrap().trailing_comment()
+impl Node for ShortcutNode {
+    /// Writes the whole shortcut, including the value it starts from.
+    fn format_into(
+        &self,
+        out: &mut Output,
+        tolerances: Tolerances,
+        expansions: &mut Vec<LineExpansion>,
+    ) {
+        self.format_after_into(None, out, tolerances, expansions);
     }
 
-    pub fn delete_trailing_comment(&mut self) {
-        if let Some(padding) = &self.end_pad {
-            padding.lock().unwrap().delete_trailing_comment();
-        }
-    }
-
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
         let mut out = value_comments(&self.count);
         out.extend(value_comments(&self.letter));
         for value in &self.expansion {
@@ -1037,6 +1039,24 @@ impl ShortcutNode {
             out.extend(padding.lock().unwrap().comments());
         }
         out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self.end_pad.as_ref()?.lock().unwrap().trailing_comment()
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        if let Some(padding) = &self.end_pad {
+            padding.lock().unwrap().delete_trailing_comment();
+        }
+    }
+
+    /// A shortcut starts with a number, so there is nowhere to put a comment.
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1418,7 +1438,7 @@ impl Node for ListNode {
                     };
                     let shortcut = shortcut.lock().unwrap();
                     let start = out.len();
-                    shortcut.format_into(leading, out, tolerances, expansions);
+                    shortcut.format_after_into(leading, out, tolerances, expansions);
                     let written = &out[start..];
                     if !is_last && !written.is_empty() && !written.ends_with(char::is_whitespace) {
                         out.push(' ');
@@ -1520,7 +1540,7 @@ impl Node for ListItem {
             ListItem::Shortcut(shortcut) => shortcut
                 .lock()
                 .unwrap()
-                .format_into(None, out, tolerances, expansions),
+                .format_into(out, tolerances, expansions),
             ListItem::Group(group) => group
                 .lock()
                 .unwrap()
@@ -2101,21 +2121,21 @@ mod test {
     fn repeat_absorbs_previous_value() {
         let short = repeat(Some(4), "R", 2.0);
         assert_eq!(short.expansion().len(), 5);
-        assert_eq!(short.format(None, tolerances()).0, "2 4R");
+        assert_eq!(short.format_after(None, tolerances()).0, "2 4R");
     }
 
     #[test]
     fn repeat_keeps_its_written_letter() {
         let short = repeat(Some(2), "r", 2.0);
-        assert_eq!(short.format(None, tolerances()).0, "2 2r");
+        assert_eq!(short.format_after(None, tolerances()).0, "2 2r");
     }
 
     #[test]
     fn repeat_of_one_omits_the_count_unless_written() {
         let short = repeat(None, "R", 2.0);
-        assert_eq!(short.format(None, tolerances()).0, "2 R");
+        assert_eq!(short.format_after(None, tolerances()).0, "2 R");
         let short = repeat(Some(1), "R", 2.0);
-        assert_eq!(short.format(None, tolerances()).0, "2 1R");
+        assert_eq!(short.format_after(None, tolerances()).0, "2 1R");
     }
 
     #[test]

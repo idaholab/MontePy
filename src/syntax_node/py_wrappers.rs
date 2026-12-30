@@ -1,0 +1,710 @@
+//! The Python classes for the syntax nodes.
+//!
+//! Each holds the [`Shared`] handle of its node, so Python and any tree holding the
+//! node see the same one. Each method locks only as long as it needs to, and never
+//! holds a lock while taking that of another Python object.
+
+use crate::syntax_node::classifier_node::ClassifierNode;
+use crate::syntax_node::geometry_tree::{GeometryChild, GeometryTree, Operator};
+use crate::syntax_node::list_node::{
+    GroupNode, LatticeNode, ListItem, ListNode, NumberKind, ShortcutKind, ShortcutNode,
+};
+use crate::syntax_node::materials_node::{MaterialEntry, MaterialsNode};
+use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+use crate::syntax_node::parameters_node::{ParameterKey, ParametersNode};
+use crate::syntax_node::particle_node::ParticleNode;
+use crate::syntax_node::syntax_node::{
+    Node, Shared, SyntaxNode, SyntaxNodeEnum, Tolerances, share,
+};
+use crate::syntax_node::value_node::{ValueNode, ValueType};
+use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyFloat, PyInt, PyString, PyType};
+use std::sync::Arc;
+
+fn value_error(error: impl std::fmt::Display) -> PyErr {
+    PyValueError::new_err(error.to_string())
+}
+
+/// The text of a node, and the `(original, new)` of each value that no longer fits.
+type PyFormatted = (String, Vec<(String, String)>);
+
+/// Defines the class for a node type, with the methods every node has. `$extra` are
+/// the methods only this type has.
+macro_rules! node_class {
+    ($wrap:ident, $name:literal, $node:ty, { $($extra:tt)* }) => {
+        #[pyclass(name = $name)]
+        pub struct $wrap(pub(crate) Shared<$node>);
+
+        #[pymethods]
+        impl $wrap {
+            fn format(&self) -> PyFormatted {
+                let (text, expansions) =
+                    Node::format(&*self.0.lock().unwrap(), Tolerances::default());
+                let expansions = expansions
+                    .into_iter()
+                    .flatten()
+                    .map(|expansion| (expansion.og_value, expansion.new_value))
+                    .collect();
+                (text, expansions)
+            }
+
+            fn comments(&self) -> Vec<CommentWrap> {
+                let comments = Node::comments(&*self.0.lock().unwrap());
+                comments.into_iter().map(CommentWrap).collect()
+            }
+
+            fn delete_trailing_comment(&self) {
+                Node::delete_trailing_comment(&mut *self.0.lock().unwrap());
+            }
+
+            /// Whether both are the same node, rather than equal ones.
+            fn is_same(&self, other: PyRef<'_, Self>) -> bool {
+                Arc::ptr_eq(&self.0, &other.0)
+            }
+
+            fn to_json(&self) -> PyResult<String> {
+                serde_json::to_string(&*self.0.lock().unwrap()).map_err(value_error)
+            }
+
+            /// Makes a new node, which shares nothing with any other.
+            #[staticmethod]
+            fn from_json(json: &str) -> PyResult<Self> {
+                let node: $node = serde_json::from_str(json).map_err(value_error)?;
+                Ok(Self(share(node)))
+            }
+
+            $($extra)*
+        }
+    };
+}
+
+/// A comment inside a padding.
+#[pyclass(name = "CommentNodeRust")]
+pub struct CommentWrap(pub(crate) Shared<CommentNode>);
+
+#[pymethods]
+impl CommentWrap {
+    #[getter]
+    fn contents(&self) -> String {
+        self.0.lock().unwrap().contents().to_string()
+    }
+
+    #[getter]
+    fn is_dollar(&self) -> bool {
+        self.0.lock().unwrap().is_dollar()
+    }
+
+    fn __str__(&self) -> String {
+        self.0.lock().unwrap().to_string()
+    }
+}
+
+/// The wrapper of any node, as a Python object.
+fn to_python(py: Python<'_>, node: &SyntaxNodeEnum) -> PyResult<Py<PyAny>> {
+    macro_rules! wrap {
+        ($wrap:ident, $shared:expr) => {
+            Py::new(py, $wrap(Arc::clone($shared)))?.into_any()
+        };
+    }
+    Ok(match node {
+        SyntaxNodeEnum::SyntaxNode(node) => wrap!(SyntaxNodeWrap, node),
+        SyntaxNodeEnum::ValueNode(node) => wrap!(ValueNodeWrap, node),
+        SyntaxNodeEnum::PaddingNode(node) => wrap!(PaddingNodeWrap, node),
+        SyntaxNodeEnum::List(node) => wrap!(ListNodeWrap, node),
+        SyntaxNodeEnum::Geometry(node) => wrap!(GeometryTreeWrap, node),
+        SyntaxNodeEnum::Classifier(node) => wrap!(ClassifierNodeWrap, node),
+        SyntaxNodeEnum::Particle(node) => wrap!(ParticleNodeWrap, node),
+        SyntaxNodeEnum::Parameters(node) => wrap!(ParametersNodeWrap, node),
+        SyntaxNodeEnum::Materials(node) => wrap!(MaterialsNodeWrap, node),
+    })
+}
+
+/// The node a Python wrapper holds.
+fn from_python(object: &Bound<'_, PyAny>) -> PyResult<SyntaxNodeEnum> {
+    macro_rules! try_as {
+        ($($wrap:ident => $variant:ident),+) => {
+            $(if let Ok(node) = object.cast::<$wrap>() {
+                return Ok(SyntaxNodeEnum::$variant(Arc::clone(&node.borrow().0)));
+            })+
+        };
+    }
+    try_as!(
+        SyntaxNodeWrap => SyntaxNode,
+        ValueNodeWrap => ValueNode,
+        PaddingNodeWrap => PaddingNode,
+        ListNodeWrap => List,
+        GeometryTreeWrap => Geometry,
+        ClassifierNodeWrap => Classifier,
+        ParticleNodeWrap => Particle,
+        ParametersNodeWrap => Parameters,
+        MaterialsNodeWrap => Materials
+    );
+    Err(PyTypeError::new_err("not a syntax node"))
+}
+
+fn padding_of(padding: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
+    padding.map(|padding| Arc::clone(&padding.0))
+}
+
+fn value_of(value: Option<PyRef<'_, ValueNodeWrap>>) -> Option<Shared<ValueNode>> {
+    value.map(|value| Arc::clone(&value.0))
+}
+
+/// An empty value of the type Python asked for.
+fn kind_of(token_type: &Bound<'_, PyType>) -> PyResult<ValueType> {
+    let py = token_type.py();
+    if token_type.is(&py.get_type::<PyInt>()) {
+        Ok(ValueType::Int(None))
+    } else if token_type.is(&py.get_type::<PyFloat>()) {
+        Ok(ValueType::Float(None))
+    } else if token_type.is(&py.get_type::<PyString>()) {
+        Ok(ValueType::Str(None))
+    } else {
+        Err(PyValueError::new_err(
+            "Only int, float, and str are allowed types.",
+        ))
+    }
+}
+
+node_class!(ValueNodeWrap, "ValueNodeRust", ValueNode, {
+    #[new]
+    #[pyo3(signature=(token, token_type, padding=None, never_pad=false))]
+    fn new(
+        token: Option<&str>,
+        token_type: Bound<'_, PyType>,
+        padding: Option<PyRef<'_, PaddingNodeWrap>>,
+        never_pad: bool,
+    ) -> PyResult<Self> {
+        let kind = kind_of(&token_type)?;
+        let padding = padding_of(padding);
+        let node = match (token, &kind) {
+            (None, _) if padding.is_none() => ValueNode::blank(kind, never_pad),
+            (None, _) => ValueNode::new_from_value(kind, padding, never_pad)?,
+            (Some(token), ValueType::Int(_)) => ValueNode::new_as_i64(token, padding, never_pad)?,
+            (Some(token), ValueType::Float(_)) => ValueNode::new_as_f64(token, padding, never_pad)?,
+            (Some(token), _) => ValueNode::new_as_str(token, padding, never_pad),
+        };
+        Ok(Self(share(node)))
+    }
+
+    /// The value. A negatable one is the magnitude, with its sign in `is_negative`.
+    #[getter]
+    fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let value = self.0.lock().unwrap().value_type();
+        Ok(match value {
+            ValueType::Int(value) => value.into_pyobject(py)?.into_any().unbind(),
+            ValueType::NegatableId(value, _) => value.into_pyobject(py)?.into_any().unbind(),
+            ValueType::Float(value) | ValueType::NegatableFloat(value, _) => {
+                value.into_pyobject(py)?.into_any().unbind()
+            }
+            ValueType::Str(value) | ValueType::EnumStr(value) => {
+                value.as_deref().into_pyobject(py)?.into_any().unbind()
+            }
+        })
+    }
+
+    #[setter]
+    fn set_value(&self, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+        let old = self.0.lock().unwrap().value_type();
+        let new = match old {
+            ValueType::Int(_) => ValueType::Int(value.map(|v| v.extract()).transpose()?),
+            ValueType::Float(_) => ValueType::Float(value.map(|v| v.extract()).transpose()?),
+            ValueType::NegatableId(_, is_neg) => {
+                ValueType::NegatableId(value.map(|v| v.extract()).transpose()?, is_neg)
+            }
+            ValueType::NegatableFloat(_, is_neg) => {
+                ValueType::NegatableFloat(value.map(|v| v.extract()).transpose()?, is_neg)
+            }
+            ValueType::Str(_) => ValueType::Str(
+                value
+                    .map(|v| v.extract::<String>())
+                    .transpose()?
+                    .map(Into::into),
+            ),
+            ValueType::EnumStr(_) => ValueType::EnumStr(
+                value
+                    .map(|v| v.extract::<String>())
+                    .transpose()?
+                    .map(Into::into),
+            ),
+        };
+        Ok(self.0.lock().unwrap().set_value(new)?)
+    }
+
+    /// The sign of a negatable value, or `None` for any other.
+    #[getter]
+    fn is_negative(&self) -> Option<bool> {
+        match self.0.lock().unwrap().value_type() {
+            ValueType::NegatableId(_, is_neg) | ValueType::NegatableFloat(_, is_neg) => {
+                Some(is_neg)
+            }
+            _ => None,
+        }
+    }
+
+    #[setter]
+    fn set_is_negative(&self, is_negative: bool) -> PyResult<()> {
+        let mut node = self.0.lock().unwrap();
+        let new = match node.value_type() {
+            ValueType::NegatableId(value, _) => ValueType::NegatableId(value, is_negative),
+            ValueType::NegatableFloat(value, _) => ValueType::NegatableFloat(value, is_negative),
+            _ => return Err(PyValueError::new_err("the value isn't negatable")),
+        };
+        Ok(node.set_value(new)?)
+    }
+
+    fn convert_to_int(&self) -> PyResult<()> {
+        Ok(self.0.lock().unwrap().convert_to_int()?)
+    }
+
+    fn convert_to_enum_str(&self) {
+        self.0.lock().unwrap().convert_to_enum_str();
+    }
+
+    fn set_is_negatable_id(&self, negatable: bool) {
+        self.0.lock().unwrap().set_is_negatable_id(negatable);
+    }
+
+    fn set_is_negatable_float(&self, negatable: bool) {
+        self.0.lock().unwrap().set_is_negatable_float(negatable);
+    }
+});
+
+node_class!(PaddingNodeWrap, "PaddingNodeRust", PaddingNode, {
+    #[new]
+    #[pyo3(signature=(text=None))]
+    fn new(text: Option<&str>) -> Self {
+        Self(share(
+            text.map_or_else(PaddingNode::default, PaddingNode::new),
+        ))
+    }
+
+    /// Adds text that isn't a comment.
+    fn append(&self, text: &str) {
+        self.0.lock().unwrap().append(text);
+    }
+
+    fn append_comment(&self, text: &str) {
+        self.0.lock().unwrap().append_comment(text);
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+});
+
+node_class!(SyntaxNodeWrap, "SyntaxNodeRust", SyntaxNode, {
+    #[new]
+    fn new(children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<Self> {
+        let mut keys = Vec::new();
+        let mut nodes = Vec::new();
+        for (key, node) in &children {
+            keys.push(key.as_str());
+            nodes.push(from_python(node)?);
+        }
+        Ok(Self(share(SyntaxNode::new(keys, nodes))))
+    }
+
+    fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
+        let node = self.0.lock().unwrap().get(key).cloned();
+        match node {
+            Some(node) => to_python(py, &node),
+            None => Err(PyKeyError::new_err(key.to_string())),
+        }
+    }
+
+    fn __contains__(&self, key: &str) -> bool {
+        self.0.lock().unwrap().get(key).is_some()
+    }
+});
+
+node_class!(ParticleNodeWrap, "ParticleNodeRust", ParticleNode, {
+    #[new]
+    fn new(token: &str) -> Self {
+        Self(share(ParticleNode::new(token)))
+    }
+
+    #[getter]
+    fn token(&self) -> String {
+        self.0.lock().unwrap().token().to_string()
+    }
+
+    #[getter]
+    fn particles(&self) -> Vec<String> {
+        let node = self.0.lock().unwrap();
+        node.particles().map(str::to_string).collect()
+    }
+
+    fn add(&self, symbol: &str) {
+        self.0.lock().unwrap().add(symbol);
+    }
+
+    fn remove(&self, symbol: &str) -> PyResult<()> {
+        if self.0.lock().unwrap().remove(symbol) {
+            Ok(())
+        } else {
+            Err(PyKeyError::new_err(symbol.to_string()))
+        }
+    }
+});
+
+node_class!(ClassifierNodeWrap, "ClassifierNodeRust", ClassifierNode, {
+    #[new]
+    #[pyo3(signature=(prefix, number=None, particles=None, modifier=None, padding=None))]
+    fn new(
+        prefix: PyRef<'_, ValueNodeWrap>,
+        number: Option<PyRef<'_, ValueNodeWrap>>,
+        particles: Option<PyRef<'_, ParticleNodeWrap>>,
+        modifier: Option<PyRef<'_, ValueNodeWrap>>,
+        padding: Option<PyRef<'_, PaddingNodeWrap>>,
+    ) -> Self {
+        let mut node = ClassifierNode::new(Arc::clone(&prefix.0));
+        node.set_number(value_of(number));
+        node.set_particles(particles.map(|particles| Arc::clone(&particles.0)));
+        node.set_modifier(value_of(modifier));
+        node.set_padding(padding_of(padding));
+        Self(share(node))
+    }
+
+    #[getter]
+    fn prefix(&self) -> ValueNodeWrap {
+        ValueNodeWrap(Arc::clone(self.0.lock().unwrap().prefix()))
+    }
+
+    #[getter]
+    fn number(&self) -> Option<ValueNodeWrap> {
+        self.0.lock().unwrap().number().cloned().map(ValueNodeWrap)
+    }
+
+    #[getter]
+    fn modifier(&self) -> Option<ValueNodeWrap> {
+        self.0
+            .lock()
+            .unwrap()
+            .modifier()
+            .cloned()
+            .map(ValueNodeWrap)
+    }
+
+    #[getter]
+    fn particles(&self) -> Option<ParticleNodeWrap> {
+        self.0
+            .lock()
+            .unwrap()
+            .particles()
+            .cloned()
+            .map(ParticleNodeWrap)
+    }
+
+    #[getter]
+    fn padding(&self) -> Option<PaddingNodeWrap> {
+        self.0
+            .lock()
+            .unwrap()
+            .padding()
+            .cloned()
+            .map(PaddingNodeWrap)
+    }
+});
+
+node_class!(ParametersNodeWrap, "ParametersNodeRust", ParametersNode, {
+    #[new]
+    fn new() -> Self {
+        Self(share(ParametersNode::default()))
+    }
+
+    #[pyo3(signature=(tree, is_default=false))]
+    fn append(&self, tree: PyRef<'_, SyntaxNodeWrap>, is_default: bool) -> PyResult<()> {
+        let tree = Arc::clone(&tree.0);
+        self.0
+            .lock()
+            .unwrap()
+            .append(tree, is_default)
+            .map_err(value_error)
+    }
+
+    #[pyo3(signature=(name, number=None))]
+    fn get(&self, name: &str, number: Option<u64>) -> Option<SyntaxNodeWrap> {
+        let key = ParameterKey::new(name, number);
+        self.0
+            .lock()
+            .unwrap()
+            .get(&key)
+            .cloned()
+            .map(SyntaxNodeWrap)
+    }
+
+    /// Every parameter called `name`, as `(number, tree)` ordered by number.
+    fn get_all(&self, name: &str) -> Vec<(Option<u64>, SyntaxNodeWrap)> {
+        let node = self.0.lock().unwrap();
+        node.get_all(name)
+            .into_iter()
+            .map(|(number, tree)| (number, SyntaxNodeWrap(Arc::clone(tree))))
+            .collect()
+    }
+
+    fn keys(&self) -> Vec<(String, Option<u64>)> {
+        let node = self.0.lock().unwrap();
+        node.keys()
+            .map(|key| (key.name.clone(), key.number))
+            .collect()
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+});
+
+node_class!(MaterialsNodeWrap, "MaterialsNodeRust", MaterialsNode, {
+    #[new]
+    fn new() -> Self {
+        Self(share(MaterialsNode::default()))
+    }
+
+    fn append_nuclide(&self, zaid: PyRef<'_, ValueNodeWrap>, fraction: PyRef<'_, ValueNodeWrap>) {
+        let (zaid, fraction) = (Arc::clone(&zaid.0), Arc::clone(&fraction.0));
+        self.0.lock().unwrap().push_nuclide(zaid, fraction);
+    }
+
+    fn append_parameter(&self, tree: PyRef<'_, SyntaxNodeWrap>) -> PyResult<()> {
+        let tree = Arc::clone(&tree.0);
+        self.0
+            .lock()
+            .unwrap()
+            .push_parameter(tree)
+            .map_err(value_error)
+    }
+
+    /// The `(zaid, fraction)` or parameter tree at `index`.
+    fn __getitem__(&self, py: Python<'_>, index: usize) -> PyResult<Py<PyAny>> {
+        let entry = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .nth(index)
+            .map(|(_, e)| e.clone());
+        match entry {
+            Some(MaterialEntry::Nuclide { zaid, fraction }) => {
+                let pair = (ValueNodeWrap(zaid), ValueNodeWrap(fraction));
+                Ok(pair.into_pyobject(py)?.into_any().unbind())
+            }
+            Some(MaterialEntry::Parameter(tree)) => {
+                to_python(py, &SyntaxNodeEnum::SyntaxNode(tree))
+            }
+            None => Err(PyIndexError::new_err("material entry out of range")),
+        }
+    }
+
+    fn __delitem__(&self, index: usize) -> PyResult<()> {
+        let mut node = self.0.lock().unwrap();
+        let key = node.iter().nth(index).map(|(key, _)| key.clone());
+        let key = key.ok_or_else(|| PyIndexError::new_err("material entry out of range"))?;
+        node.remove(&key);
+        Ok(())
+    }
+
+    fn __len__(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+});
+
+node_class!(ListNodeWrap, "ListNodeRust", ListNode, {
+    #[new]
+    #[pyo3(signature=(padding=None))]
+    fn new(padding: Option<PyRef<'_, PaddingNodeWrap>>) -> Self {
+        Self(share(ListNode::new(padding_of(padding))))
+    }
+
+    /// Adds a value, shortcut, group or lattice.
+    fn append(&self, item: &Bound<'_, PyAny>) -> PyResult<()> {
+        let item = if let Ok(node) = item.cast::<ValueNodeWrap>() {
+            ListItem::Value(Arc::clone(&node.borrow().0))
+        } else if let Ok(node) = item.cast::<ShortcutNodeWrap>() {
+            ListItem::Shortcut(Arc::clone(&node.borrow().0))
+        } else if let Ok(node) = item.cast::<GroupNodeWrap>() {
+            ListItem::Group(Arc::clone(&node.borrow().0))
+        } else if let Ok(node) = item.cast::<LatticeNodeWrap>() {
+            ListItem::Lattice(Arc::clone(&node.borrow().0))
+        } else {
+            return Err(PyTypeError::new_err("not a node a list can hold"));
+        };
+        self.0.lock().unwrap().push(item);
+        Ok(())
+    }
+
+    /// Every value, including those shortcuts stand for.
+    fn values(&self) -> Vec<ValueNodeWrap> {
+        let values = self.0.lock().unwrap().all_values();
+        values.into_iter().map(ValueNodeWrap).collect()
+    }
+
+    #[pyo3(signature=(values, explicit_jumps=false))]
+    fn update_with_new_values(&self, values: Vec<PyRef<'_, ValueNodeWrap>>, explicit_jumps: bool) {
+        let values: Vec<_> = values.iter().map(|value| Arc::clone(&value.0)).collect();
+        self.0
+            .lock()
+            .unwrap()
+            .update_with_new_values(&values, explicit_jumps);
+    }
+
+    fn convert_to_int(&self) -> PyResult<()> {
+        Ok(self.0.lock().unwrap().convert_to_int()?)
+    }
+
+    fn convert_to_enum_str(&self) {
+        self.0.lock().unwrap().convert_to_enum_str();
+    }
+
+    fn convert_to_negatable_id(&self) -> PyResult<()> {
+        Ok(self.0.lock().unwrap().convert_to_negatable_id()?)
+    }
+
+    fn convert_to_negatable_float(&self) {
+        self.0.lock().unwrap().convert_to_negatable_float();
+    }
+
+    /// The number of items, where a shortcut is one.
+    fn __len__(&self) -> usize {
+        self.0.lock().unwrap().iter().count()
+    }
+});
+
+node_class!(ShortcutNodeWrap, "ShortcutNodeRust", ShortcutNode, {
+    /// A shortcut as it was written. `kind` is as in Python's `Shortcuts`.
+    #[staticmethod]
+    #[pyo3(signature=(kind, letter, count=None, previous=None, end=None,
+                      letter_padding=None, end_padding=None, data_type=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn from_parse(
+        kind: &str,
+        letter: PyRef<'_, ValueNodeWrap>,
+        count: Option<PyRef<'_, ValueNodeWrap>>,
+        previous: Option<PyRef<'_, ValueNodeWrap>>,
+        end: Option<PyRef<'_, ValueNodeWrap>>,
+        letter_padding: Option<PyRef<'_, PaddingNodeWrap>>,
+        end_padding: Option<PyRef<'_, PaddingNodeWrap>>,
+        data_type: Option<Bound<'_, PyType>>,
+    ) -> PyResult<Self> {
+        let kind = match kind {
+            "r" => ShortcutKind::Repeat,
+            "m" => ShortcutKind::Multiply,
+            "j" => ShortcutKind::Jump,
+            "i" => ShortcutKind::Interpolate,
+            "ilog" => ShortcutKind::LogInterpolate,
+            _ => return Err(PyValueError::new_err("unknown kind of shortcut")),
+        };
+        let data_type = match data_type.as_ref().map(kind_of).transpose()? {
+            Some(ValueType::Int(_)) => NumberKind::Int,
+            _ => NumberKind::Float,
+        };
+        let node = ShortcutNode::from_parse(
+            kind,
+            value_of(count),
+            Arc::clone(&letter.0),
+            value_of(previous),
+            value_of(end),
+            padding_of(letter_padding),
+            padding_of(end_padding),
+            data_type,
+        )
+        .map_err(|error| value_error(format!("{error:?}")))?;
+        Ok(Self(share(node)))
+    }
+
+    #[getter]
+    fn kind(&self) -> &'static str {
+        match self.0.lock().unwrap().kind() {
+            ShortcutKind::Repeat => "r",
+            ShortcutKind::Multiply => "m",
+            ShortcutKind::Jump => "j",
+            ShortcutKind::Interpolate => "i",
+            ShortcutKind::LogInterpolate => "ilog",
+        }
+    }
+
+    /// The values it stands for.
+    fn values(&self) -> Vec<ValueNodeWrap> {
+        let values = self.0.lock().unwrap().expansion();
+        values.into_iter().map(ValueNodeWrap).collect()
+    }
+});
+
+node_class!(GroupNodeWrap, "GroupNodeRust", GroupNode, {});
+
+node_class!(LatticeNodeWrap, "LatticeNodeRust", LatticeNode, {});
+
+/// The operators are named as the values of Python's `Operator`.
+const OPERATORS: [(&str, Operator); 5] = [
+    ("*", Operator::Intersection),
+    (":", Operator::Union),
+    ("#", Operator::Complement),
+    ("()", Operator::Group),
+    (">", Operator::Shift),
+];
+
+fn geometry_child(object: &Bound<'_, PyAny>) -> PyResult<GeometryChild> {
+    match from_python(object)? {
+        SyntaxNodeEnum::Geometry(tree) => Ok(GeometryChild::Tree(tree)),
+        SyntaxNodeEnum::ValueNode(leaf) => Ok(GeometryChild::Leaf(leaf)),
+        SyntaxNodeEnum::PaddingNode(padding) => Ok(GeometryChild::Padding(padding)),
+        _ => Err(PyTypeError::new_err("a geometry can't hold this node")),
+    }
+}
+
+node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
+    #[new]
+    fn new(operator: &str, children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<Self> {
+        let operator = OPERATORS
+            .iter()
+            .find(|(symbol, _)| *symbol == operator)
+            .map(|(_, operator)| *operator)
+            .ok_or_else(|| PyValueError::new_err("unknown operator"))?;
+        let children = children
+            .iter()
+            .map(|(key, child)| Ok((key.as_str(), geometry_child(child)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(Self(share(GeometryTree::new(operator, children))))
+    }
+
+    #[getter]
+    fn operator(&self) -> &'static str {
+        let operator = self.0.lock().unwrap().operator();
+        OPERATORS
+            .iter()
+            .find(|(_, other)| *other == operator)
+            .map_or("", |(symbol, _)| symbol)
+    }
+
+    fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
+        let child = self.0.lock().unwrap().get(key).cloned();
+        let node = match child {
+            Some(GeometryChild::Tree(tree)) => SyntaxNodeEnum::Geometry(tree),
+            Some(GeometryChild::Leaf(leaf)) => SyntaxNodeEnum::ValueNode(leaf),
+            Some(GeometryChild::Padding(padding)) => SyntaxNodeEnum::PaddingNode(padding),
+            None => return Err(PyKeyError::new_err(key.to_string())),
+        };
+        to_python(py, &node)
+    }
+
+    fn __setitem__(&self, key: &str, node: &Bound<'_, PyAny>) -> PyResult<()> {
+        let child = geometry_child(node)?;
+        self.0.lock().unwrap().insert(key, child);
+        Ok(())
+    }
+
+    fn leaves(&self) -> Vec<ValueNodeWrap> {
+        let leaves = self.0.lock().unwrap().leaves();
+        leaves.into_iter().map(ValueNodeWrap).collect()
+    }
+
+    fn add_shortcut(&self, shortcut: PyRef<'_, ShortcutNodeWrap>) {
+        let shortcut = Arc::clone(&shortcut.0);
+        self.0.lock().unwrap().add_shortcut(shortcut);
+    }
+
+    fn drop_invalid_shortcuts(&self) {
+        self.0.lock().unwrap().drop_invalid_shortcuts();
+    }
+});

@@ -8,6 +8,7 @@ pub(crate) mod output;
 pub(crate) mod padding_node;
 pub(crate) mod parameters_node;
 pub(crate) mod particle_node;
+pub(crate) mod py_wrappers;
 pub(crate) mod value_node;
 
 #[pymodule]
@@ -18,6 +19,33 @@ pub mod constants {
 #[pymodule]
 pub mod syntax_node {
 
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ClassifierNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::CommentWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::GeometryTreeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::GroupNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::LatticeNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ListNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::MaterialsNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::PaddingNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ParametersNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ParticleNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ShortcutNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::SyntaxNodeWrap;
+    #[pymodule_export]
+    use crate::syntax_node::py_wrappers::ValueNodeWrap;
+
     use crate::syntax_node::classifier_node::ClassifierNode;
     use crate::syntax_node::geometry_tree::GeometryTree;
     use crate::syntax_node::list_node::ListNode;
@@ -26,11 +54,10 @@ pub mod syntax_node {
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
     use crate::syntax_node::parameters_node::ParametersNode;
     use crate::syntax_node::particle_node::ParticleNode;
-    use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
+    use crate::syntax_node::value_node::{ValueError, ValueNode};
     use indexmap::IndexMap;
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
-    use pyo3::types::{PyFloat, PyInt, PyString, PyType};
     use serde::{Deserialize, Serialize};
     use std::sync::{Arc, Mutex};
 
@@ -42,7 +69,7 @@ pub mod syntax_node {
 
     #[derive(Clone, Debug, Serialize, Deserialize)]
     pub enum SyntaxNodeEnum {
-        SyntaxNode(SyntaxNode),
+        SyntaxNode(Shared<SyntaxNode>),
         ValueNode(Shared<ValueNode>),
         PaddingNode(Shared<PaddingNode>),
         List(Shared<ListNode>),
@@ -55,7 +82,7 @@ pub mod syntax_node {
 
     impl From<SyntaxNode> for SyntaxNodeEnum {
         fn from(node: SyntaxNode) -> Self {
-            SyntaxNodeEnum::SyntaxNode(node)
+            SyntaxNodeEnum::SyntaxNode(share(node))
         }
     }
 
@@ -111,7 +138,7 @@ pub mod syntax_node {
         /// Whether the node has nothing to write, so it can't be the end of a tree.
         fn is_blank(&self) -> bool {
             match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.nodes.is_empty(),
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.lock().unwrap().nodes.is_empty(),
                 SyntaxNodeEnum::ValueNode(value) => !value.lock().unwrap().has_value(),
                 SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::List(list) => list.lock().unwrap().is_empty(),
@@ -128,7 +155,11 @@ pub mod syntax_node {
     macro_rules! with_node {
         ($value:expr, $node:ident => $body:expr) => {
             match $value {
-                $crate::syntax_node::syntax_node::SyntaxNodeEnum::SyntaxNode($node) => $body,
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::SyntaxNode(shared) => {
+                    #[allow(unused_mut)]
+                    let mut $node = shared.lock().unwrap();
+                    $body
+                }
                 $crate::syntax_node::syntax_node::SyntaxNodeEnum::ValueNode(shared) => {
                     #[allow(unused_mut)]
                     let mut $node = shared.lock().unwrap();
@@ -343,84 +374,6 @@ pub mod syntax_node {
             PyValueError::new_err(error.to_string())
         }
     }
-
-    #[pyclass(name = "ValueNodeRust")]
-    pub struct ValueNodeWrap(Shared<ValueNode>);
-
-    #[pymethods]
-    impl ValueNodeWrap {
-        #[new]
-        #[pyo3(signature=(token, token_type, padding=None, never_pad=false))]
-        pub fn new(
-            token: Option<&str>,
-            token_type: Bound<'_, PyType>,
-            padding: Option<PyRef<'_, PaddingNodeWrap>>,
-            never_pad: bool,
-        ) -> PyResult<Self> {
-            let py = token_type.py();
-            let py_int = py.get_type::<PyInt>();
-            let py_float = py.get_type::<PyFloat>();
-            let py_str = py.get_type::<PyString>();
-            match token {
-                None => {
-                    let kind = if token_type.is(&py_int) {
-                        ValueType::Int(None)
-                    } else if token_type.is(&py_float) {
-                        ValueType::Float(None)
-                    } else if token_type.is(&py_str) {
-                        ValueType::Str(None)
-                    } else {
-                        Err(PyValueError::new_err(
-                            "Only int, float, and str are allowed types.",
-                        ))?
-                    };
-                    match padding {
-                        None => Ok(Self::wrap(ValueNode::blank(kind, never_pad))),
-                        Some(_) => Ok(Self::wrap(ValueNode::new_from_value(
-                            kind,
-                            Self::shared_pad(padding),
-                            never_pad,
-                        )?)),
-                    }
-                }
-                Some(token) => {
-                    if token_type.is(&py_int) {
-                        Ok(Self::wrap(ValueNode::new_as_i64(
-                            token,
-                            Self::shared_pad(padding),
-                            never_pad,
-                        )?))
-                    } else if token_type.is(&py_float) {
-                        Ok(Self::wrap(ValueNode::new_as_f64(
-                            token,
-                            Self::shared_pad(padding),
-                            never_pad,
-                        )?))
-                    } else if token_type.is(&py_str) {
-                        Ok(Self::wrap(ValueNode::new_as_str(
-                            token,
-                            Self::shared_pad(padding),
-                            never_pad,
-                        )))
-                    } else {
-                        panic!("Only int, float, and str are allowed types.")
-                    }
-                }
-            }
-        }
-    }
-
-    impl ValueNodeWrap {
-        fn wrap(node: ValueNode) -> Self {
-            Self(share(node))
-        }
-        fn shared_pad(node: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
-            node.map(|pad| pad.0.clone())
-        }
-    }
-
-    #[pyclass(name = "PaddingNodeRust")]
-    pub struct PaddingNodeWrap(Shared<PaddingNode>);
 }
 
 #[cfg(test)]
@@ -435,7 +388,7 @@ mod test {
 
     #[test]
     fn syntax_node_new_takes_new_keys() {
-        let inner = SyntaxNodeEnum::SyntaxNode(SyntaxNode::new(vec![], vec![]));
+        let inner = SyntaxNodeEnum::from(SyntaxNode::new(vec![], vec![]));
         SyntaxNode::new(vec!["a"], vec![inner]);
     }
 
@@ -444,7 +397,7 @@ mod test {
         // This checks at compile time: a new variant doesn't build until it's
         // listed here, and listing it requires it to be a `Node`.
         let _check = |node: &SyntaxNodeEnum| match node {
-            SyntaxNodeEnum::SyntaxNode(inner) => assert_node(inner),
+            SyntaxNodeEnum::SyntaxNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::ValueNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::List(inner) => assert_node(&*inner.lock().unwrap()),
@@ -466,7 +419,7 @@ mod test {
         let inner = SyntaxNode::new(vec!["c"], vec![value("3")]);
         let tree = SyntaxNode::new(
             vec!["a", "b", "inner"],
-            vec![value("1"), value("j"), SyntaxNodeEnum::SyntaxNode(inner)],
+            vec![value("1"), value("j"), SyntaxNodeEnum::from(inner)],
         );
         assert_eq!(tree.format(Tolerances::default()), ("13".to_string(), None));
     }

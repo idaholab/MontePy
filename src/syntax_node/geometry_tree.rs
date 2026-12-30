@@ -286,7 +286,7 @@ impl Node for GeometryTree {
             let is_number = match (&run, &pieces[i]) {
                 (Some(run), _) => {
                     run.shortcut
-                        .format_into(run.leading, out, tolerances, expansions);
+                        .format_after_into(run.leading, out, tolerances, expansions);
                     i = run.last;
                     true
                 }
