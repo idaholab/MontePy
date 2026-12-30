@@ -3,6 +3,7 @@ pub(crate) mod classifier_node;
 pub(crate) mod list_node;
 mod number_format;
 pub(crate) mod padding_node;
+pub(crate) mod parameters_node;
 pub(crate) mod particle_node;
 pub(crate) mod value_node;
 
@@ -17,6 +18,7 @@ pub mod syntax_node {
     use crate::syntax_node::classifier_node::ClassifierNode;
     use crate::syntax_node::list_node::ListNode;
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
+    use crate::syntax_node::parameters_node::ParametersNode;
     use crate::syntax_node::particle_node::ParticleNode;
     use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
@@ -38,6 +40,7 @@ pub mod syntax_node {
         ValueNode(Shared<ValueNode>),
         PaddingNode(Shared<PaddingNode>),
         List(Shared<ListNode>),
+        Parameters(Shared<ParametersNode>),
         Classifier(Shared<ClassifierNode>),
         Particle(Shared<ParticleNode>),
     }
@@ -78,6 +81,12 @@ pub mod syntax_node {
         }
     }
 
+    impl From<ParametersNode> for SyntaxNodeEnum {
+        fn from(node: ParametersNode) -> Self {
+            SyntaxNodeEnum::Parameters(share(node))
+        }
+    }
+
     impl SyntaxNodeEnum {
         /// Whether the node has nothing to write, so it can't be the end of a tree.
         fn is_blank(&self) -> bool {
@@ -86,6 +95,7 @@ pub mod syntax_node {
                 SyntaxNodeEnum::ValueNode(value) => !value.lock().unwrap().has_value(),
                 SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::List(list) => list.lock().unwrap().is_empty(),
+                SyntaxNodeEnum::Parameters(node) => node.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::Classifier(node) => false,
                 SyntaxNodeEnum::Particle(node) => false,
             }
@@ -113,6 +123,11 @@ pub mod syntax_node {
                     $body
                 }
                 $crate::syntax_node::syntax_node::SyntaxNodeEnum::Classifier(shared) => {
+                    #[allow(unused_mut)]
+                    let mut $node = shared.lock().unwrap();
+                    $body
+                }
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::Parameters(shared) => {
                     #[allow(unused_mut)]
                     let mut $node = shared.lock().unwrap();
                     $body
@@ -398,6 +413,7 @@ mod test {
             SyntaxNodeEnum::ValueNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::List(inner) => assert_node(&*inner.lock().unwrap()),
+            SyntaxNodeEnum::Parameters(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::Classifier(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::Particle(inner) => assert_node(&*inner.lock().unwrap()),
         };
