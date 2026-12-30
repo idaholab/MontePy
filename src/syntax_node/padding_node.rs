@@ -168,6 +168,25 @@ impl PaddingNode {
             .push(PaddingElement::Comment(share(CommentNode::new(token))));
     }
 
+    /// Adds a comment that has lost its place. What follows it is put on a
+    /// continuation line, so the comment can't swallow it.
+    pub(crate) fn push_moved_comment(&mut self, comment: Shared<CommentNode>) {
+        let (is_dollar, ends_line) = {
+            let comment = comment.lock().unwrap();
+            (comment.is_dollar(), comment.to_string().ends_with('\n'))
+        };
+        if !is_dollar {
+            self.append("\n");
+        } else if !matches!(self.nodes.last(), Some(PaddingElement::Space(_))) {
+            self.append(" ");
+        }
+        self.nodes.push(PaddingElement::Comment(comment));
+        if !ends_line {
+            self.append("\n");
+        }
+        self.append(&" ".repeat(BLANK_SPACE_CONTINUE.into()));
+    }
+
     /// Moves all of `other`'s elements to the end of this node.
     pub fn extend(&mut self, other: PaddingNode) {
         self.nodes.extend(other.nodes);

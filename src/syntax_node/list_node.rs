@@ -495,6 +495,102 @@ impl ShortcutNode {
         Arc::clone(&self.letter)
     }
 
+    /// The comments of the shortcut itself, rather than of its values.
+    pub(crate) fn own_comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out = value_comments(&self.count);
+        out.extend(value_comments(&self.letter));
+        out.extend(self.letter_padding.lock().unwrap().comments());
+        if let Some(padding) = &self.end_pad {
+            out.extend(padding.lock().unwrap().comments());
+        }
+        out
+    }
+
+    /// This shortcut over only its first `length` values.
+    pub(crate) fn truncated(&self, length: usize) -> Self {
+        let mut short = self.clone();
+        short.expansion.truncate(length);
+        short
+    }
+
+    /// Replaces the values, to link a loaded shortcut to the nodes it describes.
+    #[cfg(test)]
+    pub(crate) fn set_letter_padding(&mut self, padding: Shared<PaddingNode>) {
+        self.letter_padding = padding;
+    }
+
+    pub(crate) fn set_expansion(&mut self, values: Vec<Shared<ValueNode>>) {
+        self.expansion = values.into();
+    }
+
+    /// Gives the first value to the shortcut before, which ends on it.
+    pub(crate) fn give_up_start(&mut self) {
+        self.expansion.pop_front();
+        self.owns_start = false;
+        // a multiply of one value takes its base from the shortcut before
+        self.full = self.kind == ShortcutKind::Multiply;
+    }
+
+    /// Whether the values can still be written as this shortcut. `leading` is the
+    /// number before them when another shortcut wrote it.
+    pub(crate) fn fits(&self, leading: Option<f64>) -> bool {
+        let values: Vec<ValueType> = self
+            .expansion
+            .iter()
+            .map(|value| value.lock().unwrap().value_type())
+            .collect();
+        let Some(numbers) = values.iter().map(number).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        if self.hides_comment(leading) {
+            return false;
+        }
+        let tolerances = Tolerances::default();
+        let close = |a, b| is_close(a, b, tolerances.rel_tol, tolerances.abs_tol);
+        match self.kind {
+            ShortcutKind::Jump => false,
+            ShortcutKind::Repeat => {
+                let led = matches!((leading, numbers.first()), (Some(a), Some(&b)) if close(a, b));
+                numbers.len() >= if led { 1 } else { 2 }
+                    && values
+                        .windows(2)
+                        .all(|pair| repeat_matches(&pair[0], &pair[1], tolerances))
+            }
+            ShortcutKind::Multiply => {
+                let base = match numbers[..] {
+                    [_] => leading,
+                    [base, _] => Some(base),
+                    _ => None,
+                };
+                let whole = match (base, values.last().and_then(ValueType::signed_int)) {
+                    (Some(base), Some(product)) => product as f64 % base == 0.0,
+                    _ => true,
+                };
+                base.is_some_and(|base| base != 0.0) && whole
+            }
+            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
+                let is_log = self.kind == ShortcutKind::LogInterpolate;
+                let log = |n: f64| if is_log { n.log10() } else { n };
+                let mut points: Vec<f64> = numbers.into_iter().map(log).collect();
+                // the start is the shortcut before's when it still matches the range
+                if let (false, Some(before), Some(range)) = (self.owns_start, leading, self.range)
+                    && close(log(before), range.begin)
+                {
+                    points.insert(0, log(before));
+                }
+                let [first, .., last] = points[..] else {
+                    return false;
+                };
+                let spacing = (last - first) / (points.len() - 1) as f64;
+                points.len() >= 3
+                    && points
+                        .iter()
+                        .enumerate()
+                        .all(|(i, point)| close(first + spacing * i as f64, *point))
+            }
+        }
+    }
+
     /// The values this shortcut stands for, in order.
     pub fn expansion(&self) -> Vec<Shared<ValueNode>> {
         self.expansion.iter().cloned().collect()
@@ -549,14 +645,58 @@ impl ShortcutNode {
                 self.interpolate_accepts(value, direction, tolerances)
             }
         };
-        if accepts {
-            if direction == 1 {
-                self.expansion.push_back(Arc::clone(node));
-            } else {
-                self.expansion.push_front(Arc::clone(node));
-            }
+        if !accepts {
+            return false;
         }
-        accepts
+        if direction == 1 {
+            self.expansion.push_back(Arc::clone(node));
+        } else {
+            self.expansion.push_front(Arc::clone(node));
+        }
+        if self.hides_comment(None) {
+            if direction == 1 {
+                self.expansion.pop_back();
+            } else {
+                self.expansion.pop_front();
+            }
+            return false;
+        }
+        true
+    }
+
+    /// Whether a value has a comment that wouldn't be written, because the shortcut
+    /// doesn't write that value. `leading` is the number before the shortcut when
+    /// another one wrote it.
+    fn hides_comment(&self, leading: Option<f64>) -> bool {
+        let tolerances = Tolerances::default();
+        let led_by = |start: Option<f64>| {
+            matches!(
+                (leading, start),
+                (Some(a), Some(b)) if is_close(a, b, tolerances.rel_tol, tolerances.abs_tol)
+            )
+        };
+        let writes_front = match self.kind {
+            // an unset value's padding is never written, so a jump hides nothing new
+            ShortcutKind::Jump => return false,
+            ShortcutKind::Repeat => !led_by(self.expansion.front().and_then(number_of)),
+            ShortcutKind::Multiply => leading.is_none() || self.expansion.len() != 1,
+            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
+                let begin = self.range.map(|range| match self.kind {
+                    ShortcutKind::LogInterpolate => 10f64.powf(range.begin),
+                    _ => range.begin,
+                });
+                self.owns_start || !led_by(begin)
+            }
+        };
+        let writes_back = matches!(
+            self.kind,
+            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate
+        );
+        let last = self.expansion.len().saturating_sub(1);
+        self.expansion.iter().enumerate().any(|(i, value)| {
+            let written = (i == 0 && writes_front) || (i == last && writes_back);
+            !written && !value.lock().unwrap().comments().is_empty()
+        })
     }
 
     /// The value at the edge the direction faces, copied out so no lock is held.
@@ -1119,6 +1259,32 @@ impl ListNode {
         out
     }
 
+    /// Moves the comments of any of `old_shortcuts` that is gone to the end.
+    fn keep_comments_of(&mut self, old_shortcuts: &[Shared<ShortcutNode>]) {
+        let comments: Vec<_> = old_shortcuts
+            .iter()
+            .filter(|old| {
+                !self
+                    .items
+                    .iter()
+                    .any(|item| item.as_shortcut().is_some_and(|new| Arc::ptr_eq(old, new)))
+            })
+            .flat_map(|old| old.lock().unwrap().own_comments())
+            .collect();
+        if comments.is_empty() {
+            return;
+        }
+        // a new node, so padding shared with another tree isn't changed
+        let mut padding = self
+            .padding
+            .as_ref()
+            .map_or_else(PaddingNode::default, |old| old.lock().unwrap().clone());
+        for comment in comments {
+            padding.push_moved_comment(comment);
+        }
+        self.padding = Some(share(padding));
+    }
+
     /// Makes every value an integer, including those that shortcuts stand for.
     ///
     /// Stops at the first value that isn't a whole number, leaving those before it
@@ -1187,6 +1353,11 @@ impl ListNode {
                 }
             }
         }
+        let old_shortcuts: Vec<_> = self
+            .items
+            .iter()
+            .filter_map(|item| item.as_shortcut().cloned())
+            .collect();
         update.expand();
         update.drop_invalid();
         let mut items = Vec::new();
@@ -1213,6 +1384,7 @@ impl ListNode {
             items.pop();
         }
         self.items = items;
+        self.keep_comments_of(&old_shortcuts);
     }
 }
 
@@ -2276,5 +2448,55 @@ mod test {
         let values = integers(ShortcutKind::LogInterpolate, 1, 1.0, Some(64.0)).unwrap();
         // the middle value is computed as 7.999999999999999
         assert_eq!(values, [1, 8, 64]);
+    }
+
+    fn commented_value(value: f64) -> Shared<ValueNode> {
+        let mut padding = PaddingNode::new(" ");
+        padding.append_comment("$ hi");
+        padding.append("\n     ");
+        let token = value.to_string();
+        share(ValueNode::new_as_f64(&token, Some(share(padding)), false).unwrap())
+    }
+
+    #[test]
+    fn a_shortcut_doesnt_consume_a_value_whose_comment_it_would_hide() {
+        let (mut list, mut values) = shortcut_list(ShortcutKind::Repeat, 4, 1.0, None);
+        values[2] = commented_value(1.0);
+        list.update_with_new_values(&values, false);
+        assert_eq!(list.comments().len(), 1);
+        assert_eq!(words(&list), "1 1R 1 $ hi 1 1");
+    }
+
+    #[test]
+    fn a_shortcut_keeps_a_value_whose_comment_it_writes() {
+        let (mut list, mut values) = shortcut_list(ShortcutKind::Interpolate, 2, 1.0, Some(4.0));
+        values[3] = commented_value(4.0);
+        list.update_with_new_values(&values, false);
+        assert_eq!(words(&list), "1 2I 4 $ hi");
+    }
+
+    #[test]
+    fn a_shortcut_that_evaporates_leaves_its_comment_at_the_end() {
+        let mut note = PaddingNode::new(" ");
+        note.append_comment("$ note");
+        let short = ShortcutNode::from_parse(
+            ShortcutKind::Repeat,
+            count(2),
+            letter("R"),
+            Some(num(1.0)),
+            None,
+            None,
+            Some(share(note)),
+            NumberKind::Float,
+        )
+        .unwrap();
+        let values = short.expansion();
+        let mut list = ListNode::new(None);
+        list.push(short.into());
+        set(&values[1], 7.0);
+        set(&values[2], 8.0);
+        list.update_with_new_values(&values, false);
+        assert_eq!(list.comments().len(), 1);
+        assert_eq!(words(&list), "1 7 8 $ note");
     }
 }
