@@ -24,6 +24,11 @@ import montepy.types as ty
 def _format_rust(node):
     """Formats a Rust node, warning about each value that no longer fits."""
     text, expansions = node.format()
+    _warn_expansions(expansions)
+    return text
+
+
+def _warn_expansions(expansions):
     for og_value, new_value in expansions:
         warning = LineExpansionWarning("")
         warning.cause = "value"
@@ -33,7 +38,6 @@ def _format_rust(node):
             warning,
             category=LineExpansionWarning,
         )
-    return text
 
 
 class SyntaxNodeBase(ABC):
@@ -671,6 +675,14 @@ class PaddingNode(SyntaxNodeBase):
         self._name = state["_name"]
         self._rust = _rust.PaddingNodeRust.from_json(state["_rust"])
 
+    @classmethod
+    def _wrap(cls, rust):
+        """The Python object for padding Rust already holds."""
+        ret = cls.__new__(cls)
+        ret._name = "padding"
+        ret._rust = rust
+        return ret
+
     def __str__(self):
         return f"<Padding, {self._nodes}>"
 
@@ -1149,8 +1161,10 @@ class ValueNode(SyntaxNodeBase):
         self._rust.set_token(None if token is None else str(token))
 
     def __getstate__(self):
+        padding = self.padding
         state = self.__dict__.copy()
         del state["_nodes"]
+        state["_padding"] = padding
         state["_rust"] = self._rust.to_json()
         return state
 
@@ -1161,6 +1175,29 @@ class ValueNode(SyntaxNodeBase):
         padding = self._padding
         self._rust.set_padding(None if padding is None else padding._rust)
         self._nodes = [self]
+
+    @classmethod
+    def _wrap(cls, rust):
+        """The Python object for a value that Rust made."""
+        ret = cls.__new__(cls)
+        ret._name = ""
+        kind = rust.kind
+        ret._type = {
+            "int": int,
+            "negatable_id": int,
+            "float": float,
+            "negatable_float": float,
+            "str": str,
+        }[kind]
+        ret._is_neg_id = kind == "negatable_id"
+        ret._is_neg_val = kind == "negatable_float"
+        ret._sign_unknown = False
+        ret._never_pad = rust.never_pad
+        ret._padding = None
+        ret._py_token = rust.token
+        ret._rust = rust
+        ret._nodes = [ret]
+        return ret
 
     def convert_to_int(self):
         """Converts a float ValueNode to an int ValueNode."""
@@ -1357,6 +1394,12 @@ class ValueNode(SyntaxNodeBase):
         PaddingNode
             the padding if any.
         """
+        padding = self._rust.padding
+        if padding is None:
+            return None
+        # Rust may have given it padding of its own
+        if self._padding is None or not self._padding._rust.is_same(padding):
+            self._padding = PaddingNode._wrap(padding)
         return self._padding
 
     @padding.setter
@@ -1389,7 +1432,7 @@ class ValueNode(SyntaxNodeBase):
         return self._token
 
     def __str__(self):
-        return f"<Value, {self._value}, padding: {self._padding}>"
+        return f"<Value, {self._value}, padding: {self.padding}>"
 
     def _pretty_str(self):
         return str(self)
@@ -1621,6 +1664,73 @@ class ParticleNode(SyntaxNodeBase):
         return iter(self.particles)
 
 
+class _MirroredList(collections.abc.MutableSequence):
+    """A list of nodes, every change to which is also made to a Rust node."""
+
+    def __init__(self, owner):
+        self._owner = owner
+        self._items = []
+
+    @property
+    def _rust(self):
+        return self._owner._rust
+
+    def __reduce__(self):
+        # a copy of the list is the list of the copy of its node
+        return getattr, (self._owner, "_items")
+
+    def __copy__(self):
+        return list(self._items)
+
+    def __len__(self):
+        return len(self._items)
+
+    def __getitem__(self, index):
+        return self._items[index]
+
+    def __setitem__(self, index, item):
+        if isinstance(index, slice):
+            items = list(self._items)
+            items[index] = item
+            self.replace_all(items)
+            return
+        index = range(len(self))[index]
+        self._rust.replace(index, item._rust)
+        self._items[index] = item
+
+    def __delitem__(self, index):
+        indices = range(len(self))[index]
+        if isinstance(indices, int):
+            indices = [indices]
+        for i in sorted(indices, reverse=True):
+            self._rust.remove(i)
+            del self._items[i]
+
+    def insert(self, index, item):
+        # an index past either end means that end, as for a list
+        index = slice(index, None).indices(len(self))[0]
+        self._rust.insert(index, item._rust)
+        self._items.insert(index, item)
+
+    def replace_all(self, items):
+        items = list(items)
+        del self[:]
+        for item in items:
+            self.append(item)
+
+    def mirror(self, items):
+        """Takes these as the items, which the Rust node already holds."""
+        self._items = list(items)
+
+    def __eq__(self, other):
+        if isinstance(other, _MirroredList):
+            other = other._items
+        return self._items == other
+
+    def __repr__(self):
+        return repr(self._items)
+
+
 class ListNode(SyntaxNodeBase):
     """A node to represent a list of values.
 
@@ -1631,8 +1741,31 @@ class ListNode(SyntaxNodeBase):
     """
 
     def __init__(self, name):
+        self._rust = _rust.ListNodeRust()
+        self._items = _MirroredList(self)
         super().__init__(name)
-        self._shortcuts = []
+
+    @property
+    def _nodes(self):
+        return self._items
+
+    @_nodes.setter
+    def _nodes(self, nodes):
+        if nodes is not self._items:
+            self._items.replace_all(nodes)
+
+    @property
+    def _shortcuts(self):
+        return [node for node in self.nodes if isinstance(node, ShortcutNode)]
+
+    def __getstate__(self):
+        return {"_name": self._name, "items": list(self._items)}
+
+    def __setstate__(self, state):
+        self._name = state["_name"]
+        self._rust = _rust.ListNodeRust()
+        self._items = _MirroredList(self)
+        self._items.replace_all(state["items"])
 
     def __repr__(self):
         return f"(list: {self.name}, {self.nodes})"
@@ -1656,102 +1789,23 @@ class ListNode(SyntaxNodeBase):
         explicit_jumps: bool
             If true jumps will always be printed even when not necessary.
         """
-        if not new_vals:
-            self._nodes = []
-            return
-        new_vals_cache = {id(v): v for v in new_vals}
-        # bind shortcuts to single site in new values
-        for shortcut in self._shortcuts:
-            for node in shortcut.nodes:
-                if id(node) in new_vals_cache:
-                    new_vals_cache[id(node)] = shortcut
-                    shortcut.nodes.clear()
-                    break
-        self._expand_shortcuts(new_vals, new_vals_cache)
-        self._shortcuts = []
-        self._nodes = []
-        for key, node in new_vals_cache.items():
-            if isinstance(node, ShortcutNode):
-                if (
-                    len(self._shortcuts) > 0 and node is not self._shortcuts[-1]
-                ) or len(self._shortcuts) == 0:
-                    self._shortcuts.append(node)
-                    self._nodes.append(node)
-            else:
-                self._nodes.append(node)
-        end = self._nodes[-1]
-        # pop off final shortcut if it's a jump the user left off
-        if (
-            isinstance(end, ShortcutNode)
-            and end._type == Shortcuts.JUMP
-            and len(end._original) == 0
-            and not explicit_jumps
-        ):
-            self._nodes.pop()
-            self._shortcuts.pop()
-
-    def _expand_shortcuts(self, new_vals, new_vals_cache):
-        """Expands the existing shortcuts, and tries to "zip out" and consume their neighbors.
-
-        Parameters
-        ----------
-        new_vals : list
-            the new values.
-        new_vals_cache : dict
-            a dictionary mapping the id of the ValueNode to the
-            ValueNode or ShortcutNode. This is ordered the same as
-            ``new_vals``.
-        """
-
-        def try_expansion(shortcut, value):
-            status = shortcut.consume_edge_node(
-                value, 1, i == last_end + 1 and last_end != 0
-            )
-            if status:
-                new_vals_cache[id(value)] = shortcut
-            else:
-                new_vals_cache[id(value)] = value
-            return status
-
-        def try_reverse_expansion(shortcut, i, last_end):
-            if i > 1:
-                for value in new_vals[i - 1 : last_end : -1]:
-                    if shortcut.consume_edge_node(value, -1):
-                        new_vals_cache[id(value)] = shortcut
-                    else:
-                        new_vals_cache[id(value)] = value
-                        return
-
-        def check_for_orphan_jump(value):
-            """Checks if the current Jump is not tied to an existing Shortcut"""
-            nonlocal shortcut
-            if value.value is None and shortcut is None:
-                shortcut = ShortcutNode(p=None, short_type=Shortcuts.JUMP)
-                if shortcut.consume_edge_node(value, 1):
-                    new_vals_cache[id(value)] = shortcut
-
-        shortcut = None
-        last_end = 0
-        for i, value in enumerate(new_vals_cache.values()):
-            # found a new shortcut
-            if isinstance(value, ShortcutNode):
-                # shortcuts bumped up against each other
-                if shortcut is not None:
-                    last_end = i - 1
-                shortcut = value
-                if try_expansion(shortcut, new_vals[i]):
-                    try_reverse_expansion(shortcut, i, last_end)
-                else:
-                    shortcut = None
-            # otherwise it is actually a value to expand as well
-            else:
-                if shortcut is not None:
-                    if not try_expansion(shortcut, new_vals[i]):
-                        last_end = i - 1
-                        shortcut = None
-                        check_for_orphan_jump(new_vals[i])
-                else:
-                    check_for_orphan_jump(new_vals[i])
+        new_vals = list(new_vals)
+        values = {value._rust.key(): value for value in new_vals}
+        shortcuts = {short._rust.key(): short for short in self._shortcuts}
+        self._rust.update_with_new_values(
+            [value._rust for value in new_vals], explicit_jumps
+        )
+        items = []
+        for rust in self._rust.items():
+            if isinstance(rust, _rust.ValueNodeRust):
+                items.append(values[rust.key()])
+                continue
+            short = shortcuts.get(rust.key())
+            if short is None:
+                short = ShortcutNode._wrap(rust)
+            short._mirror_values(values)
+            items.append(short)
+        self._items.mirror(items)
 
     def append(self, val, from_parsing=False):
         """Append the node to this node.
@@ -1763,8 +1817,6 @@ class ListNode(SyntaxNodeBase):
         from_parsing : bool
             If this is being append from the parsers, and not elsewhere.
         """
-        if isinstance(val, ShortcutNode):
-            self._shortcuts.append(val)
         if len(self) > 0 and from_parsing:
             last = self[-1]
             if isinstance(last, ValueNode) and (
@@ -1775,41 +1827,11 @@ class ListNode(SyntaxNodeBase):
 
     @property
     def comments(self):
-        for node in self.nodes:
-            yield from node.comments
+        for comment in self._rust.comments():
+            yield CommentNode._wrap(comment)
 
     def format(self):
-        ret = ""
-        length = len(self.nodes)
-        last_node = None
-        for i, node in enumerate(self.nodes):
-            # adds extra padding
-            if (
-                isinstance(node, ValueNode)
-                and node.padding is None
-                and i < length - 1
-                and not isinstance(self.nodes[i + 1], PaddingNode)
-                and not node.never_pad
-            ):
-                node.padding = PaddingNode(" ")
-            if isinstance(last_node, ShortcutNode) and isinstance(node, ShortcutNode):
-                node_str = node.format(last_node)
-            else:
-                node_str = node.format()
-            # Shortcuts such as ``1 2i 4`` end on a value that carries its own padding,
-            # so only add padding if the output isn't already whitespace-terminated.
-            if (
-                isinstance(node, ShortcutNode)
-                and node_str
-                and not node_str[-1].isspace()
-                and i < length - 1
-                and not isinstance(self.nodes[i + 1], PaddingNode)
-            ):
-                node.end_padding = PaddingNode(" ")
-                node_str += node.end_padding.format()
-            ret += node_str
-            last_node = node
-        return ret
+        return _format_rust(self._rust)
 
     def __iter__(self):
         for node in self.nodes:
@@ -2007,45 +2029,119 @@ class ShortcutNode(ListNode):
         ("LOG_INTERPOLATE", "NUM_LOG_INTERPOLATE"): Shortcuts.LOG_INTERPOLATE,
         ("MULTIPLY", "NUM_MULTIPLY"): Shortcuts.MULTIPLY,
     }
-    _num_finder = re.compile(r"\d+")
+    _token_parts = re.compile(r"(?P<count>.*?)(?P<letter>[a-zA-Z]+)$")
 
     @args_checked
     def __init__(self, p=None, short_type: Shortcuts = None, data_type: type = float):
         self._type = None
         self._end_pad = None
-        self._owns_start = False
-        self._nodes = collections.deque()
-        self._original = []
-        self._full = False
-        self._num_node = ValueNode(None, float, never_pad=True)
-        self._data_type = data_type
         if p is not None:
             for search_strs, shortcut in self._shortcut_names.items():
                 for search_str in search_strs:
                     if hasattr(p, search_str):
-                        super().__init__(search_str.lower())
+                        name = search_str.lower()
                         self._type = shortcut
             if self._type is None:
                 raise ValueError("must use a valid shortcut")
-            self._original = list(p)
-            if self._type == Shortcuts.REPEAT:
-                self._expand_repeat(p)
-            elif self._type == Shortcuts.MULTIPLY:
-                self._expand_multiply(p)
-            elif self._type == Shortcuts.JUMP:
-                self._expand_jump(p)
-            elif self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
-                self._expand_interpolate(p)
-        elif short_type is not None:
-            self._type = short_type
-            if self._type in {
-                Shortcuts.INTERPOLATE,
-                Shortcuts.LOG_INTERPOLATE,
-                Shortcuts.JUMP,
-                Shortcuts.JUMP,
-            }:
-                self._num_node = ValueNode(None, int, never_pad=True)
-            self._end_pad = PaddingNode(" ")
+            self._name = name
+            self._parse(p, data_type)
+            return
+        # with no type there is nothing to write, so any kind of Rust node will do
+        kind = Shortcuts.JUMP if short_type is None else short_type
+        self._name = "shortcut"
+        self._type = short_type
+        self._rust = _rust.ShortcutNodeRust.from_kind(kind.value, data_type)
+        if short_type is None:
+            self._rust.set_end_padding(None)
+        self._items = _MirroredList(self)
+
+    @classmethod
+    def _wrap(cls, rust):
+        """The Python object for a shortcut that Rust made."""
+        ret = cls.__new__(cls)
+        ret._name = "shortcut"
+        ret._type = Shortcuts(rust.kind)
+        ret._end_pad = None
+        ret._rust = rust
+        ret._items = _MirroredList(ret)
+        ret._mirror_values({})
+        return ret
+
+    def _mirror_values(self, known):
+        """Takes the values the Rust node holds, using the objects in ``known``."""
+        values = []
+        for rust in self._rust.values():
+            value = known.get(rust.key())
+            values.append(ValueNode._wrap(rust) if value is None else value)
+        self._items.mirror(values)
+
+    def _parse(self, p, data_type):
+        """Builds the Rust node from the parsed tokens."""
+        previous = end = letter_padding = None
+        if self._type != Shortcuts.JUMP:
+            if self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
+                end = p.number_phrase
+                letter_padding = p[2]
+            before = (
+                p.geometry_term
+                if hasattr(p, "geometry_term") and end is not None
+                else p[0]
+            )
+            previous = before
+            if isinstance(previous, GeometryTree):
+                previous = list(previous)[-1]
+            elif isinstance(previous, ListNode):
+                previous = previous.nodes[-1]
+                if isinstance(previous, ShortcutNode):
+                    previous = previous.nodes[-1]
+            if previous.value is None:
+                raise ValueError(f"A shortcut cannot follow a jump. Given: {list(p)}")
+        token = p[0] if self._type == Shortcuts.JUMP else p[1]
+        parts = self._token_parts.match(token.strip())
+        count = None
+        if parts["count"]:
+            count_type = float if self._type == Shortcuts.MULTIPLY else int
+            count = ValueNode(parts["count"], count_type, never_pad=True)
+        letter = ValueNode(parts["letter"], str, never_pad=True)
+        self._rust = _rust.ShortcutNodeRust.from_parse(
+            self._type.value,
+            letter._rust,
+            count=None if count is None else count._rust,
+            previous=None if previous is None else previous._rust,
+            end=None if end is None else end._rust,
+            letter_padding=None if letter_padding is None else letter_padding._rust,
+            data_type=data_type,
+        )
+        # the value before is only held here if nothing else holds it
+        if previous is not None and not isinstance(before, ValueNode):
+            self._rust.give_up_start()
+        self._items = _MirroredList(self)
+        known = {node._rust.key(): node for node in (previous, end) if node is not None}
+        self._mirror_values(known)
+
+    def __getstate__(self):
+        state = {
+            key: value
+            for key, value in self.__dict__.items()
+            if key not in {"_rust", "_items", "_end_pad"}
+        }
+        state["items"] = list(self._items)
+        state["end_pad"] = self.end_padding
+        state["rust"] = self._rust.to_json()
+        return state
+
+    def __setstate__(self, state):
+        state = dict(state)
+        items, end_pad = state.pop("items"), state.pop("end_pad")
+        self._rust = _rust.ShortcutNodeRust.from_json(state.pop("rust"))
+        self.__dict__.update(state)
+        # share the values and padding with their Python objects again
+        for i in reversed(range(len(self._rust.values()))):
+            self._rust.remove(i)
+        self._items = _MirroredList(self)
+        self._items.replace_all(items)
+        self._end_pad = end_pad
+        self._rust.set_end_padding(None if end_pad is None else end_pad._rust)
 
     def load_nodes(self, nodes):
         """Loads the given nodes into this shortcut, and update needed information.
@@ -2058,14 +2154,15 @@ class ShortcutNode(ListNode):
         nodes : list
             the nodes to be loaded.
         """
-        self._nodes = collections.deque(nodes)
-        if self.type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
-            self._begin = nodes[0].value
-            self._end = nodes[-1].value
-            if self.type == Shortcuts.LOG_INTERPOLATE:
-                self._begin = math.log10(self._begin)
-                self._end = math.log10(self._end)
-            self._spacing = (self._end - self._begin) / (len(nodes) - 1)
+        self._nodes = list(nodes)
+        if getattr(self, "_range_loaded", False):
+            return
+        self._rust.load_range()
+        # the value before was only needed to work out the range
+        if getattr(self, "_has_pseudo_start", False):
+            del self._nodes[0]
+            self._rust.set_owns_start(False)
+            self._range_loaded = True
 
     @property
     def end_padding(self):
@@ -2075,12 +2172,18 @@ class ShortcutNode(ListNode):
         -------
         PaddingNode
         """
+        padding = self._rust.end_padding
+        if padding is None:
+            return None
+        if self._end_pad is None or not self._end_pad._rust.is_same(padding):
+            self._end_pad = PaddingNode._wrap(padding)
         return self._end_pad
 
     @end_padding.setter
     @args_checked
     def end_padding(self, padding: PaddingNode):
         self._end_pad = padding
+        self._rust.set_end_padding(padding._rust)
 
     @property
     def type(self):
@@ -2095,382 +2198,15 @@ class ShortcutNode(ListNode):
     def __repr__(self):
         return f"(shortcut:{self._type}: {self.nodes})"
 
-    def _get_last_node(self, p):
-        last = p[0]
-        if isinstance(last, ValueNode):
-            return collections.deque([last])
-        return collections.deque()
-
-    def _expand_repeat(self, p):
-        self._nodes = self._get_last_node(p)
-        repeat = p[1]
-        try:
-            repeat_num_str = repeat.lower().replace("r", "")
-            repeat_num = int(repeat_num_str)
-            self._num_node = ValueNode(repeat_num, int, never_pad=True)
-        except ValueError:
-            repeat_num = 1
-            self._num_node = ValueNode(None, int, never_pad=True)
-        if isinstance(p[0], ValueNode):
-            last_val = p[0]
-        else:
-            if isinstance(p[0], GeometryTree):
-                last_val = list(p[0])[-1]
-            else:
-                last_val = p[0].nodes[-1]
-                if isinstance(last_val, ShortcutNode):
-                    last_val = last_val.nodes[-1]
-        if last_val.value is None:
-            raise ValueError(f"Repeat cannot follow a jump. Given: {list(p)}")
-        self._nodes += [copy.deepcopy(last_val) for i in range(repeat_num)]
-
-    def _expand_multiply(self, p):
-        self._nodes = self._get_last_node(p)
-        mult_str = p[1][:-1]
-        mult_val = fortran_float(mult_str)
-        self._num_node = ValueNode(mult_str, float, never_pad=True)
-        if isinstance(p[0], ValueNode):
-            last_val = self.nodes[-1]
-        elif isinstance(p[0], GeometryTree):
-            if "right" in p[0].nodes:
-                last_val = p[0].nodes["right"]
-            else:
-                last_val = p[0].nodes["left"]
-        else:
-            last_val = p[0].nodes[-1]
-            if isinstance(last_val, ShortcutNode):
-                last_val = last_val.nodes[-1]
-        if last_val.value is None:
-            raise ValueError(f"Multiply cannot follow a jump. Given: {list(p)}")
-        self._nodes.append(copy.deepcopy(last_val))
-        self.nodes[-1].value *= mult_val
-
-    def _expand_jump(self, p):
-        try:
-            jump_str = p[0].lower().replace("j", "")
-            jump_num = int(jump_str)
-            self._num_node = ValueNode(jump_str, int, never_pad=True)
-        except ValueError:
-            jump_num = 1
-            self._num_node = ValueNode(None, int, never_pad=True)
-        for i in range(jump_num):
-            self._nodes.append(ValueNode(input_parser.mcnp_input.Jump(), float))
-
-    def _expand_interpolate(self, p):
-        if self._type == Shortcuts.LOG_INTERPOLATE:
-            is_log = True
-        else:
-            is_log = False
-        if hasattr(p, "geometry_term"):
-            term = p.geometry_term
-            if isinstance(term, GeometryTree):
-                begin = list(term)[-1].value
-            else:
-                begin = term.value
-            end = p.number_phrase.value
-        else:
-            if isinstance(p[0], ListNode):
-                last_val = p[0].nodes[-1]
-                if isinstance(last_val, ShortcutNode):
-                    last_val = last_val.nodes[-1]
-                begin = last_val.value
-            else:
-                begin = p[0].value
-            end = p.number_phrase.value
-        self._nodes = self._get_last_node(p)
-        self._owns_start = len(self._nodes) > 0
-        if begin is None:
-            raise ValueError(f"Interpolates cannot follow a jump. Given: {list(p)}")
-        match = self._num_finder.search(p[1])
-        if match:
-            number = int(match.group(0))
-            self._num_node = ValueNode(match.group(0), int, never_pad=True)
-        else:
-            number = 1
-            self._num_node = ValueNode(None, int, never_pad=True)
-        if is_log:
-            begin = math.log(begin, 10)
-            end = math.log(end, 10)
-        spacing = (end - begin) / (number + 1)
-        for i in range(number):
-            if is_log:
-                new_val = 10 ** (begin + spacing * (i + 1))
-            else:
-                new_val = begin + spacing * (i + 1)
-            self.append(
-                ValueNode(
-                    str(self._data_type(new_val)), self._data_type, never_pad=True
-                )
-            )
-        self._begin = begin
-        self._end = end
-        self._spacing = spacing
-        self.append(p.number_phrase)
-
-    def _can_consume_node(self, node, direction, last_edge_shortcut=False):
-        """If it's possible to consume this node.
-
-        Parameters
-        ----------
-        node : ValueNode
-            the node to consume
-        direction : int
-            the direct to go in. Must be in {-1, 1}
-        last_edge_shortcut : bool
-            Whether the previous node in the list was part of a
-            different shortcut
-
-        Returns
-        -------
-        bool
-            true it can be consumed.
-        """
-        if self._type == Shortcuts.JUMP:
-            if node.value is None:
-                return True
-
-        # REPEAT
-        elif self._type == Shortcuts.REPEAT:
-            if len(self.nodes) == 0 and node.value is not None:
-                return True
-            if direction == 1:
-                edge = self.nodes[-1]
-            else:
-                edge = self.nodes[0]
-            if edge.type != node.type or edge.value is None or node.value is None:
-                return False
-            if edge.type in {int, float} and math.isclose(
-                edge.value, node.value, rel_tol=rel_tol, abs_tol=abs_tol
-            ):
-                return True
-            elif edge.value == node.value:
-                return True
-
-        # INTERPOLATE
-        elif self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
-            return self._is_valid_interpolate_edge(node, direction)
-        # Multiply can only ever have 1 value
-        elif self._type == Shortcuts.MULTIPLY:
-            # can't do a multiply with a Jump
-            if node.value is None:
-                return False
-            if len(self.nodes) == 0:
-                # clear out old state if needed
-                self._full = False
-                if last_edge_shortcut:
-                    self._full = True
-                return True
-            if len(self.nodes) == 1 and not self._full:
-                return True
-        return False
-
-    def _is_valid_interpolate_edge(self, node, direction):
-        """Is a valid interpolation edge.
-
-        Parameters
-        ----------
-        node : ValueNode
-            the node to consume
-        direction : int
-            the direct to go in. Must be in {-1, 1}
-
-        Returns
-        -------
-        bool
-            true it can be consumed.
-        """
-        # kill jumps immediately
-        if node.value is None:
-            return False
-        if len(self.nodes) == 0:
-            new_val = self._begin if direction == 1 else self._end
-            if self._type == Shortcuts.LOG_INTERPOLATE:
-                new_val = 10**new_val
-        else:
-            edge = self.nodes[-1] if direction == 1 else self.nodes[0]
-            edge = edge.value
-            if self._type == Shortcuts.LOG_INTERPOLATE:
-                edge = math.log(edge, 10)
-                new_val = 10 ** (edge + direction * self._spacing)
-            else:
-                new_val = edge + direction * self._spacing
-        return math.isclose(new_val, node.value, rel_tol=rel_tol, abs_tol=abs_tol)
-
-    def consume_edge_node(self, node, direction, last_edge_shortcut=False):
-        """Tries to consume the given edge.
-
-        If it can be consumed the node is appended to the internal nodes.
-
-        Parameters
-        ----------
-        node : ValueNode
-            the node to consume
-        direction : int
-            the direct to go in. Must be in {-1, 1}
-        last_edge_shortcut : bool
-            Whether or the previous node in the list was part of a
-            different shortcut
-
-        Returns
-        -------
-        bool
-            True if the node was consumed.
-        """
-        if self._can_consume_node(node, direction, last_edge_shortcut):
-            if direction == 1:
-                self._nodes.append(node)
-            else:
-                self._nodes.appendleft(node)
-            return True
-        return False
-
     def format(self, leading_node=None):
-        if self._type == Shortcuts.JUMP:
-            temp = self._format_jump()
-        # repeat
-        elif self._type == Shortcuts.REPEAT:
-            temp = self._format_repeat(leading_node)
-        # multiply
-        elif self._type == Shortcuts.MULTIPLY:
-            temp = self._format_multiply(leading_node)
-        # interpolate
-        elif self._type in {Shortcuts.INTERPOLATE, Shortcuts.LOG_INTERPOLATE}:
-            temp = self._format_interpolate(leading_node)
-        if self.end_padding:
-            pad_str = self.end_padding.format()
-        else:
-            pad_str = ""
-        return f"{temp}{pad_str}"
-
-    def _format_jump(self):
-        num_jumps = len(self.nodes)
-        if num_jumps == 0:
-            return ""
-        if len(self._original) > 0 and "j" in self._original[0]:
-            j = "j"
-        else:
-            j = "J"
-        length = len(self._original)
-        self._num_node.value = num_jumps
-        if num_jumps == 1 and (
-            length == 0 or (length > 0 and "1" not in self._original[0])
-        ):
-            num_jumps = ""
-        else:
-            num_jumps = self._num_node
-
-        return f"{num_jumps.format()}{j}"
-
-    def _can_use_last_node(self, node, start=None):
-        """Determine if the previous node can be used as the start to this node
-        (and therefore skip the start of this one).
-
-        Last node can be used if
-        - it's a basic ValueNode that matches this repeat
-        - it's also a shortcut, with the same edge values.
-
-        Parameters
-        ----------
-        node : ValueNode, ShortcutNode
-            the previous node to test.
-        start : float
-            the starting value for this node (specifically for
-            interpolation)
-
-        Returns
-        -------
-        bool
-            True if the node given can be used.
-        """
-        if isinstance(node, ValueNode):
-            value = node.value
-        elif isinstance(node, ShortcutNode):
-            value = node.nodes[-1].value
-        else:
-            return False
-        if value is None:
-            return False
-        if start is None:
-            start = self.nodes[0].value
-        return math.isclose(start, value)
-
-    def _format_repeat(self, leading_node=None):
-
-        if self._can_use_last_node(leading_node):
-            first_val = ""
-            num_extra = 0
-        else:
-            first_val = self.nodes[0].format()
-            num_extra = 1
-        num_repeats = len(self.nodes) - num_extra
-        self._num_node.value = num_repeats
-        if len(self._original) >= 2 and "r" in self._original[1]:
-            r = "r"
-        else:
-            r = "R"
-        if (
-            num_repeats == 1
-            and len(self._original) >= 2
-            and "1" not in self._original[1]
-        ):
-            num_repeats = ""
-        else:
-            num_repeats = self._num_node
-        return f"{first_val}{num_repeats.format()}{r}"
-
-    def _format_multiply(self, leading_node=None):
-        # Multiply doesn't usually consume other nodes
-        if leading_node is not None and len(self) == 1:
-            first_val = leading_node.nodes[-1]
-            first_val_str = ""
-        else:
-            first_val = self.nodes[0]
-            first_val_str = first_val
-        if self._original and "m" in self._original[-1]:
-            m = "m"
-        else:
-            m = "M"
-        self._num_node.value = self.nodes[-1].value / first_val.value
-        return f"{first_val_str.format()}{self._num_node.format()}{m}"
-
-    def _format_interpolate(self, leading_node=None):
-        begin = self._begin
-        if self.type == Shortcuts.LOG_INTERPOLATE:
-            begin = 10**begin
-        # a start node of our own is a separate value, so it can't be shared with the previous shortcut
-        if not self._owns_start and self._can_use_last_node(leading_node, begin):
-            start = ""
-            num_extra_nodes = 1
-            if hasattr(self, "_has_pseudo_start"):
-                num_extra_nodes += 1
-        else:
-            start = self.nodes[0]
-            num_extra_nodes = 2
-        end = self.nodes[-1]
-        num_interp = len(self.nodes) - num_extra_nodes
-        self._num_node.value = num_interp
-        interp = "I"
-        can_match = False
-        if len(self._original) > 0:
-            if match := re.match(r"\d*(\w+)", self._original[1]):
-                can_match = True
-                interp = match.group(1)
-        if not can_match:
-            if self._type == Shortcuts.LOG_INTERPOLATE:
-                interp = "ILOG"
-        if (
-            num_interp == 1
-            and len(self._original) >= 2
-            and "1" not in self._original[1]
-        ):
-            num_interp = ""
-        else:
-            num_interp = self._num_node
-        if len(self._original) >= 3:
-            padding = self._original[2]
-        else:
-            padding = PaddingNode(" ")
-        return f"{start.format()}{num_interp.format()}{interp}{padding.format()}{end.format()}"
+        leading = None
+        if isinstance(leading_node, ValueNode):
+            leading = leading_node.value
+        elif isinstance(leading_node, ShortcutNode) and len(leading_node.nodes) > 0:
+            leading = leading_node.nodes[-1].value
+        text, expansions = self._rust.format_after(leading)
+        _warn_expansions(expansions)
+        return text
 
 
 class ClassifierNode(SyntaxNodeBase):

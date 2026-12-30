@@ -316,6 +316,18 @@ impl ValueNode {
         self.og_value.clone()
     }
 
+    pub(crate) fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    pub(crate) fn padding(&self) -> Option<&Shared<PaddingNode>> {
+        self.padding.as_ref()
+    }
+
+    pub(crate) fn never_pad(&self) -> bool {
+        self.never_pad
+    }
+
     pub(crate) fn set_token(&mut self, token: Option<&str>) {
         self.token = token.map(Into::into);
     }

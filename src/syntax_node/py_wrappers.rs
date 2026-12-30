@@ -15,7 +15,7 @@ use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode}
 use crate::syntax_node::parameters_node::{ParameterKey, ParametersNode};
 use crate::syntax_node::particle_node::ParticleNode;
 use crate::syntax_node::syntax_node::{
-    Node, Shared, SyntaxNode, SyntaxNodeEnum, Tolerances, share,
+    LineExpansion, Node, Shared, SyntaxNode, SyntaxNodeEnum, Tolerances, share,
 };
 use crate::syntax_node::value_node::{ValueNode, ValueType};
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError, PyValueError};
@@ -30,6 +30,15 @@ fn value_error(error: impl std::fmt::Display) -> PyErr {
 /// The text of a node, and the `(original, new)` of each value that no longer fits.
 type PyFormatted = (String, Vec<(String, String)>);
 
+fn formatted(text: String, expansions: Option<Vec<LineExpansion>>) -> PyFormatted {
+    let expansions = expansions
+        .into_iter()
+        .flatten()
+        .map(|expansion| (expansion.og_value, expansion.new_value))
+        .collect();
+    (text, expansions)
+}
+
 /// Defines the class for a node type, with the methods every node has. `$extra` are
 /// the methods only this type has.
 macro_rules! node_class {
@@ -42,12 +51,7 @@ macro_rules! node_class {
             fn format(&self) -> PyFormatted {
                 let (text, expansions) =
                     Node::format(&*self.0.lock().unwrap(), Tolerances::default());
-                let expansions = expansions
-                    .into_iter()
-                    .flatten()
-                    .map(|expansion| (expansion.og_value, expansion.new_value))
-                    .collect();
-                (text, expansions)
+                formatted(text, expansions)
             }
 
             fn comments(&self) -> Vec<CommentWrap> {
@@ -62,6 +66,11 @@ macro_rules! node_class {
             /// Whether both are the same node, rather than equal ones.
             fn is_same(&self, other: PyRef<'_, Self>) -> bool {
                 Arc::ptr_eq(&self.0, &other.0)
+            }
+
+            /// A number that is the same for every wrapper of this node.
+            fn key(&self) -> usize {
+                Arc::as_ptr(&self.0) as usize
             }
 
             fn to_json(&self) -> PyResult<String> {
@@ -170,6 +179,39 @@ fn lattice_index(object: &Bound<'_, PyAny>) -> PyResult<LatticeIndex> {
     })
 }
 
+fn list_item(item: &Bound<'_, PyAny>) -> PyResult<ListItem> {
+    Ok(if let Ok(node) = item.cast::<ValueNodeWrap>() {
+        ListItem::Value(Arc::clone(&node.borrow().0))
+    } else if let Ok(node) = item.cast::<ShortcutNodeWrap>() {
+        ListItem::Shortcut(Arc::clone(&node.borrow().0))
+    } else if let Ok(node) = item.cast::<GroupNodeWrap>() {
+        ListItem::Group(Arc::clone(&node.borrow().0))
+    } else if let Ok(node) = item.cast::<LatticeNodeWrap>() {
+        ListItem::Lattice(Arc::clone(&node.borrow().0))
+    } else {
+        return Err(PyTypeError::new_err("not a node a list can hold"));
+    })
+}
+
+/// The kind of shortcut named as in Python's `Shortcuts`.
+fn shortcut_kind(kind: &str) -> PyResult<ShortcutKind> {
+    Ok(match kind {
+        "r" => ShortcutKind::Repeat,
+        "m" => ShortcutKind::Multiply,
+        "j" => ShortcutKind::Jump,
+        "i" => ShortcutKind::Interpolate,
+        "ilog" => ShortcutKind::LogInterpolate,
+        _ => return Err(PyValueError::new_err("unknown kind of shortcut")),
+    })
+}
+
+fn number_kind(data_type: Option<&Bound<'_, PyType>>) -> PyResult<NumberKind> {
+    Ok(match data_type.map(kind_of).transpose()? {
+        Some(ValueType::Int(_)) => NumberKind::Int,
+        _ => NumberKind::Float,
+    })
+}
+
 fn padding_of(padding: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
     padding.map(|padding| Arc::clone(&padding.0))
 }
@@ -255,6 +297,38 @@ node_class!(ValueNodeWrap, "ValueNodeRust", ValueNode, {
     fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let value = self.0.lock().unwrap().value_type();
         value_to_python(py, value)
+    }
+
+    #[getter]
+    fn kind(&self) -> &'static str {
+        match self.0.lock().unwrap().value_type() {
+            ValueType::Int(_) => "int",
+            ValueType::Float(_) => "float",
+            ValueType::NegatableId(..) => "negatable_id",
+            ValueType::NegatableFloat(..) => "negatable_float",
+            ValueType::Str(_) => "str",
+            ValueType::EnumStr(_) => "enum",
+        }
+    }
+
+    #[getter]
+    fn token(&self) -> Option<String> {
+        self.0.lock().unwrap().token().map(str::to_string)
+    }
+
+    #[getter]
+    fn padding(&self) -> Option<PaddingNodeWrap> {
+        self.0
+            .lock()
+            .unwrap()
+            .padding()
+            .cloned()
+            .map(PaddingNodeWrap)
+    }
+
+    #[getter]
+    fn never_pad(&self) -> bool {
+        self.0.lock().unwrap().never_pad()
     }
 
     /// Makes a node holding exactly what it's given.
@@ -693,20 +767,54 @@ node_class!(ListNodeWrap, "ListNodeRust", ListNode, {
 
     /// Adds a value, shortcut, group or lattice.
     fn append(&self, item: &Bound<'_, PyAny>) -> PyResult<()> {
-        let item = if let Ok(node) = item.cast::<ValueNodeWrap>() {
-            ListItem::Value(Arc::clone(&node.borrow().0))
-        } else if let Ok(node) = item.cast::<ShortcutNodeWrap>() {
-            ListItem::Shortcut(Arc::clone(&node.borrow().0))
-        } else if let Ok(node) = item.cast::<GroupNodeWrap>() {
-            let group = Arc::clone(&node.borrow().0);
-            ListItem::Group(group)
-        } else if let Ok(node) = item.cast::<LatticeNodeWrap>() {
-            ListItem::Lattice(Arc::clone(&node.borrow().0))
-        } else {
-            return Err(PyTypeError::new_err("not a node a list can hold"));
-        };
+        let item = list_item(item)?;
         self.0.lock().unwrap().push(item);
         Ok(())
+    }
+
+    fn insert(&self, index: usize, item: &Bound<'_, PyAny>) -> PyResult<()> {
+        let item = list_item(item)?;
+        let mut list = self.0.lock().unwrap();
+        if index > list.iter().count() {
+            return Err(PyIndexError::new_err("list index out of range"));
+        }
+        list.insert(index, item);
+        Ok(())
+    }
+
+    fn replace(&self, index: usize, item: &Bound<'_, PyAny>) -> PyResult<()> {
+        let item = list_item(item)?;
+        let mut list = self.0.lock().unwrap();
+        if index >= list.iter().count() {
+            return Err(PyIndexError::new_err("list index out of range"));
+        }
+        list.replace(index, item);
+        Ok(())
+    }
+
+    fn remove(&self, index: usize) -> PyResult<()> {
+        let mut list = self.0.lock().unwrap();
+        if index >= list.iter().count() {
+            return Err(PyIndexError::new_err("list index out of range"));
+        }
+        list.remove(index);
+        Ok(())
+    }
+
+    /// The items, each as the wrapper of its node.
+    fn items(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
+        let items: Vec<ListItem> = self.0.lock().unwrap().iter().cloned().collect();
+        items
+            .into_iter()
+            .map(|item| {
+                Ok(match item {
+                    ListItem::Value(node) => Py::new(py, ValueNodeWrap(node))?.into_any(),
+                    ListItem::Shortcut(node) => Py::new(py, ShortcutNodeWrap(node))?.into_any(),
+                    ListItem::Group(node) => Py::new(py, GroupNodeWrap(node))?.into_any(),
+                    ListItem::Lattice(node) => Py::new(py, LatticeNodeWrap(node))?.into_any(),
+                })
+            })
+            .collect()
     }
 
     /// Every value, including those shortcuts stand for.
@@ -762,18 +870,8 @@ node_class!(ShortcutNodeWrap, "ShortcutNodeRust", ShortcutNode, {
         end_padding: Option<PyRef<'_, PaddingNodeWrap>>,
         data_type: Option<Bound<'_, PyType>>,
     ) -> PyResult<Self> {
-        let kind = match kind {
-            "r" => ShortcutKind::Repeat,
-            "m" => ShortcutKind::Multiply,
-            "j" => ShortcutKind::Jump,
-            "i" => ShortcutKind::Interpolate,
-            "ilog" => ShortcutKind::LogInterpolate,
-            _ => return Err(PyValueError::new_err("unknown kind of shortcut")),
-        };
-        let data_type = match data_type.as_ref().map(kind_of).transpose()? {
-            Some(ValueType::Int(_)) => NumberKind::Int,
-            _ => NumberKind::Float,
-        };
+        let kind = shortcut_kind(kind)?;
+        let data_type = number_kind(data_type.as_ref())?;
         let node = ShortcutNode::from_parse(
             kind,
             value_of(count),
@@ -797,6 +895,74 @@ node_class!(ShortcutNodeWrap, "ShortcutNodeRust", ShortcutNode, {
             ShortcutKind::Interpolate => "i",
             ShortcutKind::LogInterpolate => "ilog",
         }
+    }
+
+    /// A shortcut with no values yet.
+    #[staticmethod]
+    #[pyo3(signature=(kind, data_type=None))]
+    fn from_kind(kind: &str, data_type: Option<Bound<'_, PyType>>) -> PyResult<Self> {
+        let node = ShortcutNode::from_kind(shortcut_kind(kind)?, number_kind(data_type.as_ref())?);
+        Ok(Self(share(node)))
+    }
+
+    #[pyo3(signature=(leading=None))]
+    fn format_after(&self, leading: Option<f64>) -> PyFormatted {
+        let (text, expansions) = self
+            .0
+            .lock()
+            .unwrap()
+            .format_after(leading, Tolerances::default());
+        formatted(text, expansions)
+    }
+
+    #[getter]
+    fn end_padding(&self) -> Option<PaddingNodeWrap> {
+        self.0.lock().unwrap().end_padding().map(PaddingNodeWrap)
+    }
+
+    fn set_end_padding(&self, padding: Option<PyRef<'_, PaddingNodeWrap>>) {
+        let padding = padding_of(padding);
+        self.0.lock().unwrap().set_end_padding(padding);
+    }
+
+    fn insert(&self, index: usize, value: PyRef<'_, ValueNodeWrap>) -> PyResult<()> {
+        let value = share_of(value);
+        let mut node = self.0.lock().unwrap();
+        let values = node.expansion_mut();
+        if index > values.len() {
+            return Err(PyIndexError::new_err("list index out of range"));
+        }
+        values.insert(index, value);
+        Ok(())
+    }
+
+    fn replace(&self, index: usize, value: PyRef<'_, ValueNodeWrap>) -> PyResult<()> {
+        let value = share_of(value);
+        let mut node = self.0.lock().unwrap();
+        let slot = node.expansion_mut().get_mut(index);
+        *slot.ok_or_else(|| PyIndexError::new_err("list index out of range"))? = value;
+        Ok(())
+    }
+
+    fn remove(&self, index: usize) -> PyResult<()> {
+        let mut node = self.0.lock().unwrap();
+        node.expansion_mut()
+            .remove(index)
+            .map(drop)
+            .ok_or_else(|| PyIndexError::new_err("list index out of range"))
+    }
+
+    /// Gives the first value to the shortcut before, which ends on it.
+    fn give_up_start(&self) {
+        self.0.lock().unwrap().give_up_start();
+    }
+
+    fn load_range(&self) {
+        self.0.lock().unwrap().load_range();
+    }
+
+    fn set_owns_start(&self, owns_start: bool) {
+        self.0.lock().unwrap().set_owns_start(owns_start);
     }
 
     /// The values it stands for.

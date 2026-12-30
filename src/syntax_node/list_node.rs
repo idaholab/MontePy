@@ -6,9 +6,11 @@ use crate::syntax_node::syntax_node::{
 };
 use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 /// The five shortcuts MCNP allows: `nR`, `xM`, `nI`, `nILOG` and `nJ`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +520,42 @@ impl ShortcutNode {
     #[cfg(test)]
     pub(crate) fn set_letter_padding(&mut self, padding: Shared<PaddingNode>) {
         self.letter_padding = padding;
+    }
+
+    pub(crate) fn expansion_mut(&mut self) -> &mut VecDeque<Shared<ValueNode>> {
+        &mut self.expansion
+    }
+
+    pub(crate) fn set_owns_start(&mut self, owns_start: bool) {
+        self.owns_start = owns_start;
+    }
+
+    /// Takes the range of an interpolate from the ends of its expansion. Anything
+    /// else, or an expansion with no numbers at its ends, is left without one.
+    pub(crate) fn load_range(&mut self) {
+        let is_log = self.kind == ShortcutKind::LogInterpolate;
+        if !is_log && self.kind != ShortcutKind::Interpolate {
+            return;
+        }
+        let ends = (
+            self.expansion.front().and_then(number_of),
+            self.expansion.back().and_then(number_of),
+        );
+        self.range = match ends {
+            (Some(mut begin), Some(mut end)) if self.expansion.len() > 1 => {
+                if is_log {
+                    begin = begin.log10();
+                    end = end.log10();
+                }
+                let spacing = (end - begin) / (self.expansion.len() - 1) as f64;
+                Some(InterpolateRange {
+                    begin,
+                    end,
+                    spacing,
+                })
+            }
+            _ => None,
+        };
     }
 
     pub(crate) fn set_expansion(&mut self, values: Vec<Shared<ValueNode>>) {
@@ -1071,6 +1109,8 @@ enum Claim {
 struct Update<'a> {
     values: &'a [Shared<ValueNode>],
     claims: Vec<Claim>,
+    /// Values that were written on their own and haven't changed, so stay that way.
+    kept: HashSet<*const Mutex<ValueNode>>,
     tolerances: Tolerances,
 }
 
@@ -1088,19 +1128,24 @@ impl Update<'_> {
     ) -> bool {
         let last_edge = i == last_end + 1 && last_end != 0;
         let value = self.snapshot(i);
-        let status = shortcut.lock().unwrap().consume(
-            &self.values[i],
-            &value,
-            1,
-            last_edge,
-            self.tolerances,
-        );
+        let status = !self.is_kept(i)
+            && shortcut.lock().unwrap().consume(
+                &self.values[i],
+                &value,
+                1,
+                last_edge,
+                self.tolerances,
+            );
         self.claims[i] = if status {
             Claim::Shortcut(Arc::clone(shortcut))
         } else {
             Claim::Value
         };
         status
+    }
+
+    fn is_kept(&self, i: usize) -> bool {
+        self.kept.contains(&Arc::as_ptr(&self.values[i]))
     }
 
     /// Takes the values before `i` that the shortcut will have, walking back from `i`.
@@ -1114,13 +1159,14 @@ impl Update<'_> {
         let lowest = if last_end == 0 { 0 } else { last_end + 1 };
         for j in (lowest..i).rev() {
             let value = self.snapshot(j);
-            let status = shortcut.lock().unwrap().consume(
-                &self.values[j],
-                &value,
-                -1,
-                false,
-                self.tolerances,
-            );
+            let status = !self.is_kept(j)
+                && shortcut.lock().unwrap().consume(
+                    &self.values[j],
+                    &value,
+                    -1,
+                    false,
+                    self.tolerances,
+                );
             if status {
                 self.claims[j] = Claim::Shortcut(Arc::clone(shortcut));
             } else {
@@ -1353,10 +1399,24 @@ impl ListNode {
             self.items.clear();
             return;
         }
+        let tolerances = Tolerances::default();
+        let kept = self
+            .items
+            .iter()
+            .filter_map(ListItem::as_value)
+            .filter(|value| {
+                !value
+                    .lock()
+                    .unwrap()
+                    .value_changed(tolerances.rel_tol, tolerances.abs_tol)
+            })
+            .map(Arc::as_ptr)
+            .collect();
         let mut update = Update {
+            kept,
             values: new_values,
             claims: vec![Claim::Value; new_values.len()],
-            tolerances: Tolerances::default(),
+            tolerances,
         };
         // bind: a shortcut that held one of the new values gives up its expansion, to
         // be rebuilt from the values
@@ -2340,6 +2400,49 @@ mod test {
         let mut list = ListNode::new(None);
         list.push(short.into());
         (list, values)
+    }
+
+    fn parsed(token: &str) -> Shared<ValueNode> {
+        share(ValueNode::new_as_f64(token, None, false).unwrap())
+    }
+
+    #[test]
+    fn an_unchanged_plain_value_isnt_absorbed() {
+        // as written: 1 1 1r 1
+        let previous = parsed("1");
+        let short = ShortcutNode::from_parse(
+            ShortcutKind::Repeat,
+            count(1),
+            letter("r"),
+            Some(Arc::clone(&previous)),
+            None,
+            None,
+            None,
+            NumberKind::Float,
+        )
+        .unwrap();
+        let (first, last) = (parsed("1"), parsed("1"));
+        let values: Vec<_> = [vec![first.clone()], short.expansion(), vec![last.clone()]].concat();
+        let mut list = ListNode::new(None);
+        list.push(ListItem::Value(first.clone()));
+        list.push(short.into());
+        list.push(ListItem::Value(last.clone()));
+        let written = words(&list);
+
+        list.update_with_new_values(&values, false);
+        assert_eq!(words(&list), written);
+
+        // a new one that matches is absorbed
+        list.replace(
+            0,
+            ListItem::Value(share(
+                ValueNode::from_value(ValueType::Float(Some(1.0)), false).unwrap(),
+            )),
+        );
+        let mut values = values;
+        values[0] = list.get(0).unwrap().as_value().unwrap().clone();
+        list.update_with_new_values(&values, false);
+        assert_eq!(words(&list), "1 2r 1");
     }
 
     fn set(node: &Shared<ValueNode>, value: f64) {
