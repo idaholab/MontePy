@@ -232,7 +232,14 @@ fn number_of(value: &Shared<ValueNode>) -> Option<f64> {
 /// A value of the given kind, holding `number`.
 fn make_number(number: f64, kind: NumberKind) -> Result<ValueNode, ValueError> {
     let value = match kind {
-        NumberKind::Int => ValueType::Int(Some(number as i64)),
+        NumberKind::Int => {
+            let whole = number.round();
+            let tolerances = Tolerances::default();
+            if !is_close(number, whole, tolerances.rel_tol, tolerances.abs_tol) {
+                return Err(ValueError::NotAnInteger(number.to_string()));
+            }
+            ValueType::Int(Some(whole as i64))
+        }
         NumberKind::Float => ValueType::Float(Some(number)),
     };
     ValueNode::from_value(value, false)
@@ -2213,5 +2220,61 @@ mod test {
             list.update_with_new_values(&values, false);
             assert_eq!(words(&list), expected);
         }
+    }
+
+    fn integers(
+        kind: ShortcutKind,
+        count_value: i64,
+        begin: f64,
+        end: Option<f64>,
+    ) -> Result<Vec<i64>, ShortcutError> {
+        let int = |value: f64| {
+            let value = ValueType::Int(Some(value as i64));
+            share(ValueNode::from_value(value, false).unwrap())
+        };
+        let count_node = match kind {
+            ShortcutKind::Multiply => Some(num(count_value as f64 / 2.0)),
+            _ => count(count_value),
+        };
+        let short = ShortcutNode::from_parse(
+            kind,
+            count_node,
+            letter("x"),
+            Some(int(begin)),
+            end.map(int),
+            None,
+            None,
+            NumberKind::Int,
+        )?;
+        let values = short.expansion();
+        Ok(values
+            .iter()
+            .map(|value| value.lock().unwrap().get_value_as_i64().unwrap())
+            .collect())
+    }
+
+    #[test]
+    fn integer_shortcuts_reject_fractions() {
+        for (kind, count_value, begin, end) in [
+            (ShortcutKind::Interpolate, 2, 1.0, Some(5.0)),
+            (ShortcutKind::LogInterpolate, 1, 1.0, Some(10.0)),
+            // a factor of 1.5
+            (ShortcutKind::Multiply, 3, 3.0, None),
+        ] {
+            assert!(
+                matches!(
+                    integers(kind, count_value, begin, end),
+                    Err(ShortcutError::Value(ValueError::NotAnInteger(_)))
+                ),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn integer_log_interpolates_are_rounded_not_truncated() {
+        let values = integers(ShortcutKind::LogInterpolate, 1, 1.0, Some(64.0)).unwrap();
+        // the middle value is computed as 7.999999999999999
+        assert_eq!(values, [1, 8, 64]);
     }
 }
