@@ -61,20 +61,17 @@ fn dollar_comment<'s>(input: &mut &'s str) -> Result<CommentNode> {
 
 /// Parses padding: either an inline `$` comment running to the end of the line,
 /// or a run of whitespace. Returns the consumed text.
-fn padding<'s>(input: &mut &'s str) -> Result<Option<PaddingNode>> {
+fn padding<'s>(input: &mut &'s str) -> Result<PaddingNode> {
     // TODO how to c comment
-    // TODO how do we construct and then accumulate?
     // TODO allow for AST to drop spaces
-    let mut padding = PaddingNode::default();
-    while let Some(node) = opt(alt((
-        dollar_comment.map(PaddingElement::from_comment),
-        alt((space1.take(), newline.take())).map(PaddingElement::from_text),
-    )))
-    .parse_next(input)?
-    {
-        padding.append(node);
-    }
-    Ok(padding)
+    repeat(
+        1..,
+        alt((
+            dollar_comment.map(PaddingElement::from_comment),
+            alt((space1.take(), newline.take())).map(PaddingElement::from_text),
+        )),
+    )
+    .parse_next(input)
 }
 /*
 fn number_phrase<'s>(input: &mut &'s str) -> Result<&'s str> {

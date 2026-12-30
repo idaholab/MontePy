@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
+use winnow::stream::Accumulate;
+
 static COMMENT_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
     // TODO move to parsing
     Regex::new(&format!(
@@ -290,6 +292,15 @@ impl PaddingNode {
     }
 }
 
+impl Accumulate<PaddingElement> for PaddingNode {
+    fn initial(capacity: Option<usize>) -> Self {
+        Self::with_capacity(capacity.unwrap_or(0))
+    }
+
+    fn accumulate(&mut self, acc: PaddingElement) {
+        self.append(acc);
+    }
+}
 impl PartialEq<str> for PaddingNode {
     fn eq(&self, other: &str) -> bool {
         self.format_from(0) == other
