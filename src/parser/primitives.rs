@@ -246,4 +246,76 @@ mod test {
             assert!(uinteger::<Cst>.parse(bad).is_err(), "{bad}");
         }
     }
+
+    fn list(input: &mut &str) -> Result<Vec<ValueNode>> {
+        repeat(1.., number::<Cst>).parse_next(input)
+    }
+
+    /// Parses the front of `text` as a list. Returns what each value writes, and what
+    /// is left over.
+    fn split(text: &str) -> (Vec<String>, &str) {
+        let mut input = text;
+        let values = list(&mut input).unwrap();
+        (values.into_iter().map(written).collect(), input)
+    }
+
+    #[test]
+    fn test_list() {
+        let (values, rest) = split("1 2.5  -3e4 6.02+23");
+        assert_eq!(values, ["1 ", "2.5  ", "-3e4 ", "6.02+23"]);
+        assert_eq!(rest, "");
+    }
+
+    #[test]
+    fn test_list_writes_what_was_read() {
+        for text in [
+            "1",
+            "1 2 3\n",
+            "1 $ a\n     2",
+            "1\nc between\n     2 $ end\n",
+            "1\n     2\n     3",
+        ] {
+            let (values, rest) = split(text);
+            assert_eq!(values.concat(), text);
+            assert_eq!(rest, "", "{text:?}");
+        }
+    }
+
+    #[test]
+    fn test_list_stops_at_what_is_not_a_number() {
+        for (text, count, rest) in [
+            ("1 2 imp:n=1", 2, "imp:n=1"),
+            // Shortcuts aren't parsed yet.
+            ("1 2j 3", 2, "j 3"),
+            // A bad number is left over, not reported here.
+            ("1 1.2.3 4", 1, "1.2.3 4"),
+        ] {
+            let (values, left) = split(text);
+            assert_eq!((values.len(), left), (count, rest), "{text:?}");
+        }
+        assert!(list.parse("1 1.2.3 4").is_err());
+    }
+
+    #[test]
+    fn test_list_needs_a_value() {
+        for text in ["", "foo", " 1", "$ only a comment"] {
+            assert!(list.parse_next(&mut &*text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "padding takes any newline, so this reads into the next input"]
+    fn test_list_ends_at_a_new_input() {
+        for (text, rest) in [("1 2\n3 4", "3 4"), ("1 2\n\n3 4", "\n3 4")] {
+            let (values, left) = split(text);
+            assert_eq!((values.len(), left), (2, rest), "{text:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "padding doesn't know the & continuation"]
+    fn test_list_continues_after_an_ampersand() {
+        let (values, rest) = split("1 &\n2");
+        assert_eq!((values.len(), rest), (2, ""));
+    }
 }
