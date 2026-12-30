@@ -15,8 +15,10 @@ from montepy.input_parser.block_type import BlockType
 from montepy.input_parser.mcnp_input import Input
 from montepy.particle import LibraryType
 
-
 # test material
+MAX_NUMBER = 99_999_999  # the largest MCNP allows for a cell, surface, etc.
+
+
 class TestMaterial:
     @pytest.fixture
     def big_material(_):
@@ -596,7 +598,7 @@ Pu-239   (80c) 0.1
             Material(line, jit_parse=jit_parse)
 
     @pytest.mark.filterwarnings("ignore")
-    @given(st.integers(), st.integers())
+    @given(st.integers(max_value=MAX_NUMBER), st.integers(max_value=MAX_NUMBER))
     def test_mat_clone(_, start_num, step):
         input = Input(["m1 1001.80c 0.3 8016.80c 0.67"], BlockType.DATA)
         mat = Material(input)

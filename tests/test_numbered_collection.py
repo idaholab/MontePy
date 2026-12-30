@@ -13,6 +13,8 @@ import montepy.cells
 from montepy.exceptions import NumberConflictError
 import pytest
 
+MAX_NUMBER = 99_999_999  # the largest MCNP allows for a cell, surface, etc.
+
 
 class TestNumberedObjectCollection:
 
@@ -746,7 +748,10 @@ class TestNumberedObjectCollection:
 
     # disable function scoped fixtures
     @settings(suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture])
-    @given(start_num=st.integers(), step=st.integers())
+    @given(
+        start_num=st.integers(max_value=MAX_NUMBER),
+        step=st.integers(max_value=MAX_NUMBER),
+    )
     def test_num_collect_clone(_, read_simple_problem, start_num, step):
         cp_simple_problem = copy.deepcopy(read_simple_problem)
         surfs = copy.deepcopy(cp_simple_problem.surfaces)
@@ -768,8 +773,8 @@ class TestNumberedObjectCollection:
         deadline=500,
     )
     @given(
-        start_num=st.integers(),
-        step=st.integers(),
+        start_num=st.integers(max_value=MAX_NUMBER),
+        step=st.integers(max_value=MAX_NUMBER),
         clone_mat=st.booleans(),
         clone_region=st.booleans(),
     )
@@ -962,8 +967,8 @@ class TestMaterials:
             mats.mix(*args)
 
     @given(
-        starting_num=st.one_of(st.none(), st.integers(1)),
-        step=st.one_of(st.none(), st.integers(1)),
+        starting_num=st.one_of(st.none(), st.integers(1, MAX_NUMBER)),
+        step=st.one_of(st.none(), st.integers(1, MAX_NUMBER)),
     )
     def test_mix(_, starting_num, step):
         mat = montepy.Material()

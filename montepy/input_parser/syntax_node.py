@@ -1020,74 +1020,143 @@ class ValueNode(SyntaxNodeBase):
         If true an ending space will never be added to this.
     """
 
-    _FORMATTERS = {
-        float: {
-            "value_length": 0,
-            "precision": 15,
-            "zero_padding": 0,
-            "sign": "-",
-            "divider": "e",
-            "exponent_length": 0,
-            "exponent_zero_pad": 0,
-            "as_int": False,
-            "int_tolerance": 1e-6,
-            "is_scientific": False,
-            "rel_eps": 1e-6,
-            "abs_eps": 1e-9,
-        },
-        int: {"value_length": 0, "zero_padding": 0, "sign": "-"},
-        str: {"value_length": 0},
-    }
-    """The default formatters for each type."""
-
-    _SCIENTIFIC_FINDER = re.compile(
-        r"""
-            [+\-]?                      # leading sign if any
-            (?P<significand>\d+\.*\d*)  # the actual number
-            ((?P<e>[eE])                 # non-optional e with +/-
-            [+\-]?|
-            [+\-])                  #non-optional +/- if fortran float is used
-            (?P<exponent>\d+)                    #exponent
-        """,
-        re.VERBOSE,
-    )
-    """A regex for finding scientific notation."""
-
     def __init__(self, token, token_type, padding=None, never_pad=False):
         super().__init__("")
-        self._token = token
         self._type = token_type
-        self._formatter = self._FORMATTERS[token_type].copy()
         self._is_neg_id = False
         self._is_neg_val = False
-        self._og_value = None
+        self._sign_unknown = False
         self._never_pad = never_pad
-        if token is None:
-            self._value = None
-        elif isinstance(token, input_parser.mcnp_input.Jump):
-            self._value = None
-        elif token_type == float:
-            self._value = fortran_float(token)
-        elif token_type == int:
-            self._value = int(token)
-        else:
-            self._value = token
-        self._og_value = self.value
         self._padding = padding
+        self._py_token = token
+        if token is None or isinstance(token, input_parser.mcnp_input.Jump):
+            value = None
+        elif token_type == float:
+            value = fortran_float(token)
+        elif token_type == int:
+            value = int(token)
+        else:
+            value = token
+        self._rust = _rust.ValueNodeRust.from_parts(
+            self._kind_of(token_type),
+            None if token is None else str(token),
+            value,
+            None if padding is None else padding._rust,
+            never_pad,
+        )
         self._nodes = [self]
-        self._is_reversed = False
+
+    @staticmethod
+    def _kind_of(token_type):
+        """The kind of value Rust stores for a Python type."""
+        if token_type == int:
+            return "int"
+        if token_type == float:
+            return "float"
+        if token_type == str:
+            return "str"
+        raise KeyError(token_type)
+
+    @property
+    def _kind(self):
+        if self._is_neg_val:
+            return "negatable_float"
+        if self._is_neg_id:
+            return "negatable_id"
+        if self._type in {int, float, str}:
+            return self._kind_of(self._type)
+        # enums are stored as their value
+        if all(isinstance(member.value, int) for member in self._type):
+            return "int"
+        return "enum"
+
+    @property
+    def _og_kind(self):
+        kind = self._kind
+        return {"negatable_id": "int", "negatable_float": "float"}.get(kind, kind)
+
+    def _store(self, value, og_value, is_negative=None):
+        """Writes both values to the Rust node, as the current kind."""
+        if is_negative is None:
+            is_negative = bool(self._is_neg)
+        kind, og_kind = self._kind, self._og_kind
+
+        def plain(val, kind):
+            if isinstance(val, enum.Enum):
+                val = val.value
+            if val is not None and kind in {"int", "negatable_id"}:
+                val = int(val)
+            elif val is not None and kind in {"str", "enum"}:
+                val = str(val)
+            return val
+
+        self._rust.reset(
+            kind, plain(value, kind), og_kind, plain(og_value, og_kind), is_negative
+        )
+
+    @property
+    def _value(self):
+        value = self._rust.value
+        if value is None or not isinstance(self._type, enum.EnumType):
+            return value
+        return self._type(value)
+
+    @_value.setter
+    def _value(self, value):
+        self._store(value, self._og_value)
+
+    @property
+    def _og_value(self):
+        return self._rust.og_value
+
+    @_og_value.setter
+    def _og_value(self, og_value):
+        self._store(self._value, og_value)
+
+    @property
+    def _is_neg(self):
+        if not (self._is_neg_id or self._is_neg_val) or self._sign_unknown:
+            return None
+        return self._rust.is_negative
+
+    @_is_neg.setter
+    def _is_neg(self, is_negative):
+        self._sign_unknown = is_negative is None
+        self._rust.is_negative = bool(is_negative)
+
+    @property
+    def _token(self):
+        return self._py_token
+
+    @_token.setter
+    def _token(self, token):
+        self._py_token = token
+        self._rust.set_token(None if token is None else str(token))
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_nodes"]
+        state["_rust"] = self._rust.to_json()
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._rust = _rust.ValueNodeRust.from_json(state["_rust"])
+        # share the padding with its Python object again
+        padding = self._padding
+        self._rust.set_padding(None if padding is None else padding._rust)
+        self._nodes = [self]
 
     def convert_to_int(self):
         """Converts a float ValueNode to an int ValueNode."""
         if self._type not in {float, int}:
             raise ValueError(f"ValueNode must be a float to convert to int")
-        self._type = int
-
+        value, og_value = self._value, self._og_value
         if self._token is not None and not isinstance(
             self._token, input_parser.mcnp_input.Jump
         ):
             token_value = fortran_float(self._token)
-            current_value = token_value if self._value is None else float(self._value)
+            current_value = token_value if value is None else float(value)
             if not math.isclose(
                 current_value, token_value, rel_tol=rel_tol, abs_tol=abs_tol
             ):
@@ -1100,17 +1169,18 @@ class ValueNode(SyntaxNodeBase):
                     raise ValueError(
                         "ValueNode must hold an integer value to convert to int"
                     )
-                self._value = int(current_value)
+                value = int(current_value)
             else:
                 try:
-                    self._value = int(self._token)
+                    value = int(self._token)
                 except ValueError as e:
                     parts = self._token.split(".")
                     if len(parts) > 1 and int(parts[1]) == 0:
-                        self._value = int(parts[0])
+                        value = int(parts[0])
                     else:
                         raise e
-        self._formatter = self._FORMATTERS[int].copy()
+        self._type = int
+        self._store(value, og_value)
 
     def convert_to_enum(
         self, enum_class, allow_none=False, format_type=str, switch_to_upper=False
@@ -1129,14 +1199,13 @@ class ValueNode(SyntaxNodeBase):
             Whether or not to convert a string to upper case before
             convert to enum.
         """
+        value, og_value = self._value, self._og_value
+        if switch_to_upper and value is not None:
+            value = value.upper()
+        if not (allow_none and value is None):
+            value = enum_class(value)
         self._type = enum_class
-        if switch_to_upper and self._value is not None:
-            value = self._value.upper()
-        else:
-            value = self._value
-        if not (allow_none and self._value is None):
-            self._value = enum_class(value)
-        self._formatter = self._FORMATTERS[format_type].copy()
+        self._store(value, og_value)
 
     def convert_to_str(self):
         """Converts this ValueNode to being a string type.
@@ -1145,9 +1214,17 @@ class ValueNode(SyntaxNodeBase):
 
         """
         self._type = str
-        self._value = str(self._token)
-        self._og_value = self._token
-        self._formatter = self._FORMATTERS[str].copy()
+        self._store(str(self._token), self._token)
+
+    def _set_negatable(self, flag, val):
+        value, og_value = self._value, self._og_value
+        is_negative = self._is_neg
+        if val == True:
+            is_negative = None if value is None else value < 0
+            value = None if value is None else abs(value)
+        setattr(self, flag, val)
+        self._sign_unknown = is_negative is None
+        self._store(value, og_value, bool(is_negative))
 
     @property
     def is_negatable_identifier(self):
@@ -1172,12 +1249,7 @@ class ValueNode(SyntaxNodeBase):
     def is_negatable_identifier(self, val):
         if val == True:
             self.convert_to_int()
-            if self.value is not None:
-                self._is_neg = self.value < 0
-                self._value = abs(self._value)
-            else:
-                self._is_neg = None
-        self._is_neg_id = val
+        self._set_negatable("_is_neg_id", val)
 
     @property
     def is_negatable_float(self):
@@ -1199,13 +1271,7 @@ class ValueNode(SyntaxNodeBase):
 
     @is_negatable_float.setter
     def is_negatable_float(self, val):
-        if val == True:
-            if self.value is not None:
-                self._is_neg = self.value < 0
-                self._value = abs(self._value)
-            else:
-                self._is_neg = None
-        self._is_neg_val = val
+        self._set_negatable("_is_neg_val", val)
 
     @property
     def is_negative(self):
@@ -1228,83 +1294,6 @@ class ValueNode(SyntaxNodeBase):
         if self.is_negatable_identifier or self.is_negatable_float:
             self._is_neg = val
 
-    def _reverse_engineer_formatting(self):
-        """Tries its best to figure out and update the formatter based on the token's format."""
-        if not self._is_reversed and self._token is not None:
-            self._is_reversed = True
-            token = self._token
-            if isinstance(token, input_parser.mcnp_input.Jump):
-                token = "J"
-            if isinstance(token, (ty.Integral, ty.Real)):
-                token = str(token)
-            self._formatter["value_length"] = len(token)
-            if self.padding:
-                if self.padding.is_space(0):
-                    self._formatter["value_length"] += len(self.padding.nodes[0])
-
-            if self._type == float or self._type == int:
-                no_zero_pad = token.lstrip("0+-")
-                length = len(token)
-                delta = length - len(no_zero_pad)
-                if token.startswith("+") or token.startswith("-"):
-                    delta -= 1
-                    if token.startswith("+"):
-                        self._formatter["sign"] = "+"
-                    if token.startswith("-") and not self.never_pad:
-                        self._formatter["sign"] = " "
-                if delta > 0:
-                    self._formatter["zero_padding"] = length
-                if self._type == float:
-                    self._reverse_engineer_float()
-
-    def _reverse_engineer_float(self):
-        token = self._token
-        if isinstance(token, ty.Real):
-            token = str(token)
-        if isinstance(token, input_parser.mcnp_input.Jump):
-            token = "J"
-        if match := self._SCIENTIFIC_FINDER.match(token):
-            groups = match.groupdict(default="")
-            self._formatter["is_scientific"] = True
-            significand = groups["significand"]
-            self._formatter["divider"] = groups["e"]
-            # extra space for the "e" in scientific and... stuff
-            self._formatter["zero_padding"] += 4
-            exponent = groups["exponent"]
-            temp_exp = exponent.lstrip("0")
-            if exponent != temp_exp:
-                self._formatter["exponent_length"] = len(exponent)
-                self._formatter["exponent_zero_pad"] = len(exponent)
-        else:
-            self._formatter["is_scientific"] = False
-            significand = token
-        parts = significand.split(".")
-        if len(parts) == 2:
-            precision = len(parts[1])
-        else:
-            precision = self._FORMATTERS[float]["precision"]
-            self._formatter["as_int"] = True
-
-        self._formatter["precision"] = precision
-
-    def _can_float_to_int_happen(self):
-        """Checks if you can format a floating point as an int.
-
-        E.g., 1.0 -> 1
-
-        Considers if this was done in the input, and if the value is close to the int value.
-
-        Returns
-        -------
-        bool.
-        """
-        if self._type != float or not self._formatter["as_int"]:
-            return False
-        nearest_int = round(self.value)
-        if not math.isclose(nearest_int, self.value, rel_tol=rel_tol, abs_tol=abs_tol):
-            return False
-        return True
-
     @property
     def _print_value(self):
         """The print version of the value.
@@ -1322,176 +1311,20 @@ class ValueNode(SyntaxNodeBase):
 
     @property
     def _value_changed(self):
-        """Checks if the value has changed at all from first parsing.
-
-        Used to shortcut formatting and reverse engineering.
-
-        Returns
-        -------
-        bool
-        """
-        if self.value is None or self._og_value is None:
-            return True
-        if self._type in {float, int}:
-            return not math.isclose(
-                self._print_value, self._og_value, rel_tol=rel_tol, abs_tol=abs_tol
-            )
-        if isinstance(self._type, type) and issubclass(self._type, enum.Enum):
-            canonical = self.value.value
-            if isinstance(canonical, str):
-                # Compare case-insensitively: the original token may differ in
-                # case from the normalised enum value (e.g. "sO" → SO).
-                # If they match modulo case the field is unchanged and the
-                # original token casing is preserved on write.
-                #
-                # _og_value may not be a string for integer-based enums (e.g.
-                # Lattice), where convert_to_int() runs before convert_to_enum()
-                # leaving _og_value as an int.  Normalise to str for the
-                # case-insensitive compare.
-                og = (
-                    self._og_value
-                    if isinstance(self._og_value, str)
-                    else str(self._og_value)
-                )
-                return canonical.upper() != og.upper()
-            # Integer-valued enums (e.g. Lattice): case is irrelevant; fall
-            # through to the exact-equality check below.
-        return self.value != self._og_value
-
-    def _avoid_rounding_truncation(self):
-        """
-        Detects when not enough digits are in original input to preserve precision.
-
-        This will update the precision in the formatter to the necessary
-        value to preserve the precision.
-        """
-        precision = self._formatter["precision"]
-        if self._formatter["is_scientific"]:
-            # Remember that you can test for equality to 0 with floats safely
-            if self.value != 0:
-                exp = math.floor(math.log10(abs(self.value)))
-            else:
-                exp = 0
-            val = self.value / 10**exp
-        else:
-            val = self.value
-        while not math.isclose(
-            val,
-            round(val, precision),
-            rel_tol=self._formatter["rel_eps"],
-            abs_tol=self._formatter["abs_eps"],
-        ):
-            precision += 1
-        self._formatter["precision"] = precision
-        # add in significant digits before the decimal  to be consistent with `g` format.
-        if (
-            not self._formatter["is_scientific"]
-            and not self._is_reversed
-            and self.value != 0
-        ):
-            exp = math.floor(math.log10(abs(self.value)))
-            self._formatter["precision"] += exp + 1
+        return self._rust.value_changed()
 
     def format(self):
-        if not self._value_changed:
-            return f"{self._token}{self.padding.format() if self.padding else ''}"
-        if self.value is None:
-            return ""
-        self._reverse_engineer_formatting()
-        if issubclass(self.type, enum.Enum):
-            value = self.value.value
-        else:
-            value = self._print_value
-        if self._type == int or self._can_float_to_int_happen():
-            temp = "{value:0={sign}{zero_padding}d}".format(
-                value=int(value), **self._formatter
-            )
-        elif self._type == float:
-            # default to python general if new value
-            self._avoid_rounding_truncation()
-            if not self._is_reversed:
-                temp = "{value:0={sign}{zero_padding}.{precision}g}".format(
-                    value=value, **self._formatter
-                )
-            elif self._formatter["is_scientific"]:
-                temp = "{value:0={sign}{zero_padding}.{precision}e}".format(
-                    value=value, **self._formatter
-                )
-                temp = temp.replace("e", self._formatter["divider"])
-                temp_match = self._SCIENTIFIC_FINDER.match(temp)
-                exponent = temp_match.group("exponent")
-                start, end = temp_match.span("exponent")
-                new_exp_temp = "{value:0={zero_padding}d}".format(
-                    value=int(exponent),
-                    zero_padding=self._formatter["exponent_zero_pad"],
-                )
-                new_exp = "{temp:<{value_length}}".format(
-                    temp=new_exp_temp, value_length=self._formatter["exponent_length"]
-                )
-                temp = temp[0:start] + new_exp + temp[end:]
-            elif self._formatter["as_int"]:
-                temp = "{value:0={sign}0{zero_padding}g}".format(
-                    value=value, **self._formatter
-                )
-            else:
-                temp = "{value:0={sign}0{zero_padding}.{precision}f}".format(
-                    value=value, **self._formatter
-                )
-        else:
-            temp = str(value)
-        end_line_padding = False
-        if self.padding:
-            for node in self.padding.nodes:
-                if node == "\n":
-                    end_line_padding = True
-                    break
-                if isinstance(node, CommentNode):
-                    break
-            if self.padding.is_space(0):
-                # if there was and end space, and we ran out of space, and there isn't
-                # a saving space later on
-                if len(temp) >= self._formatter["value_length"] and not (
-                    len(self.padding) > 1
-                    and (self.padding.is_space(1) or self.padding.nodes[1] == "\n")
-                ):
-                    pad_str = " "
-                else:
-                    pad_str = ""
-                extra_pad_str = "".join([x.format() for x in self.padding.nodes[1:]])
-            else:
-                pad_str = ""
-                extra_pad_str = "".join([x.format() for x in self.padding.nodes])
-        else:
-            pad_str = ""
-            extra_pad_str = ""
-        if not self.never_pad:
-            buffer = "{temp:<{value_length}}{padding}".format(
-                temp=temp, padding=pad_str, **self._formatter
-            )
-        else:
-            buffer = "{temp}{padding}".format(
-                temp=temp, padding=pad_str, **self._formatter
-            )
-        """
-        If:
-            1. expanded
-            2. had an original value
-            3. and value doesn't end in a new line (without a comment)
-        """
-        if (
-            len(buffer) > self._formatter["value_length"]
-            and self._token is not None
-            and not end_line_padding
-        ):
+        text, expansions = self._rust.format()
+        for og_value, new_value in expansions:
             warning = LineExpansionWarning("")
             warning.cause = "value"
-            warning.og_value = self._token
-            warning.new_value = temp
+            warning.og_value = og_value
+            warning.new_value = new_value
             warnings.warn(
                 warning,
                 category=LineExpansionWarning,
             )
-        return buffer + extra_pad_str
+        return text
 
     @property
     def comments(self):
@@ -1524,6 +1357,7 @@ class ValueNode(SyntaxNodeBase):
     @padding.setter
     def padding(self, pad):
         self._padding = pad
+        self._rust.set_padding(None if pad is None else pad._rust)
 
     @property
     def type(self):
@@ -1587,6 +1421,7 @@ class ValueNode(SyntaxNodeBase):
     @never_pad.setter
     def never_pad(self, never_pad):
         self._never_pad = never_pad
+        self._rust.set_never_pad(never_pad)
 
     @value.setter
     def value(self, value):

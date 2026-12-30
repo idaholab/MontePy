@@ -7,6 +7,8 @@ from montepy.cell import Cell
 from montepy.input_parser.block_type import BlockType
 from montepy.input_parser.mcnp_input import Input
 
+MAX_NUMBER = 99_999_999  # the largest MCNP allows for a cell, surface, etc.
+
 
 def test_bad_init():
     with pytest.raises(TypeError):
@@ -235,10 +237,10 @@ def test_malformed_init(line):
     st.booleans(),
     st.booleans(),
     st.booleans(),
-    st.integers(),
-    st.integers(),
-    st.integers(1),
-    st.integers(1),
+    st.integers(max_value=MAX_NUMBER),
+    st.integers(max_value=MAX_NUMBER),
+    st.integers(1, MAX_NUMBER),
+    st.integers(1, MAX_NUMBER),
 )
 @pytest.mark.filterwarnings("ignore::montepy.exceptions.LineExpansionWarning")
 def test_cell_clone(

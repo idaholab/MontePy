@@ -178,6 +178,41 @@ fn value_of(value: Option<PyRef<'_, ValueNodeWrap>>) -> Option<Shared<ValueNode>
     value.map(|value| Arc::clone(&value.0))
 }
 
+/// A value of the named kind. `value` is a magnitude when the kind is negatable.
+fn typed_value(
+    kind: &str,
+    value: Option<&Bound<'_, PyAny>>,
+    is_negative: bool,
+) -> PyResult<ValueType> {
+    macro_rules! get {
+        ($type:ty) => {
+            value.map(|value| value.extract::<$type>()).transpose()?
+        };
+    }
+    Ok(match kind {
+        "int" => ValueType::Int(get!(i64)),
+        "float" => ValueType::Float(get!(f64)),
+        "negatable_id" => ValueType::NegatableId(get!(u64), is_negative),
+        "negatable_float" => ValueType::NegatableFloat(get!(f64), is_negative),
+        "str" => ValueType::Str(get!(String).map(Into::into)),
+        "enum" => ValueType::EnumStr(get!(String).map(Into::into)),
+        _ => return Err(PyValueError::new_err("unknown kind of value")),
+    })
+}
+
+fn value_to_python(py: Python<'_>, value: ValueType) -> PyResult<Py<PyAny>> {
+    Ok(match value {
+        ValueType::Int(value) => value.into_pyobject(py)?.into_any().unbind(),
+        ValueType::NegatableId(value, _) => value.into_pyobject(py)?.into_any().unbind(),
+        ValueType::Float(value) | ValueType::NegatableFloat(value, _) => {
+            value.into_pyobject(py)?.into_any().unbind()
+        }
+        ValueType::Str(value) | ValueType::EnumStr(value) => {
+            value.as_deref().into_pyobject(py)?.into_any().unbind()
+        }
+    })
+}
+
 /// An empty value of the type Python asked for.
 fn kind_of(token_type: &Bound<'_, PyType>) -> PyResult<ValueType> {
     let py = token_type.py();
@@ -219,16 +254,62 @@ node_class!(ValueNodeWrap, "ValueNodeRust", ValueNode, {
     #[getter]
     fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let value = self.0.lock().unwrap().value_type();
-        Ok(match value {
-            ValueType::Int(value) => value.into_pyobject(py)?.into_any().unbind(),
-            ValueType::NegatableId(value, _) => value.into_pyobject(py)?.into_any().unbind(),
-            ValueType::Float(value) | ValueType::NegatableFloat(value, _) => {
-                value.into_pyobject(py)?.into_any().unbind()
-            }
-            ValueType::Str(value) | ValueType::EnumStr(value) => {
-                value.as_deref().into_pyobject(py)?.into_any().unbind()
-            }
-        })
+        value_to_python(py, value)
+    }
+
+    /// Makes a node holding exactly what it's given.
+    #[staticmethod]
+    fn from_parts(
+        kind: &str,
+        token: Option<&str>,
+        value: Option<&Bound<'_, PyAny>>,
+        padding: Option<PyRef<'_, PaddingNodeWrap>>,
+        never_pad: bool,
+    ) -> PyResult<Self> {
+        let value = typed_value(kind, value, false)?;
+        let node = ValueNode::from_parts(value, token, padding_of(padding), never_pad)?;
+        Ok(Self(share(node)))
+    }
+
+    /// Replaces the values, changing their type if need be.
+    fn reset(
+        &self,
+        kind: &str,
+        value: Option<&Bound<'_, PyAny>>,
+        og_kind: &str,
+        og_value: Option<&Bound<'_, PyAny>>,
+        is_negative: bool,
+    ) -> PyResult<()> {
+        let value = typed_value(kind, value, is_negative)?;
+        let og_value = typed_value(og_kind, og_value, false)?;
+        Ok(self.0.lock().unwrap().reset(value, og_value)?)
+    }
+
+    #[getter]
+    fn og_value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let value = self.0.lock().unwrap().og_value();
+        value_to_python(py, value)
+    }
+
+    fn value_changed(&self) -> bool {
+        let tolerances = Tolerances::default();
+        self.0
+            .lock()
+            .unwrap()
+            .value_changed(tolerances.rel_tol, tolerances.abs_tol)
+    }
+
+    fn set_token(&self, token: Option<&str>) {
+        self.0.lock().unwrap().set_token(token);
+    }
+
+    fn set_padding(&self, padding: Option<PyRef<'_, PaddingNodeWrap>>) {
+        let padding = padding_of(padding);
+        self.0.lock().unwrap().set_padding(padding);
+    }
+
+    fn set_never_pad(&self, never_pad: bool) {
+        self.0.lock().unwrap().set_never_pad(never_pad);
     }
 
     #[setter]

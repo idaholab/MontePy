@@ -282,6 +282,52 @@ impl ValueNode {
         })
     }
 
+    /// A node holding exactly what it's given. Its original value is its value, and no
+    /// padding is added.
+    pub(crate) fn from_parts(
+        value: ValueType,
+        token: Option<&str>,
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Result<Self, ValueError> {
+        value.check()?;
+        Ok(Self {
+            og_value: value.clone(),
+            value,
+            token: token.map(Into::into),
+            padding,
+            never_pad,
+        })
+    }
+
+    /// Replaces the values, even with ones of another type, and leaves the padding.
+    pub(crate) fn reset(
+        &mut self,
+        value: ValueType,
+        og_value: ValueType,
+    ) -> Result<(), ValueError> {
+        value.check()?;
+        self.value = value;
+        self.og_value = og_value;
+        Ok(())
+    }
+
+    pub(crate) fn og_value(&self) -> ValueType {
+        self.og_value.clone()
+    }
+
+    pub(crate) fn set_token(&mut self, token: Option<&str>) {
+        self.token = token.map(Into::into);
+    }
+
+    pub(crate) fn set_padding(&mut self, padding: Option<Shared<PaddingNode>>) {
+        self.padding = padding;
+    }
+
+    pub(crate) fn set_never_pad(&mut self, never_pad: bool) {
+        self.never_pad = never_pad;
+    }
+
     /// A node made from scratch with only a value.
     pub fn from_value(value: ValueType, never_pad: bool) -> Result<Self, ValueError> {
         Self::new_from_value(value, None, never_pad)

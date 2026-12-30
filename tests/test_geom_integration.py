@@ -5,12 +5,13 @@ import montepy
 
 import pytest
 
-geom_pair = st.tuples(st.integers(min_value=1), st.booleans())
+MAX_NUMBER = 99_999_999  # the largest MCNP allows for a cell, surface, etc.
+geom_pair = st.tuples(st.integers(1, MAX_NUMBER), st.booleans())
 
 
 @settings(max_examples=50, deadline=500)
 @given(
-    st.integers(min_value=1),
+    st.integers(1, MAX_NUMBER),
     st.lists(geom_pair, min_size=1, max_size=10, unique_by=lambda x: x[0]),
 )
 def test_build_arbitrary_cell_geometry(first_surf, new_surfaces):
