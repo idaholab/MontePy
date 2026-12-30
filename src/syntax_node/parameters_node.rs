@@ -80,9 +80,9 @@ impl std::error::Error for ParameterError {}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ParametersNode {
     #[serde(with = "indexmap::map::serde_seq")]
-    _parameters: IndexMap<ParameterKey, Shared<SyntaxNode>>,
+    parameters: IndexMap<ParameterKey, Shared<SyntaxNode>>,
     /// Those added as defaults, rather than read from the input.
-    _defaults: IndexSet<ParameterKey>,
+    defaults: IndexSet<ParameterKey>,
 }
 
 impl ParametersNode {
@@ -93,25 +93,25 @@ impl ParametersNode {
         is_default: bool,
     ) -> Result<(), ParameterError> {
         let key = ParameterKey::of(&tree.lock().unwrap())?;
-        if self._parameters.contains_key(&key) {
+        if self.parameters.contains_key(&key) {
             return Err(ParameterError::Redundant(key));
         }
         if is_default {
-            self._defaults.insert(key.clone());
+            self.defaults.insert(key.clone());
         }
-        self._parameters.insert(key, tree);
+        self.parameters.insert(key, tree);
         Ok(())
     }
 
     pub fn get(&self, key: &ParameterKey) -> Option<&Shared<SyntaxNode>> {
-        self._parameters.get(key)
+        self.parameters.get(key)
     }
 
     /// Every parameter called `name`, ordered by number, such as all of the `tmp`s.
     pub fn get_all(&self, name: &str) -> Vec<(Option<u64>, &Shared<SyntaxNode>)> {
         let name = name.to_lowercase();
         let mut found: Vec<_> = self
-            ._parameters
+            .parameters
             .iter()
             .filter(|(key, _)| key.name == name)
             .map(|(key, tree)| (key.number, tree))
@@ -121,23 +121,23 @@ impl ParametersNode {
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &ParameterKey> {
-        self._parameters.keys()
+        self.parameters.keys()
     }
 
     pub fn len(&self) -> usize {
-        self._parameters.len()
+        self.parameters.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self._parameters.is_empty()
+        self.parameters.is_empty()
     }
 
     /// The last parameter that was read from the input.
     fn last_written(&self) -> Option<&Shared<SyntaxNode>> {
-        self._parameters
+        self.parameters
             .iter()
             .rev()
-            .find(|(key, _)| !self._defaults.contains(*key))
+            .find(|(key, _)| !self.defaults.contains(*key))
             .map(|(_, tree)| tree)
     }
 }
@@ -149,7 +149,7 @@ impl Node for ParametersNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        for tree in self._parameters.values() {
+        for tree in self.parameters.values() {
             tree.lock()
                 .unwrap()
                 .format_into(out, tolerances, expansions);
@@ -157,7 +157,7 @@ impl Node for ParametersNode {
     }
 
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._parameters
+        self.parameters
             .values()
             .flat_map(|tree| tree.lock().unwrap().comments())
             .collect()
@@ -177,7 +177,7 @@ impl Node for ParametersNode {
         &mut self,
         extra: Vec<PaddingElement>,
     ) -> Option<Vec<PaddingElement>> {
-        match self._parameters.values().next() {
+        match self.parameters.values().next() {
             Some(tree) => tree.lock().unwrap().grab_beginning_comment(extra),
             None => Some(extra),
         }
@@ -254,7 +254,7 @@ pub(crate) mod test {
         node.append(parameter("u", None, "2"), true).unwrap();
         assert!(node.trailing_comment().is_none());
         let commented = share(SyntaxNode::new(vec!["end"], vec![padding.into()]));
-        node._parameters[0] = commented;
+        node.parameters[0] = commented;
         assert_eq!(node.trailing_comment().map(|c| c.len()), Some(1));
     }
 

@@ -28,8 +28,8 @@ pub enum MaterialEntry {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct MaterialsNode {
     #[serde(with = "indexmap::map::serde_seq")]
-    _entries: IndexMap<MaterialKey, MaterialEntry>,
-    _next_id: u64,
+    entries: IndexMap<MaterialKey, MaterialEntry>,
+    next_id: u64,
 }
 
 impl MaterialsNode {
@@ -53,10 +53,10 @@ impl MaterialsNode {
         zaid: Shared<ValueNode>,
         fraction: Shared<ValueNode>,
     ) -> MaterialKey {
-        let key = MaterialKey::Nuclide(self._next_id);
-        self._next_id += 1;
+        let key = MaterialKey::Nuclide(self.next_id);
+        self.next_id += 1;
         let entry = MaterialEntry::Nuclide { zaid, fraction };
-        self._entries.shift_insert(index, key.clone(), entry);
+        self.entries.shift_insert(index, key.clone(), entry);
         key
     }
 
@@ -64,16 +64,16 @@ impl MaterialsNode {
     pub fn push_parameter(&mut self, tree: Shared<SyntaxNode>) -> Result<(), ParameterError> {
         let key = ParameterKey::of(&tree.lock().unwrap())?;
         let entry_key = MaterialKey::Parameter(key.clone());
-        if self._entries.contains_key(&entry_key) {
+        if self.entries.contains_key(&entry_key) {
             return Err(ParameterError::Redundant(key));
         }
-        self._entries
+        self.entries
             .insert(entry_key, MaterialEntry::Parameter(tree));
         Ok(())
     }
 
     pub fn get(&self, key: &MaterialKey) -> Option<&MaterialEntry> {
-        self._entries.get(key)
+        self.entries.get(key)
     }
 
     pub fn parameter(&self, key: &ParameterKey) -> Option<&Shared<SyntaxNode>> {
@@ -85,24 +85,24 @@ impl MaterialsNode {
 
     /// Where the entry is, counting from the start.
     pub fn index_of(&self, key: &MaterialKey) -> Option<usize> {
-        self._entries.get_index_of(key)
+        self.entries.get_index_of(key)
     }
 
     /// Removes an entry, keeping the order of the rest.
     pub fn remove(&mut self, key: &MaterialKey) -> Option<MaterialEntry> {
-        self._entries.shift_remove(key)
+        self.entries.shift_remove(key)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&MaterialKey, &MaterialEntry)> {
-        self._entries.iter()
+        self.entries.iter()
     }
 
     pub fn len(&self) -> usize {
-        self._entries.len()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self._entries.is_empty()
+        self.entries.is_empty()
     }
 }
 
@@ -174,23 +174,23 @@ impl Node for MaterialsNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        for entry in self._entries.values() {
+        for entry in self.entries.values() {
             entry.format_into(out, tolerances, expansions);
         }
     }
 
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._entries.values().flat_map(Node::comments).collect()
+        self.entries.values().flat_map(Node::comments).collect()
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self._entries
+        self.entries
             .last()
             .and_then(|(_, entry)| entry.trailing_comment())
     }
 
     fn delete_trailing_comment(&mut self) {
-        if let Some(mut last) = self._entries.last_entry() {
+        if let Some(mut last) = self.entries.last_entry() {
             last.get_mut().delete_trailing_comment();
         }
     }
@@ -199,7 +199,7 @@ impl Node for MaterialsNode {
         &mut self,
         extra: Vec<PaddingElement>,
     ) -> Option<Vec<PaddingElement>> {
-        match self._entries.values_mut().next() {
+        match self.entries.values_mut().next() {
             Some(first) => first.grab_beginning_comment(extra),
             None => Some(extra),
         }

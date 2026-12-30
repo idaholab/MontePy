@@ -70,37 +70,37 @@ pub struct InterpolateRange {
 /// geometry leaf share one type, and where the expansion is stored.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ShortcutNode {
-    _kind: ShortcutKind,
-    _data_type: NumberKind,
+    kind: ShortcutKind,
+    data_type: NumberKind,
     /// Whether it was parsed, rather than made from its kind. Only an orphan jump
     /// (not parsed) is dropped from the end of a list.
-    _parsed: bool,
+    parsed: bool,
     /// The count as written, e.g. `3` in `3I`, or the factor of a multiply. Unset
     /// when left out.
-    _count: Shared<ValueNode>,
+    count: Shared<ValueNode>,
     /// The letter as written, e.g. `I` in `3I`, or `ILOG` in `3ILOG`.
-    _letter: Shared<ValueNode>,
+    letter: Shared<ValueNode>,
     /// The padding between the letter and the end value of an interpolate.
-    _letter_padding: Shared<PaddingNode>,
-    _expansion: VecDeque<Shared<ValueNode>>,
+    letter_padding: Shared<PaddingNode>,
+    expansion: VecDeque<Shared<ValueNode>>,
     /// Whether the expansion starts with the value before the shortcut.
-    _owns_start: bool,
+    owns_start: bool,
     /// The range of an interpolate. `None` for other shortcuts, and for an interpolate
     /// made from its kind alone.
-    _range: Option<InterpolateRange>,
+    range: Option<InterpolateRange>,
     /// Set by a multiply when it takes its first value. It stops a second value from
     /// being taken, when the first was already taken from a neighbouring shortcut.
-    _full: bool,
-    _end_pad: Option<Shared<PaddingNode>>,
+    full: bool,
+    end_pad: Option<Shared<PaddingNode>>,
 }
 
 /// An ordered run of tally items. Structural tokens (parentheses, brackets, `<`,
 /// `,`, `:`) and padding are never items; they live in the node that owns them.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ListNode {
-    _items: Vec<ListItem>,
+    items: Vec<ListItem>,
     /// Whitespace after the last item, kept on the list rather than as an item.
-    _padding: Option<Shared<PaddingNode>>,
+    padding: Option<Shared<PaddingNode>>,
 }
 
 /// One entry of a `ListNode`.
@@ -140,9 +140,9 @@ impl From<LatticeNode> for ListItem {
 /// so there is no separate flag. Groups can nest in both `F` and `FM` tallies.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GroupNode {
-    _open: Shared<ValueNode>,
-    _body: GroupBody,
-    _close: Shared<ValueNode>,
+    open: Shared<ValueNode>,
+    body: GroupBody,
+    close: Shared<ValueNode>,
 }
 
 /// What a group holds.
@@ -157,26 +157,26 @@ pub enum GroupBody {
 /// One level of a `<` chain, and the `<` after it. The last level has no `<`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PathLevel {
-    _list: Shared<ListNode>,
-    _sep: Option<Shared<ValueNode>>,
+    list: Shared<ListNode>,
+    sep: Option<Shared<ValueNode>>,
 }
 
 /// A lattice cell and its index brackets, e.g. `c2[i1 . . . i2]`. Only valid on
 /// a level after a `<` (manual section 5.9.1.5.2); the parser checks that.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LatticeNode {
-    _cell: LatticeCell,
-    _open: Shared<ValueNode>,
-    _elements: Vec<LatticeElement>,
-    _close: Shared<ValueNode>,
+    cell: LatticeCell,
+    open: Shared<ValueNode>,
+    elements: Vec<LatticeElement>,
+    close: Shared<ValueNode>,
 }
 
 /// One comma-separated element of a lattice bracket, e.g. `i1 i2 i3,`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LatticeElement {
-    _indices: Vec<LatticeIndex>,
+    indices: Vec<LatticeIndex>,
     /// The comma after this element. `None` on the last element.
-    _comma: Option<Shared<ValueNode>>,
+    comma: Option<Shared<ValueNode>>,
 }
 
 /// The cell a lattice applies to. A group can't be a lattice cell.
@@ -191,9 +191,9 @@ pub enum LatticeCell {
 pub enum LatticeIndex {
     Single(Shared<ValueNode>),
     Range {
-        _start: Shared<ValueNode>,
-        _sep: Shared<ValueNode>,
-        _end: Shared<ValueNode>,
+        start: Shared<ValueNode>,
+        sep: Shared<ValueNode>,
+        end: Shared<ValueNode>,
     },
 }
 
@@ -359,17 +359,17 @@ impl ShortcutNode {
             ShortcutKind::LogInterpolate => (ValueType::Int(None), "ILOG"),
         };
         Self {
-            _kind: kind,
-            _data_type: data_type,
-            _parsed: false,
-            _count: count_node(count),
-            _letter: letter_node(letter),
-            _letter_padding: share(PaddingNode::new(" ")),
-            _expansion: VecDeque::new(),
-            _owns_start: false,
-            _range: None,
-            _full: false,
-            _end_pad: Some(share(PaddingNode::new(" "))),
+            kind,
+            data_type,
+            parsed: false,
+            count: count_node(count),
+            letter: letter_node(letter),
+            letter_padding: share(PaddingNode::new(" ")),
+            expansion: VecDeque::new(),
+            owns_start: false,
+            range: None,
+            full: false,
+            end_pad: Some(share(PaddingNode::new(" "))),
         }
     }
 
@@ -391,45 +391,45 @@ impl ShortcutNode {
         data_type: NumberKind,
     ) -> Result<Self, ShortcutError> {
         let mut short = Self::from_kind(kind, data_type);
-        short._parsed = true;
-        short._letter = letter;
+        short.parsed = true;
+        short.letter = letter;
         if let Some(count) = count {
-            short._count = count;
+            short.count = count;
         }
         if let Some(padding) = letter_padding {
-            short._letter_padding = padding;
+            short.letter_padding = padding;
         }
-        short._end_pad = end_pad;
+        short.end_pad = end_pad;
         match kind {
             ShortcutKind::Jump => {
-                let count = int_count(&short._count).unwrap_or(1);
+                let count = int_count(&short.count).unwrap_or(1);
                 for _ in 0..count {
                     let jump = ValueNode::blank(ValueType::Float(None), false);
-                    short._expansion.push_back(share(jump));
+                    short.expansion.push_back(share(jump));
                 }
             }
             ShortcutKind::Repeat => {
                 let previous = Self::previous_value(kind, previous)?;
-                let count = int_count(&short._count).unwrap_or(1);
+                let count = int_count(&short.count).unwrap_or(1);
                 let base = previous.lock().unwrap().value_type();
-                short._expansion.push_back(Arc::clone(&previous));
+                short.expansion.push_back(Arc::clone(&previous));
                 for _ in 0..count {
                     // padded, so it stays apart if it ever leaves the shortcut
                     let copy = ValueNode::from_value(base.clone(), false)?;
-                    short._expansion.push_back(share(copy));
+                    short.expansion.push_back(share(copy));
                 }
             }
             ShortcutKind::Multiply => {
                 let previous = Self::previous_value(kind, previous)?;
-                let factor = number(&short._count.lock().unwrap().value_type())
+                let factor = number(&short.count.lock().unwrap().value_type())
                     .ok_or_else(|| ShortcutError::BadNumber("a multiply needs a factor".into()))?;
                 let base = number_of(&previous).ok_or(ShortcutError::AfterJump(kind))?;
                 if base == 0.0 {
                     return Err(ShortcutError::ZeroBase);
                 }
-                short._expansion.push_back(Arc::clone(&previous));
+                short.expansion.push_back(Arc::clone(&previous));
                 let product = make_number(base * factor, data_type)?;
-                short._expansion.push_back(share(product));
+                short.expansion.push_back(share(product));
             }
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
                 let previous = Self::previous_value(kind, previous)?;
@@ -444,25 +444,25 @@ impl ShortcutNode {
                     begin = begin.log10();
                     end_number = end_number.log10();
                 }
-                let count = int_count(&short._count).unwrap_or(1);
+                let count = int_count(&short.count).unwrap_or(1);
                 let spacing = (end_number - begin) / (count as f64 + 1.0);
-                short._range = Some(InterpolateRange {
+                short.range = Some(InterpolateRange {
                     begin,
                     end: end_number,
                     spacing,
                 });
-                short._owns_start = true;
-                short._expansion.push_back(Arc::clone(&previous));
+                short.owns_start = true;
+                short.expansion.push_back(Arc::clone(&previous));
                 for i in 0..count {
                     let mut new_val = begin + spacing * (i as f64 + 1.0);
                     if is_log {
                         new_val = 10f64.powf(new_val);
                     }
                     short
-                        ._expansion
+                        .expansion
                         .push_back(share(make_number(new_val, data_type)?));
                 }
-                short._expansion.push_back(end);
+                short.expansion.push_back(end);
             }
         }
         Ok(short)
@@ -480,44 +480,44 @@ impl ShortcutNode {
     }
 
     pub fn kind(&self) -> ShortcutKind {
-        self._kind
+        self.kind
     }
 
     /// The letter as written, e.g. `I` in `3I`.
     pub fn letter(&self) -> Shared<ValueNode> {
-        Arc::clone(&self._letter)
+        Arc::clone(&self.letter)
     }
 
     /// The values this shortcut stands for, in order.
     pub fn expansion(&self) -> Vec<Shared<ValueNode>> {
-        self._expansion.iter().cloned().collect()
+        self.expansion.iter().cloned().collect()
     }
 
     /// The range of an interpolate, if this is one that was parsed.
     pub fn range(&self) -> Option<InterpolateRange> {
-        self._range
+        self.range
     }
 
     pub fn owns_start(&self) -> bool {
-        self._owns_start
+        self.owns_start
     }
 
     pub fn end_padding(&self) -> Option<Shared<PaddingNode>> {
-        self._end_pad.clone()
+        self.end_pad.clone()
     }
 
     pub fn set_end_padding(&mut self, padding: Option<Shared<PaddingNode>>) {
-        self._end_pad = padding;
+        self.end_pad = padding;
     }
 
     /// A jump that was never written, which a list drops when it ends on one.
     pub fn is_bare_jump(&self) -> bool {
-        self._kind == ShortcutKind::Jump && !self._parsed
+        self.kind == ShortcutKind::Jump && !self.parsed
     }
 
     /// The number of the last value, used when a shortcut follows another.
     pub fn last_number(&self) -> Option<f64> {
-        self._expansion.back().and_then(number_of)
+        self.expansion.back().and_then(number_of)
     }
 
     /// Takes `node` into the expansion, if it fits, at the front or the back. `value` is
@@ -532,7 +532,7 @@ impl ShortcutNode {
         last_edge: bool,
         tolerances: Tolerances,
     ) -> bool {
-        let accepts = match self._kind {
+        let accepts = match self.kind {
             // a jump takes a value with no value, and nothing else
             ShortcutKind::Jump => !value.has_value(),
             _ if !value.has_value() => false,
@@ -544,9 +544,9 @@ impl ShortcutNode {
         };
         if accepts {
             if direction == 1 {
-                self._expansion.push_back(Arc::clone(node));
+                self.expansion.push_back(Arc::clone(node));
             } else {
-                self._expansion.push_front(Arc::clone(node));
+                self.expansion.push_front(Arc::clone(node));
             }
         }
         accepts
@@ -555,15 +555,15 @@ impl ShortcutNode {
     /// The value at the edge the direction faces, copied out so no lock is held.
     fn edge_value(&self, direction: i8) -> Option<ValueType> {
         let edge = if direction == 1 {
-            self._expansion.back()
+            self.expansion.back()
         } else {
-            self._expansion.front()
+            self.expansion.front()
         }?;
         Some(edge.lock().unwrap().value_type())
     }
 
     fn repeat_accepts(&self, value: &ValueType, direction: i8, tolerances: Tolerances) -> bool {
-        if self._expansion.is_empty() {
+        if self.expansion.is_empty() {
             return true;
         }
         match self.edge_value(direction) {
@@ -573,15 +573,15 @@ impl ShortcutNode {
     }
 
     fn multiply_accepts(&mut self, value: &ValueType, direction: i8, last_edge: bool) -> bool {
-        if self._expansion.is_empty() {
+        if self.expansion.is_empty() {
             // a zero can't be the base: the factor would divide by it
             if number(value) == Some(0.0) {
                 return false;
             }
-            self._full = last_edge;
+            self.full = last_edge;
             return true;
         }
-        if self._expansion.len() != 1 || self._full {
+        if self.expansion.len() != 1 || self.full {
             return false;
         }
         let Some(edge) = self.edge_value(direction) else {
@@ -602,13 +602,13 @@ impl ShortcutNode {
 
     /// Whether this can still be written as a shortcut with the values it holds.
     fn is_valid(&self) -> bool {
-        match self._kind {
+        match self.kind {
             // a start shared with the shortcut before isn't held
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
-                self._expansion.len() >= if self._owns_start { 3 } else { 2 }
+                self.expansion.len() >= if self.owns_start { 3 } else { 2 }
             }
             ShortcutKind::Multiply => {
-                self._expansion.len() == 2 || (self._expansion.len() == 1 && self._full)
+                self.expansion.len() == 2 || (self.expansion.len() == 1 && self.full)
             }
             ShortcutKind::Repeat | ShortcutKind::Jump => true,
         }
@@ -617,26 +617,26 @@ impl ShortcutNode {
     /// Moves an interpolate's range onto `values`, if every value it held is still
     /// there, in order, and they are still evenly spaced.
     fn refit_range(&mut self, values: &[Shared<ValueNode>]) {
-        let is_log = match self._kind {
+        let is_log = match self.kind {
             ShortcutKind::Interpolate => false,
             ShortcutKind::LogInterpolate => true,
             _ => return,
         };
-        if !self._owns_start || self._expansion.len() < 3 {
+        if !self.owns_start || self.expansion.len() < 3 {
             return;
         }
         let Some(start) = values
             .iter()
-            .position(|value| Arc::ptr_eq(value, &self._expansion[0]))
+            .position(|value| Arc::ptr_eq(value, &self.expansion[0]))
         else {
             return;
         };
-        let Some(run) = values.get(start..start + self._expansion.len()) else {
+        let Some(run) = values.get(start..start + self.expansion.len()) else {
             return;
         };
         if !run
             .iter()
-            .zip(&self._expansion)
+            .zip(&self.expansion)
             .all(|(new, held)| Arc::ptr_eq(new, held))
         {
             return;
@@ -660,7 +660,7 @@ impl ShortcutNode {
             )
         });
         if even && spacing != 0.0 {
-            self._range = Some(InterpolateRange {
+            self.range = Some(InterpolateRange {
                 begin,
                 end,
                 spacing,
@@ -677,11 +677,11 @@ impl ShortcutNode {
         let Some(node_number) = number(value) else {
             return false;
         };
-        let Some(range) = self._range else {
+        let Some(range) = self.range else {
             return false;
         };
-        let is_log = self._kind == ShortcutKind::LogInterpolate;
-        let predicted = if self._expansion.is_empty() {
+        let is_log = self.kind == ShortcutKind::LogInterpolate;
+        let predicted = if self.expansion.is_empty() {
             let begin_or_end = if direction == 1 {
                 range.begin
             } else {
@@ -725,7 +725,7 @@ impl ShortcutNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        match self._kind {
+        match self.kind {
             ShortcutKind::Jump => self.write_jump(out, tolerances, expansions),
             ShortcutKind::Repeat => self.write_repeat(leading, out, tolerances, expansions),
             ShortcutKind::Multiply => self.write_multiply(leading, out, tolerances, expansions),
@@ -733,7 +733,7 @@ impl ShortcutNode {
                 self.write_interpolate(leading, out, tolerances, expansions)
             }
         }
-        write_padding(self._end_pad.as_ref(), out);
+        write_padding(self.end_pad.as_ref(), out);
     }
 
     fn write_jump(
@@ -742,12 +742,12 @@ impl ShortcutNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let count = self._expansion.len();
+        let count = self.expansion.len();
         if count == 0 {
             return;
         }
         write_count(
-            &self._count,
+            &self.count,
             count as f64,
             NumberKind::Int,
             true,
@@ -755,7 +755,7 @@ impl ShortcutNode {
             tolerances,
             expansions,
         );
-        write_value(&self._letter, out, tolerances, expansions);
+        write_value(&self.letter, out, tolerances, expansions);
     }
 
     fn write_repeat(
@@ -765,7 +765,7 @@ impl ShortcutNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let Some(front) = self._expansion.front() else {
+        let Some(front) = self.expansion.front() else {
             return;
         };
         let leading_matches = match (leading, number_of(front)) {
@@ -780,9 +780,9 @@ impl ShortcutNode {
             write_value(front, out, tolerances, expansions);
             1
         };
-        let count = self._expansion.len().saturating_sub(extra);
+        let count = self.expansion.len().saturating_sub(extra);
         write_count(
-            &self._count,
+            &self.count,
             count as f64,
             NumberKind::Int,
             true,
@@ -790,7 +790,7 @@ impl ShortcutNode {
             tolerances,
             expansions,
         );
-        write_value(&self._letter, out, tolerances, expansions);
+        write_value(&self.letter, out, tolerances, expansions);
     }
 
     fn write_multiply(
@@ -800,11 +800,11 @@ impl ShortcutNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let (Some(front), Some(back)) = (self._expansion.front(), self._expansion.back()) else {
+        let (Some(front), Some(back)) = (self.expansion.front(), self.expansion.back()) else {
             return;
         };
         // a zero leading value can't be the base, so the front is used instead
-        let leading_base = leading.filter(|base| *base != 0.0 && self._expansion.len() == 1);
+        let leading_base = leading.filter(|base| *base != 0.0 && self.expansion.len() == 1);
         let base = leading_base.or_else(|| number_of(front));
         let (Some(base), Some(product)) = (base, number_of(back)) else {
             return;
@@ -814,7 +814,7 @@ impl ShortcutNode {
             write_value(front, out, tolerances, expansions);
         }
         write_count(
-            &self._count,
+            &self.count,
             factor,
             NumberKind::Float,
             false,
@@ -822,7 +822,7 @@ impl ShortcutNode {
             tolerances,
             expansions,
         );
-        write_value(&self._letter, out, tolerances, expansions);
+        write_value(&self.letter, out, tolerances, expansions);
     }
 
     fn write_interpolate(
@@ -832,11 +832,11 @@ impl ShortcutNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let (Some(front), Some(back)) = (self._expansion.front(), self._expansion.back()) else {
+        let (Some(front), Some(back)) = (self.expansion.front(), self.expansion.back()) else {
             return;
         };
-        let is_log = self._kind == ShortcutKind::LogInterpolate;
-        let leading_matches = match (self._range, leading) {
+        let is_log = self.kind == ShortcutKind::LogInterpolate;
+        let leading_matches = match (self.range, leading) {
             (Some(range), Some(leading)) => {
                 let begin = if is_log {
                     10f64.powf(range.begin)
@@ -847,15 +847,15 @@ impl ShortcutNode {
             }
             _ => false,
         };
-        let extra = if !self._owns_start && leading_matches {
+        let extra = if !self.owns_start && leading_matches {
             1
         } else {
             write_value(front, out, tolerances, expansions);
             2
         };
-        let count = self._expansion.len().saturating_sub(extra);
+        let count = self.expansion.len().saturating_sub(extra);
         write_count(
-            &self._count,
+            &self.count,
             count as f64,
             NumberKind::Int,
             true,
@@ -863,29 +863,29 @@ impl ShortcutNode {
             tolerances,
             expansions,
         );
-        write_value(&self._letter, out, tolerances, expansions);
-        write_padding(Some(&self._letter_padding), out);
+        write_value(&self.letter, out, tolerances, expansions);
+        write_padding(Some(&self.letter_padding), out);
         write_value(back, out, tolerances, expansions);
     }
 
     pub fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self._end_pad.as_ref()?.lock().unwrap().trailing_comment()
+        self.end_pad.as_ref()?.lock().unwrap().trailing_comment()
     }
 
     pub fn delete_trailing_comment(&mut self) {
-        if let Some(padding) = &self._end_pad {
+        if let Some(padding) = &self.end_pad {
             padding.lock().unwrap().delete_trailing_comment();
         }
     }
 
     pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = value_comments(&self._count);
-        out.extend(value_comments(&self._letter));
-        for value in &self._expansion {
+        let mut out = value_comments(&self.count);
+        out.extend(value_comments(&self.letter));
+        for value in &self.expansion {
             out.extend(value_comments(value));
         }
-        out.extend(self._letter_padding.lock().unwrap().comments());
-        if let Some(padding) = &self._end_pad {
+        out.extend(self.letter_padding.lock().unwrap().comments());
+        if let Some(padding) = &self.end_pad {
             out.extend(padding.lock().unwrap().comments());
         }
         out
@@ -996,8 +996,8 @@ impl Update<'_> {
                     Claim::Shortcut(before) if !Arc::ptr_eq(before, shortcut)
                 );
             let guard = shortcut.lock().unwrap();
-            let lone_repeat = guard._kind == ShortcutKind::Repeat
-                && guard._expansion.len() == 1
+            let lone_repeat = guard.kind == ShortcutKind::Repeat
+                && guard.expansion.len() == 1
                 && !follows_shortcut;
             let invalid = lone_repeat || !guard.is_valid();
             drop(guard);
@@ -1042,39 +1042,39 @@ impl Update<'_> {
 impl ListNode {
     pub fn new(padding: Option<Shared<PaddingNode>>) -> Self {
         Self {
-            _items: Vec::new(),
-            _padding: padding,
+            items: Vec::new(),
+            padding,
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self._items.is_empty()
+        self.items.is_empty()
     }
 
     pub fn get(&self, index: usize) -> Option<&ListItem> {
-        self._items.get(index)
+        self.items.get(index)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ListItem> {
-        self._items.iter()
+        self.items.iter()
     }
 
     pub fn push(&mut self, item: ListItem) {
-        self._items.push(item);
+        self.items.push(item);
     }
 
     /// # Panics
     ///
     /// If `index` is greater than the length.
     pub fn insert(&mut self, index: usize, item: ListItem) {
-        self._items.insert(index, item);
+        self.items.insert(index, item);
     }
 
     /// # Panics
     ///
     /// If `index` is out of bounds.
     pub fn remove(&mut self, index: usize) -> ListItem {
-        self._items.remove(index)
+        self.items.remove(index)
     }
 
     /// Replaces the item at `index`, returning the old one.
@@ -1083,23 +1083,23 @@ impl ListNode {
     ///
     /// If `index` is out of bounds.
     pub fn replace(&mut self, index: usize, item: ListItem) -> ListItem {
-        std::mem::replace(&mut self._items[index], item)
+        std::mem::replace(&mut self.items[index], item)
     }
 
     /// The whitespace after the last item.
     pub fn padding(&self) -> Option<Shared<PaddingNode>> {
-        self._padding.clone()
+        self.padding.clone()
     }
 
     pub fn set_padding(&mut self, padding: Option<Shared<PaddingNode>>) {
-        self._padding = padding;
+        self.padding = padding;
     }
 
     /// Every value in this list, in written order. Values inside shortcuts and groups
     /// are included, and so are lattice cells. Lattice indices are not.
     pub fn all_values(&self) -> Vec<Shared<ValueNode>> {
         let mut out = Vec::new();
-        for item in &self._items {
+        for item in &self.items {
             match item {
                 ListItem::Value(value) => out.push(Arc::clone(value)),
                 ListItem::Shortcut(shortcut) => out.extend(shortcut.lock().unwrap().expansion()),
@@ -1156,7 +1156,7 @@ impl ListNode {
         explicit_jumps: bool,
     ) {
         if new_values.is_empty() {
-            self._items.clear();
+            self.items.clear();
             return;
         }
         let mut update = Update {
@@ -1166,17 +1166,17 @@ impl ListNode {
         };
         // bind: a shortcut that held one of the new values gives up its expansion, to
         // be rebuilt from the values
-        for item in &self._items {
+        for item in &self.items {
             if let ListItem::Shortcut(shortcut) = item {
                 let mut guard = shortcut.lock().unwrap();
                 let found = guard
-                    ._expansion
+                    .expansion
                     .iter()
                     .find_map(|node| new_values.iter().position(|value| Arc::ptr_eq(value, node)));
                 if let Some(j) = found {
                     guard.refit_range(new_values);
                     update.claims[j] = Claim::Shortcut(Arc::clone(shortcut));
-                    guard._expansion.clear();
+                    guard.expansion.clear();
                 }
             }
         }
@@ -1205,7 +1205,7 @@ impl ListNode {
         if ends_on_bare_jump && !explicit_jumps {
             items.pop();
         }
-        self._items = items;
+        self.items = items;
     }
 }
 
@@ -1216,9 +1216,9 @@ impl Node for ListNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let last_index = self._items.len().saturating_sub(1);
+        let last_index = self.items.len().saturating_sub(1);
         let mut previous: Option<&ListItem> = None;
-        for (i, item) in self._items.iter().enumerate() {
+        for (i, item) in self.items.iter().enumerate() {
             let is_last = i == last_index;
             match item {
                 ListItem::Value(value) => {
@@ -1255,33 +1255,33 @@ impl Node for ListNode {
             }
             previous = Some(item);
         }
-        write_padding(self._padding.as_ref(), out);
+        write_padding(self.padding.as_ref(), out);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
         let mut out: Vec<Shared<CommentNode>> =
-            self._items.iter().flat_map(ListItem::comments).collect();
-        if let Some(padding) = &self._padding {
+            self.items.iter().flat_map(ListItem::comments).collect();
+        if let Some(padding) = &self.padding {
             out.extend(padding.lock().unwrap().comments());
         }
         out
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        match &self._padding {
+        match &self.padding {
             Some(padding) if !padding.lock().unwrap().is_empty() => {
                 padding.lock().unwrap().trailing_comment()
             }
-            _ => self._items.last().and_then(Node::trailing_comment),
+            _ => self.items.last().and_then(Node::trailing_comment),
         }
     }
 
     fn delete_trailing_comment(&mut self) {
-        match &self._padding {
+        match &self.padding {
             Some(padding) if !padding.lock().unwrap().is_empty() => {
                 padding.lock().unwrap().delete_trailing_comment()
             }
             _ => {
-                if let Some(item) = self._items.last_mut() {
+                if let Some(item) = self.items.last_mut() {
                     item.delete_trailing_comment();
                 }
             }
@@ -1393,9 +1393,9 @@ impl GroupNode {
         close: Shared<ValueNode>,
     ) -> Self {
         Self {
-            _open: open,
-            _body: GroupBody::Union(body),
-            _close: close,
+            open,
+            body: GroupBody::Union(body),
+            close,
         }
     }
 
@@ -1405,22 +1405,22 @@ impl GroupNode {
         close: Shared<ValueNode>,
     ) -> Self {
         Self {
-            _open: open,
-            _body: GroupBody::Path { levels },
-            _close: close,
+            open,
+            body: GroupBody::Path { levels },
+            close,
         }
     }
 
     pub fn open(&self) -> Shared<ValueNode> {
-        self._open.clone()
+        self.open.clone()
     }
 
     pub fn close(&self) -> Shared<ValueNode> {
-        self._close.clone()
+        self.close.clone()
     }
 
     pub fn body(&self) -> &GroupBody {
-        &self._body
+        &self.body
     }
 
     /// Always `true`: a group exists only when it was written with parentheses.
@@ -1430,7 +1430,7 @@ impl GroupNode {
 
     /// Every value in this group, including nested groups, in written order.
     pub fn all_values(&self) -> Vec<Shared<ValueNode>> {
-        self._body.all_values()
+        self.body.all_values()
     }
 }
 
@@ -1441,23 +1441,23 @@ impl Node for GroupNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        write_value(&self._open, out, tolerances, expansions);
-        self._body.format_into(out, tolerances, expansions);
-        write_value(&self._close, out, tolerances, expansions);
+        write_value(&self.open, out, tolerances, expansions);
+        self.body.format_into(out, tolerances, expansions);
+        write_value(&self.close, out, tolerances, expansions);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = value_comments(&self._open);
-        out.extend(self._body.comments());
-        out.extend(value_comments(&self._close));
+        let mut out = value_comments(&self.open);
+        out.extend(self.body.comments());
+        out.extend(value_comments(&self.close));
         out
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self._close.lock().unwrap().trailing_comment()
+        self.close.lock().unwrap().trailing_comment()
     }
 
     fn delete_trailing_comment(&mut self) {
-        self._close.lock().unwrap().delete_trailing_comment();
+        self.close.lock().unwrap().delete_trailing_comment();
     }
 
     fn grab_beginning_comment(
@@ -1553,23 +1553,20 @@ impl Node for GroupBody {
 
 impl PathLevel {
     pub fn new(list: Shared<ListNode>, sep: Option<Shared<ValueNode>>) -> Self {
-        Self {
-            _list: list,
-            _sep: sep,
-        }
+        Self { list, sep }
     }
 
     pub fn list(&self) -> &Shared<ListNode> {
-        &self._list
+        &self.list
     }
 
     /// The `<` after this level. `None` on the last level.
     pub fn sep(&self) -> Option<&Shared<ValueNode>> {
-        self._sep.as_ref()
+        self.sep.as_ref()
     }
 
     fn all_values(&self) -> Vec<Shared<ValueNode>> {
-        self._list.lock().unwrap().all_values()
+        self.list.lock().unwrap().all_values()
     }
 }
 
@@ -1580,29 +1577,29 @@ impl Node for PathLevel {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        self._list
+        self.list
             .lock()
             .unwrap()
             .format_into(out, tolerances, expansions);
-        write_optional_value(self._sep.as_ref(), out, tolerances, expansions);
+        write_optional_value(self.sep.as_ref(), out, tolerances, expansions);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = self._list.lock().unwrap().comments();
-        out.extend(optional_value_comments(self._sep.as_ref()));
+        let mut out = self.list.lock().unwrap().comments();
+        out.extend(optional_value_comments(self.sep.as_ref()));
         out
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        match &self._sep {
+        match &self.sep {
             Some(sep) => sep.lock().unwrap().trailing_comment(),
-            None => self._list.lock().unwrap().trailing_comment(),
+            None => self.list.lock().unwrap().trailing_comment(),
         }
     }
 
     fn delete_trailing_comment(&mut self) {
-        match &self._sep {
+        match &self.sep {
             Some(sep) => sep.lock().unwrap().delete_trailing_comment(),
-            None => self._list.lock().unwrap().delete_trailing_comment(),
+            None => self.list.lock().unwrap().delete_trailing_comment(),
         }
     }
 
@@ -1622,27 +1619,27 @@ impl LatticeNode {
         close: Shared<ValueNode>,
     ) -> Self {
         Self {
-            _cell: cell,
-            _open: open,
-            _elements: elements,
-            _close: close,
+            cell,
+            open,
+            elements,
+            close,
         }
     }
 
     pub fn cell(&self) -> &LatticeCell {
-        &self._cell
+        &self.cell
     }
 
     pub fn elements(&self) -> &[LatticeElement] {
-        &self._elements
+        &self.elements
     }
 
     pub fn open(&self) -> Shared<ValueNode> {
-        self._open.clone()
+        self.open.clone()
     }
 
     pub fn close(&self) -> Shared<ValueNode> {
-        self._close.clone()
+        self.close.clone()
     }
 }
 
@@ -1653,29 +1650,29 @@ impl Node for LatticeNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        self._cell.format_into(out, tolerances, expansions);
-        write_value(&self._open, out, tolerances, expansions);
-        for element in &self._elements {
+        self.cell.format_into(out, tolerances, expansions);
+        write_value(&self.open, out, tolerances, expansions);
+        for element in &self.elements {
             element.format_into(out, tolerances, expansions);
         }
-        write_value(&self._close, out, tolerances, expansions);
+        write_value(&self.close, out, tolerances, expansions);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = self._cell.comments();
-        out.extend(value_comments(&self._open));
-        for element in &self._elements {
+        let mut out = self.cell.comments();
+        out.extend(value_comments(&self.open));
+        for element in &self.elements {
             out.extend(element.comments());
         }
-        out.extend(value_comments(&self._close));
+        out.extend(value_comments(&self.close));
         out
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self._close.lock().unwrap().trailing_comment()
+        self.close.lock().unwrap().trailing_comment()
     }
 
     fn delete_trailing_comment(&mut self) {
-        self._close.lock().unwrap().delete_trailing_comment();
+        self.close.lock().unwrap().delete_trailing_comment();
     }
 
     fn grab_beginning_comment(
@@ -1743,19 +1740,16 @@ impl Node for LatticeCell {
 
 impl LatticeElement {
     pub fn new(indices: Vec<LatticeIndex>, comma: Option<Shared<ValueNode>>) -> Self {
-        Self {
-            _indices: indices,
-            _comma: comma,
-        }
+        Self { indices, comma }
     }
 
     pub fn indices(&self) -> &[LatticeIndex] {
-        &self._indices
+        &self.indices
     }
 
     /// The comma after this element. `None` on the last element.
     pub fn comma(&self) -> Option<&Shared<ValueNode>> {
-        self._comma.as_ref()
+        self.comma.as_ref()
     }
 }
 
@@ -1766,33 +1760,33 @@ impl Node for LatticeElement {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        for index in &self._indices {
+        for index in &self.indices {
             index.format_into(out, tolerances, expansions);
         }
-        write_optional_value(self._comma.as_ref(), out, tolerances, expansions);
+        write_optional_value(self.comma.as_ref(), out, tolerances, expansions);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
         let mut out: Vec<Shared<CommentNode>> = self
-            ._indices
+            .indices
             .iter()
             .flat_map(LatticeIndex::comments)
             .collect();
-        out.extend(optional_value_comments(self._comma.as_ref()));
+        out.extend(optional_value_comments(self.comma.as_ref()));
         out
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        match &self._comma {
+        match &self.comma {
             Some(comma) => comma.lock().unwrap().trailing_comment(),
-            None => self._indices.last().and_then(Node::trailing_comment),
+            None => self.indices.last().and_then(Node::trailing_comment),
         }
     }
 
     fn delete_trailing_comment(&mut self) {
-        match &self._comma {
+        match &self.comma {
             Some(comma) => comma.lock().unwrap().delete_trailing_comment(),
             None => {
-                if let Some(index) = self._indices.last_mut() {
+                if let Some(index) = self.indices.last_mut() {
                     index.delete_trailing_comment();
                 }
             }
@@ -1813,19 +1807,15 @@ impl LatticeIndex {
     }
 
     pub fn range(start: Shared<ValueNode>, sep: Shared<ValueNode>, end: Shared<ValueNode>) -> Self {
-        LatticeIndex::Range {
-            _start: start,
-            _sep: sep,
-            _end: end,
-        }
+        LatticeIndex::Range { start, sep, end }
     }
 
     /// The values this index holds: one for a single index, and the start and end of a range.
     pub fn values(&self) -> Vec<Shared<ValueNode>> {
         match self {
             LatticeIndex::Single(value) => vec![Arc::clone(value)],
-            LatticeIndex::Range { _start, _end, .. } => {
-                vec![Arc::clone(_start), Arc::clone(_end)]
+            LatticeIndex::Range { start, end, .. } => {
+                vec![Arc::clone(start), Arc::clone(end)]
             }
         }
     }
@@ -1841,11 +1831,11 @@ impl Node for LatticeIndex {
         match self {
             LatticeIndex::Single(value) => write_value(value, out, tolerances, expansions),
             LatticeIndex::Range {
-                _start, _sep, _end, ..
+                start, sep, end, ..
             } => {
-                write_value(_start, out, tolerances, expansions);
-                write_value(_sep, out, tolerances, expansions);
-                write_value(_end, out, tolerances, expansions);
+                write_value(start, out, tolerances, expansions);
+                write_value(sep, out, tolerances, expansions);
+                write_value(end, out, tolerances, expansions);
             }
         }
     }
@@ -1853,11 +1843,11 @@ impl Node for LatticeIndex {
         match self {
             LatticeIndex::Single(value) => value_comments(value),
             LatticeIndex::Range {
-                _start, _sep, _end, ..
+                start, sep, end, ..
             } => {
-                let mut out = value_comments(_start);
-                out.extend(value_comments(_sep));
-                out.extend(value_comments(_end));
+                let mut out = value_comments(start);
+                out.extend(value_comments(sep));
+                out.extend(value_comments(end));
                 out
             }
         }
@@ -1865,7 +1855,7 @@ impl Node for LatticeIndex {
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
         match self {
-            LatticeIndex::Single(value) | LatticeIndex::Range { _end: value, .. } => {
+            LatticeIndex::Single(value) | LatticeIndex::Range { end: value, .. } => {
                 value.lock().unwrap().trailing_comment()
             }
         }
@@ -1873,7 +1863,7 @@ impl Node for LatticeIndex {
 
     fn delete_trailing_comment(&mut self) {
         match self {
-            LatticeIndex::Single(value) | LatticeIndex::Range { _end: value, .. } => {
+            LatticeIndex::Single(value) | LatticeIndex::Range { end: value, .. } => {
                 value.lock().unwrap().delete_trailing_comment()
             }
         }

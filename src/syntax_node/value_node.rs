@@ -185,11 +185,11 @@ pub struct FloatValueFormatter {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ValueNode {
-    _value: ValueType,
-    _token: Option<Box<str>>, // None for nodes made from scratch
-    _og_value: ValueType,     // has no value for nodes made from scratch
-    _padding: Option<Shared<PaddingNode>>,
-    _never_pad: bool,
+    value: ValueType,
+    token: Option<Box<str>>, // None for nodes made from scratch
+    og_value: ValueType,     // has no value for nodes made from scratch
+    padding: Option<Shared<PaddingNode>>,
+    never_pad: bool,
 }
 
 impl ValueNode {
@@ -198,11 +198,11 @@ impl ValueNode {
     pub fn new_as_str(token: &str, padding: Option<Shared<PaddingNode>>, never_pad: bool) -> Self {
         let value = ValueType::Str(Some(token.into()));
         Self {
-            _og_value: value.clone(),
-            _value: value,
-            _token: Some(token.into()),
-            _padding: Self::or_default_padding(padding, never_pad),
-            _never_pad: never_pad,
+            og_value: value.clone(),
+            value,
+            token: Some(token.into()),
+            padding: Self::or_default_padding(padding, never_pad),
+            never_pad,
         }
     }
 
@@ -253,11 +253,11 @@ impl ValueNode {
     ) -> Result<Self, ValueError> {
         value.check()?;
         Ok(Self {
-            _og_value: value.clone(),
-            _value: value,
-            _token: Some(token.into()),
-            _padding: Self::or_default_padding(padding, never_pad),
-            _never_pad: never_pad,
+            og_value: value.clone(),
+            value,
+            token: Some(token.into()),
+            padding: Self::or_default_padding(padding, never_pad),
+            never_pad,
         })
     }
 
@@ -273,11 +273,11 @@ impl ValueNode {
     ) -> Result<Self, ValueError> {
         value.check()?;
         Ok(Self {
-            _og_value: value.emptied(),
-            _value: value,
-            _token: None,
-            _padding: Self::or_default_padding(padding, never_pad),
-            _never_pad: never_pad,
+            og_value: value.emptied(),
+            value,
+            token: None,
+            padding: Self::or_default_padding(padding, never_pad),
+            never_pad,
         })
     }
 
@@ -291,29 +291,29 @@ impl ValueNode {
     pub fn blank(kind: ValueType, never_pad: bool) -> Self {
         let empty = kind.emptied();
         Self {
-            _og_value: empty.clone(),
-            _value: empty,
-            _token: None,
-            _padding: Self::or_default_padding(None, never_pad),
-            _never_pad: never_pad,
+            og_value: empty.clone(),
+            value: empty,
+            token: None,
+            padding: Self::or_default_padding(None, never_pad),
+            never_pad,
         }
     }
 
     pub fn set_value(&mut self, value: ValueType) -> Result<(), ValueError> {
-        if std::mem::discriminant(&self._value) != std::mem::discriminant(&value) {
+        if std::mem::discriminant(&self.value) != std::mem::discriminant(&value) {
             return Err(ValueError::TypeChanged);
         }
         value.check()?;
         // a parsed jump may have nothing after it, so a new value needs a space
-        let newly_set = value.has_value() && !self._value.has_value();
+        let newly_set = value.has_value() && !self.value.has_value();
         let unpadded = self
-            ._padding
+            .padding
             .as_ref()
             .is_none_or(|padding| padding.lock().unwrap().is_empty());
-        if newly_set && unpadded && !self._never_pad {
-            self._padding = Some(share(PaddingNode::new(" ")));
+        if newly_set && unpadded && !self.never_pad {
+            self.padding = Some(share(PaddingNode::new(" ")));
         }
-        self._value = value;
+        self.value = value;
         Ok(())
     }
 
@@ -324,38 +324,38 @@ impl ValueNode {
                 *value = ValueType::EnumStr(string.take());
             }
         };
-        to_enum(&mut self._value);
-        to_enum(&mut self._og_value);
+        to_enum(&mut self.value);
+        to_enum(&mut self.og_value);
     }
 
     pub fn has_value(&self) -> bool {
-        self._value.has_value()
+        self.value.has_value()
     }
 
     /// A copy of the value, for storing elsewhere.
     pub fn value_type(&self) -> ValueType {
-        self._value.clone()
+        self.value.clone()
     }
 
     /// Whether a space must be written after this value to keep it apart from the next.
     /// That is the case when it has no padding of its own, unless it is `never_pad`.
     pub fn needs_separator(&self) -> bool {
-        self._padding.is_none() && !self._never_pad
+        self.padding.is_none() && !self.never_pad
     }
 
     /// A copy of the value with no padding, for a value that is only stored, never written.
     pub fn unpadded_copy(&self) -> Result<Self, ValueError> {
-        Self::from_value(self._value.clone(), true)
+        Self::from_value(self.value.clone(), true)
     }
 
     /// Whether the value differs from what was first parsed.
     ///
     /// Always true if there's no current or original value. The tolerances apply to floats only.
     pub fn value_changed(&self, rel_tol: f64, abs_tol: f64) -> bool {
-        if !self._value.has_value() || !self._og_value.has_value() {
+        if !self.value.has_value() || !self.og_value.has_value() {
             return true;
         }
-        match (&self._value, &self._og_value) {
+        match (&self.value, &self.og_value) {
             (ValueType::Str(new), ValueType::Str(old)) => new != old,
             (ValueType::EnumStr(Some(new)), ValueType::EnumStr(Some(old))) => {
                 !new.eq_ignore_ascii_case(old)
@@ -373,21 +373,21 @@ impl ValueNode {
     }
 
     pub fn get_value_as_str(&self) -> Option<&str> {
-        match &self._value {
+        match &self.value {
             ValueType::Str(value) | ValueType::EnumStr(value) => value.as_deref(),
             _ => None,
         }
     }
 
     pub fn get_value_as_f64(&self) -> Option<f64> {
-        match self._value {
+        match self.value {
             ValueType::Float(value) | ValueType::NegatableFloat(value, _) => value,
             _ => None,
         }
     }
 
     pub fn get_value_as_i64(&self) -> Option<i64> {
-        match self._value {
+        match self.value {
             ValueType::Int(value) => value,
             ValueType::NegatableId(value, _) => value.map(|value| value as i64),
             _ => None,
@@ -416,38 +416,38 @@ impl ValueNode {
                 number => Ok(Some(ValueType::Int(number.map(|number| number as i64)))),
             }
         };
-        let value = whole(&self._value)?;
+        let value = whole(&self.value)?;
         // a changed value's original may not be whole, and then stays as it was
-        if let Ok(Some(original)) = whole(&self._og_value) {
-            self._og_value = original;
+        if let Ok(Some(original)) = whole(&self.og_value) {
+            self.og_value = original;
         }
         if let Some(value) = value {
-            self._value = value;
+            self.value = value;
         }
         Ok(())
     }
 
     pub fn set_is_negatable_id(&mut self, set_neg: bool) {
-        match (&self._value, set_neg) {
+        match (&self.value, set_neg) {
             (&ValueType::Int(value), true) => {
                 let is_neg = value.is_some_and(|value| value < 0);
-                self._value = ValueType::NegatableId(value.map(i64::unsigned_abs), is_neg);
+                self.value = ValueType::NegatableId(value.map(i64::unsigned_abs), is_neg);
             }
             (ValueType::NegatableId(..), false) => {
-                self._value = ValueType::Int(self._value.signed_int());
+                self.value = ValueType::Int(self.value.signed_int());
             }
             _ => (),
         }
     }
 
     pub fn set_is_negatable_float(&mut self, set_neg: bool) {
-        match (&self._value, set_neg) {
+        match (&self.value, set_neg) {
             (&ValueType::Float(value), true) => {
                 let is_neg = value.is_some_and(|value| value < 0.0);
-                self._value = ValueType::NegatableFloat(value.map(f64::abs), is_neg);
+                self.value = ValueType::NegatableFloat(value.map(f64::abs), is_neg);
             }
             (ValueType::NegatableFloat(..), false) => {
-                self._value = ValueType::Float(self._value.signed_float());
+                self.value = ValueType::Float(self.value.signed_float());
             }
             _ => (),
         }
@@ -463,8 +463,8 @@ impl Node for ValueNode {
         expansions: &mut Vec<LineExpansion>,
     ) {
         if !self.value_changed(tolerances.rel_tol, tolerances.abs_tol) {
-            out.push_str(self._token.as_deref().unwrap_or_default());
-            if let Some(padding) = &self._padding {
+            out.push_str(self.token.as_deref().unwrap_or_default());
+            if let Some(padding) = &self.padding {
                 padding.lock().unwrap().write_from(0, out);
             }
             return;
@@ -472,18 +472,18 @@ impl Node for ValueNode {
         self.write_with(self.reverse_engineer(), out, tolerances, expansions);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._padding
+        self.padding
             .as_ref()
             .map_or_else(Vec::new, |padding| padding.lock().unwrap().comments())
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        let padding = self._padding.as_ref()?;
+        let padding = self.padding.as_ref()?;
         padding.lock().unwrap().trailing_comment()
     }
 
     fn delete_trailing_comment(&mut self) {
-        if let Some(padding) = &self._padding {
+        if let Some(padding) = &self.padding {
             padding.lock().unwrap().delete_trailing_comment();
         }
     }
@@ -513,7 +513,7 @@ impl ValueNode {
         expansions: &mut Vec<LineExpansion>,
     ) {
         // an unset value writes nothing, not even its padding
-        if !self._value.has_value() {
+        if !self.value.has_value() {
             return;
         }
         let value = self.format_value(&mut formatter, tolerances);
@@ -523,17 +523,17 @@ impl ValueNode {
     /// Works out how the original token was formatted.
     fn reverse_engineer(&self) -> ValueFormatter {
         let mut formatter = ValueFormatter::default();
-        let Some(token) = self._token.as_deref() else {
+        let Some(token) = self.token.as_deref() else {
             return formatter;
         };
         formatter.value_length = token.chars().count();
-        if let Some(padding) = &self._padding {
+        if let Some(padding) = &self.padding {
             let padding = padding.lock().unwrap();
             if padding.is_space(0) == Some(true) {
                 formatter.value_length += padding.text(0).map_or(0, |text| text.chars().count());
             }
         }
-        if matches!(self._value, ValueType::Str(_) | ValueType::EnumStr(_)) {
+        if matches!(self.value, ValueType::Str(_) | ValueType::EnumStr(_)) {
             return formatter;
         }
         let mut leading = token.len() - token.trim_start_matches(['0', '+', '-']).len();
@@ -541,7 +541,7 @@ impl ValueNode {
             leading = leading.saturating_sub(1);
             if token.starts_with('+') {
                 formatter.sign = Sign::Plus;
-            } else if !self._never_pad {
+            } else if !self.never_pad {
                 formatter.sign = Sign::Space;
             }
         }
@@ -549,7 +549,7 @@ impl ValueNode {
             formatter.zero_padding = token.len();
         }
         if matches!(
-            self._value,
+            self.value,
             ValueType::Float(_) | ValueType::NegatableFloat(..)
         ) {
             Self::reverse_engineer_float(token, &mut formatter);
@@ -594,10 +594,10 @@ impl ValueNode {
             let digits = value.unsigned_abs().to_string();
             number_format::zero_fill(sign.prefix(value < 0), &digits, digits.len(), zero_padding)
         };
-        if let Some(value) = self._value.signed_int() {
+        if let Some(value) = self.value.signed_int() {
             return integer(value);
         }
-        let Some(value) = self._value.signed_float() else {
+        let Some(value) = self.value.signed_float() else {
             return self.get_value_as_str().unwrap_or_default().to_string();
         };
         let prefix = sign.prefix(value.is_sign_negative());
@@ -646,10 +646,7 @@ impl ValueNode {
         let mut ends_line = false;
         let mut space = "";
         let mut rest_start = 0;
-        let guard = self
-            ._padding
-            .as_ref()
-            .map(|padding| padding.lock().unwrap());
+        let guard = self.padding.as_ref().map(|padding| padding.lock().unwrap());
         if let Some(padding) = guard.as_deref().filter(|padding| !padding.is_empty()) {
             // a newline before any comment
             ends_line = (0..padding.len())
@@ -664,18 +661,18 @@ impl ValueNode {
                 rest_start = 1;
             }
         }
-        let width = if self._never_pad { 0 } else { value_length };
+        let width = if self.never_pad { 0 } else { value_length };
         let start = out.len();
         write!(out, "{value:<width$}{space}").expect("writing to a String can't fail");
         let expanded =
-            out[start..].chars().count() > value_length && self._token.is_some() && !ends_line;
+            out[start..].chars().count() > value_length && self.token.is_some() && !ends_line;
         if let Some(padding) = guard {
             padding.write_from(rest_start, out);
         }
         if expanded {
             expansions.push(LineExpansion {
                 og_value: self
-                    ._token
+                    .token
                     .as_deref()
                     .map(str::to_string)
                     .unwrap_or_default(),
@@ -784,17 +781,17 @@ mod test_value_node {
     #[test]
     fn test_new_keeps_token_and_never_pad() {
         let node = ValueNode::new_as_i64("12", None, true).unwrap();
-        assert_eq!(node._token.as_deref(), Some("12"));
-        assert!(node._never_pad);
-        assert!(node._padding.is_none());
+        assert_eq!(node.token.as_deref(), Some("12"));
+        assert!(node.never_pad);
+        assert!(node.padding.is_none());
     }
 
     #[test]
     fn test_new_from_value_has_no_token() {
         let node = ValueNode::new_from_value(ValueType::Int(Some(3)), None, false).unwrap();
         assert_eq!(node.get_value_as_i64(), Some(3));
-        assert!(node._token.is_none());
-        assert!(matches!(node._og_value, ValueType::Int(None)));
+        assert!(node.token.is_none());
+        assert!(matches!(node.og_value, ValueType::Int(None)));
     }
 
     #[test]
@@ -820,7 +817,7 @@ mod test_value_node {
         assert_eq!(node.set_value(ValueType::Str(Some("bye".into()))), Ok(()));
         assert_eq!(node.get_value_as_str(), Some("bye"));
         // original value is kept separately
-        assert!(matches!(node._og_value, ValueType::Str(Some(ref s)) if s.as_ref() == "hi"));
+        assert!(matches!(node.og_value, ValueType::Str(Some(ref s)) if s.as_ref() == "hi"));
     }
 
     #[test]
@@ -941,7 +938,7 @@ mod test_value_node {
         let mut node =
             ValueNode::new_as_i64("-5", Some(share(PaddingNode::default())), false).unwrap();
         node.set_is_negatable_id(true);
-        assert!(matches!(node._value, ValueType::NegatableId(Some(5), true)));
+        assert!(matches!(node.value, ValueType::NegatableId(Some(5), true)));
         node.set_is_negatable_id(false);
         assert_eq!(node.get_value_as_i64(), Some(-5));
     }
@@ -960,7 +957,7 @@ mod test_value_node {
         let mut node =
             ValueNode::new_as_i64("5", Some(share(PaddingNode::default())), false).unwrap();
         node.set_is_negatable_id(false);
-        assert!(matches!(node._value, ValueType::Int(Some(5))));
+        assert!(matches!(node.value, ValueType::Int(Some(5))));
     }
 
     #[test]
@@ -968,9 +965,9 @@ mod test_value_node {
         let mut node =
             ValueNode::new_as_f64("-2.5", Some(share(PaddingNode::default())), false).unwrap();
         node.set_is_negatable_float(true);
-        assert!(matches!(node._value, ValueType::NegatableFloat(Some(v), true) if v == 2.5));
+        assert!(matches!(node.value, ValueType::NegatableFloat(Some(v), true) if v == 2.5));
         node.set_is_negatable_float(false);
-        assert!(matches!(node._value, ValueType::Float(Some(v)) if v == -2.5));
+        assert!(matches!(node.value, ValueType::Float(Some(v)) if v == -2.5));
     }
 
     #[test]
@@ -998,11 +995,11 @@ mod test_value_node {
         for token in ["j", "J"] {
             let node =
                 ValueNode::new_as_f64(token, Some(share(PaddingNode::default())), false).unwrap();
-            assert!(matches!(node._value, ValueType::Float(None)));
-            assert_eq!(node._token.as_deref(), Some(token));
+            assert!(matches!(node.value, ValueType::Float(None)));
+            assert_eq!(node.token.as_deref(), Some(token));
         }
         let node = ValueNode::new_as_i64("j", Some(share(PaddingNode::default())), false).unwrap();
-        assert!(matches!(node._value, ValueType::Int(None)));
+        assert!(matches!(node.value, ValueType::Int(None)));
     }
 
     #[test]
@@ -1542,9 +1539,9 @@ mod test_format {
             ValueType::EnumStr(Some("a".into())),
         ] {
             let node = ValueNode::new_from_value(value.clone(), None, false).unwrap();
-            assert!(!node._og_value.has_value());
+            assert!(!node.og_value.has_value());
             assert_eq!(
-                std::mem::discriminant(&node._og_value),
+                std::mem::discriminant(&node.og_value),
                 std::mem::discriminant(&value)
             );
         }

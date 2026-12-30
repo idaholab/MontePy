@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 /// mean is left to Python's `Particle`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ParticleNode {
-    _token: Box<str>,
-    _particles: IndexSet<Box<str>>,
+    token: Box<str>,
+    particles: IndexSet<Box<str>>,
 }
 
 impl ParticleNode {
@@ -24,38 +24,38 @@ impl ParticleNode {
             .map(|symbol| symbol.to_uppercase().into())
             .collect();
         Self {
-            _token: token.into(),
-            _particles: particles,
+            token: token.into(),
+            particles,
         }
     }
 
     /// The text this was parsed from.
     pub fn token(&self) -> &str {
-        &self._token
+        &self.token
     }
 
     /// The symbols, in the order written.
     pub fn particles(&self) -> impl Iterator<Item = &str> {
-        self._particles.iter().map(|symbol| &**symbol)
+        self.particles.iter().map(|symbol| &**symbol)
     }
 
     pub fn contains(&self, symbol: &str) -> bool {
-        self._particles.contains(symbol.to_uppercase().as_str())
+        self.particles.contains(symbol.to_uppercase().as_str())
     }
 
     /// Adds a particle at the end, unless it is already there.
     pub fn add(&mut self, symbol: &str) {
-        self._particles.insert(symbol.to_uppercase().into());
+        self.particles.insert(symbol.to_uppercase().into());
     }
 
     /// Removes a particle, keeping the order of the rest. Returns whether it was there.
     pub fn remove(&mut self, symbol: &str) -> bool {
-        self._particles.shift_remove(symbol.to_uppercase().as_str())
+        self.particles.shift_remove(symbol.to_uppercase().as_str())
     }
 
     /// Whether at least half of the letters were written in upper case.
     fn is_upper(&self) -> bool {
-        let letters = self._token.chars().filter(char::is_ascii_alphabetic);
+        let letters = self.token.chars().filter(char::is_ascii_alphabetic);
         let (upper, total) = letters.fold((0, 0), |(upper, total), letter| {
             (upper + usize::from(letter.is_ascii_uppercase()), total + 1)
         });

@@ -100,14 +100,14 @@ pub mod syntax_node {
         /// Whether the node has nothing to write, so it can't be the end of a tree.
         fn is_blank(&self) -> bool {
             match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree._nodes.is_empty(),
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.nodes.is_empty(),
                 SyntaxNodeEnum::ValueNode(value) => !value.lock().unwrap().has_value(),
                 SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::List(list) => list.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::Materials(node) => node.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::Parameters(node) => node.lock().unwrap().is_empty(),
-                SyntaxNodeEnum::Classifier(node) => false,
-                SyntaxNodeEnum::Particle(node) => false,
+                SyntaxNodeEnum::Classifier(_) => false,
+                SyntaxNodeEnum::Particle(_) => false,
             }
         }
     }
@@ -261,13 +261,13 @@ pub mod syntax_node {
     #[derive(Clone, Debug, Default, Serialize, Deserialize)]
     pub struct SyntaxNode {
         #[serde(with = "indexmap::map::serde_seq")]
-        _nodes: IndexMap<String, SyntaxNodeEnum>,
+        nodes: IndexMap<String, SyntaxNodeEnum>,
     }
 
     impl SyntaxNode {
         /// The child called `key`.
         pub fn get(&self, key: &str) -> Option<&SyntaxNodeEnum> {
-            self._nodes.get(key)
+            self.nodes.get(key)
         }
 
         pub fn new(keys: Vec<&str>, values: Vec<SyntaxNodeEnum>) -> Self {
@@ -275,7 +275,7 @@ pub mod syntax_node {
             for (key, value) in keys.into_iter().zip(values) {
                 tree.insert(key.to_string(), value);
             }
-            Self { _nodes: tree }
+            Self { nodes: tree }
         }
     }
 
@@ -286,22 +286,22 @@ pub mod syntax_node {
             tolerances: Tolerances,
             expansions: &mut Vec<LineExpansion>,
         ) {
-            for node in self._nodes.values() {
+            for node in self.nodes.values() {
                 node.format_into(out, tolerances, expansions);
             }
         }
 
         fn comments(&self) -> Vec<Shared<CommentNode>> {
-            self._nodes.values().flat_map(Node::comments).collect()
+            self.nodes.values().flat_map(Node::comments).collect()
         }
 
         fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-            let last = self._nodes.values().rev().find(|node| !node.is_blank());
+            let last = self.nodes.values().rev().find(|node| !node.is_blank());
             last.and_then(Node::trailing_comment)
         }
 
         fn delete_trailing_comment(&mut self) {
-            if let Some(last) = self._nodes.values_mut().rev().find(|node| !node.is_blank()) {
+            if let Some(last) = self.nodes.values_mut().rev().find(|node| !node.is_blank()) {
                 last.delete_trailing_comment();
             }
         }
@@ -310,7 +310,7 @@ pub mod syntax_node {
             &mut self,
             extra: Vec<PaddingElement>,
         ) -> Option<Vec<PaddingElement>> {
-            match self._nodes.values_mut().next() {
+            match self.nodes.values_mut().next() {
                 Some(first) => first.grab_beginning_comment(extra),
                 None => Some(extra),
             }
@@ -499,7 +499,7 @@ mod test {
     fn token_serializes_as_a_plain_string() {
         let node = ValueNode::new_as_f64("1.50", None, false).unwrap();
         let json = serde_json::to_value(&node).unwrap();
-        assert_eq!(json["_token"], "1.50");
+        assert_eq!(json["token"], "1.50");
     }
 
     /// `( 1 [2] ) ` with a comment in each padding, and an unset value last.

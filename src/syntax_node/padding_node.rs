@@ -19,8 +19,8 @@ static COMMENT_MATCHER: LazyLock<Regex> = LazyLock::new(|| {
 /// One comment: either a `c` line or a `$` comment.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CommentNode {
-    _delimiter: Box<str>,
-    _data: Box<str>,
+    delimiter: Box<str>,
+    data: Box<str>,
 }
 
 impl CommentNode {
@@ -34,18 +34,18 @@ impl CommentNode {
             None => (token, ""),
         };
         Self {
-            _delimiter: delimiter.into(),
-            _data: data.into(),
+            delimiter: delimiter.into(),
+            data: data.into(),
         }
     }
 
     pub fn delimiter(&self) -> &str {
-        &self._delimiter
+        &self.delimiter
     }
 
     /// The text of the comment, without its delimiter.
     pub fn contents(&self) -> &str {
-        &self._data
+        &self.data
     }
 
     /// Whether this is a `$` comment.
@@ -134,7 +134,7 @@ impl PaddingElement {
 /// A run of padding elements, in order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PaddingNode {
-    _nodes: Vec<PaddingElement>,
+    nodes: Vec<PaddingElement>,
 }
 
 impl PaddingNode {
@@ -148,61 +148,61 @@ impl PaddingNode {
     /// Adds text that isn't a comment, giving each newline its own element.
     pub fn append(&mut self, text: &str) {
         if !text.contains('\n') {
-            self._nodes.push(PaddingElement::from_line(text));
+            self.nodes.push(PaddingElement::from_line(text));
             return;
         }
         for piece in text.split_inclusive('\n') {
             let line = piece.strip_suffix('\n');
             let content = line.unwrap_or(piece);
             if !content.is_empty() {
-                self._nodes.push(PaddingElement::from_line(content));
+                self.nodes.push(PaddingElement::from_line(content));
             }
             if line.is_some() {
-                self._nodes.push(PaddingElement::NewLine);
+                self.nodes.push(PaddingElement::NewLine);
             }
         }
     }
 
     pub fn append_comment(&mut self, token: &str) {
-        self._nodes
+        self.nodes
             .push(PaddingElement::Comment(share(CommentNode::new(token))));
     }
 
     /// Moves all of `other`'s elements to the end of this node.
     pub fn extend(&mut self, other: PaddingNode) {
-        self._nodes.extend(other._nodes);
+        self.nodes.extend(other.nodes);
     }
 
     pub fn elements(&self) -> &[PaddingElement] {
-        &self._nodes
+        &self.nodes
     }
 
     /// The number of elements.
     pub fn len(&self) -> usize {
-        self._nodes.len()
+        self.nodes.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self._nodes.is_empty()
+        self.nodes.is_empty()
     }
 
     /// Whether element `i` is only spaces, or `None` if there's no element `i`.
     pub fn is_space(&self, i: usize) -> Option<bool> {
-        self._nodes
+        self.nodes
             .get(i)
             .map(|node| matches!(node, PaddingElement::Space(_)))
     }
 
     /// Whether there's any space outside of comments.
     pub fn has_space(&self) -> bool {
-        self._nodes
+        self.nodes
             .iter()
             .any(|node| matches!(node, PaddingElement::Space(_)))
     }
 
     /// The text of element `i`, or `None` if it's a comment or doesn't exist.
     pub fn text(&self, i: usize) -> Option<&str> {
-        self._nodes.get(i).and_then(PaddingElement::text)
+        self.nodes.get(i).and_then(PaddingElement::text)
     }
 
     /// The text of every element from `start` on.
@@ -214,14 +214,14 @@ impl PaddingNode {
 
     /// Appends the text of every element from `start` on to `out`.
     pub fn write_from(&self, start: usize, out: &mut String) {
-        for node in self._nodes.iter().skip(start) {
+        for node in self.nodes.iter().skip(start) {
             node.write_to(out);
         }
     }
 
     /// Where the first `c` style comment is.
     fn first_c_comment(&self) -> Option<usize> {
-        self._nodes.iter().position(|node| {
+        self.nodes.iter().position(|node| {
             matches!(node, PaddingElement::Comment(comment) if !comment.lock().unwrap().is_dollar())
         })
     }
@@ -230,10 +230,10 @@ impl PaddingNode {
     /// `imp:n=1 $ grave yard Vol=1`.
     pub fn has_graveyard_comment(&self) -> bool {
         let last_comment = self
-            ._nodes
+            .nodes
             .iter()
             .rposition(|node| matches!(node, PaddingElement::Comment(_)));
-        match last_comment.map(|i| &self._nodes[i..]) {
+        match last_comment.map(|i| &self.nodes[i..]) {
             None => false,
             // a `c\n` comment holds its own newline
             Some([PaddingElement::Comment(comment)]) => {
@@ -268,7 +268,7 @@ impl Node for PaddingNode {
         self.write_from(0, out);
     }
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._nodes
+        self.nodes
             .iter()
             .filter_map(|node| match node {
                 PaddingElement::Comment(comment) => Some(Arc::clone(comment)),
@@ -278,12 +278,12 @@ impl Node for PaddingNode {
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self.first_c_comment().map(|i| self._nodes[i..].to_vec())
+        self.first_c_comment().map(|i| self.nodes[i..].to_vec())
     }
 
     fn delete_trailing_comment(&mut self) {
         if let Some(i) = self.first_c_comment() {
-            self._nodes.truncate(i);
+            self.nodes.truncate(i);
         }
     }
 
@@ -297,8 +297,8 @@ impl Node for PaddingNode {
         {
             extra.push(PaddingElement::NewLine);
         }
-        extra.append(&mut self._nodes);
-        self._nodes = extra;
+        extra.append(&mut self.nodes);
+        self.nodes = extra;
         None
     }
 }
