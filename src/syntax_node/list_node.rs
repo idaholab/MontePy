@@ -1240,6 +1240,13 @@ impl ListNode {
         Self {
             items: Vec::new(),
             padding,
+         }
+    }
+
+    pub fn with_capacity(size: usize) -> Self {
+        Self {
+            items: Vec::with_capacity(size),
+            padding: None
         }
     }
 
