@@ -411,10 +411,12 @@ impl ShortcutNode {
             ShortcutKind::Repeat => {
                 let previous = Self::previous_value(kind, previous)?;
                 let count = int_count(&short._count).unwrap_or(1);
-                let base = previous.lock().unwrap().unpadded_copy()?;
+                let base = previous.lock().unwrap().value_type();
                 short._expansion.push_back(Arc::clone(&previous));
                 for _ in 0..count {
-                    short._expansion.push_back(share(base.unpadded_copy()?));
+                    // padded, so it stays apart if it ever leaves the shortcut
+                    let copy = ValueNode::from_value(base.clone(), false)?;
+                    short._expansion.push_back(share(copy));
                 }
             }
             ShortcutKind::Multiply => {
@@ -535,7 +537,7 @@ impl ShortcutNode {
             ShortcutKind::Jump => !value.has_value(),
             _ if !value.has_value() => false,
             ShortcutKind::Repeat => self.repeat_accepts(value, direction, tolerances),
-            ShortcutKind::Multiply => self.multiply_accepts(value, last_edge),
+            ShortcutKind::Multiply => self.multiply_accepts(value, direction, last_edge),
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
                 self.interpolate_accepts(value, direction, tolerances)
             }
@@ -570,7 +572,7 @@ impl ShortcutNode {
         }
     }
 
-    fn multiply_accepts(&mut self, value: &ValueType, last_edge: bool) -> bool {
+    fn multiply_accepts(&mut self, value: &ValueType, direction: i8, last_edge: bool) -> bool {
         if self._expansion.is_empty() {
             // a zero can't be the base: the factor would divide by it
             if number(value) == Some(0.0) {
@@ -579,7 +581,91 @@ impl ShortcutNode {
             self._full = last_edge;
             return true;
         }
-        self._expansion.len() == 1 && !self._full
+        if self._expansion.len() != 1 || self._full {
+            return false;
+        }
+        let Some(edge) = self.edge_value(direction) else {
+            return false;
+        };
+        // going backwards, the new value is the base
+        let (base, product) = if direction == 1 {
+            (&edge, value)
+        } else {
+            (value, &edge)
+        };
+        match (base.signed_int(), product.signed_int()) {
+            // a fractional factor can't give an integer list
+            (Some(base), Some(product)) => base != 0 && product % base == 0,
+            _ => true,
+        }
+    }
+
+    /// Whether this can still be written as a shortcut with the values it holds.
+    fn is_valid(&self) -> bool {
+        match self._kind {
+            // a start shared with the shortcut before isn't held
+            ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
+                self._expansion.len() >= if self._owns_start { 3 } else { 2 }
+            }
+            ShortcutKind::Multiply => {
+                self._expansion.len() == 2 || (self._expansion.len() == 1 && self._full)
+            }
+            ShortcutKind::Repeat | ShortcutKind::Jump => true,
+        }
+    }
+
+    /// Moves an interpolate's range onto `values`, if every value it held is still
+    /// there, in order, and they are still evenly spaced.
+    fn refit_range(&mut self, values: &[Shared<ValueNode>]) {
+        let is_log = match self._kind {
+            ShortcutKind::Interpolate => false,
+            ShortcutKind::LogInterpolate => true,
+            _ => return,
+        };
+        if !self._owns_start || self._expansion.len() < 3 {
+            return;
+        }
+        let Some(start) = values
+            .iter()
+            .position(|value| Arc::ptr_eq(value, &self._expansion[0]))
+        else {
+            return;
+        };
+        let Some(run) = values.get(start..start + self._expansion.len()) else {
+            return;
+        };
+        if !run
+            .iter()
+            .zip(&self._expansion)
+            .all(|(new, held)| Arc::ptr_eq(new, held))
+        {
+            return;
+        }
+        let Some(points) = run
+            .iter()
+            .map(|value| number_of(value).map(|n| if is_log { n.log10() } else { n }))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let (begin, end) = (points[0], points[points.len() - 1]);
+        let spacing = (end - begin) / (points.len() - 1) as f64;
+        let tolerances = Tolerances::default();
+        let even = points.iter().enumerate().all(|(i, point)| {
+            is_close(
+                begin + spacing * i as f64,
+                *point,
+                tolerances.rel_tol,
+                tolerances.abs_tol,
+            )
+        });
+        if even && spacing != 0.0 {
+            self._range = Some(InterpolateRange {
+                begin,
+                end,
+                spacing,
+            });
+        }
     }
 
     fn interpolate_accepts(
@@ -886,6 +972,31 @@ impl Update<'_> {
         }
     }
 
+    /// Gives back the values of any shortcut that can no longer be written as one,
+    /// such as an interpolate with only its start left.
+    fn drop_invalid(&mut self) {
+        for i in 0..self.claims.len() {
+            let Claim::Shortcut(shortcut) = &self.claims[i] else {
+                continue;
+            };
+            // a repeat can stand for one value only if it repeats another shortcut's
+            let follows_shortcut = i > 0
+                && matches!(
+                    &self.claims[i - 1],
+                    Claim::Shortcut(before) if !Arc::ptr_eq(before, shortcut)
+                );
+            let guard = shortcut.lock().unwrap();
+            let lone_repeat = guard._kind == ShortcutKind::Repeat
+                && guard._expansion.len() == 1
+                && !follows_shortcut;
+            let invalid = lone_repeat || !guard.is_valid();
+            drop(guard);
+            if invalid {
+                self.claims[i] = Claim::Value;
+            }
+        }
+    }
+
     /// Lets each shortcut take its neighbours, left to right.
     fn expand(&mut self) {
         let mut shortcut: Option<Shared<ShortcutNode>> = None;
@@ -991,6 +1102,39 @@ impl ListNode {
         out
     }
 
+    /// Makes every value an integer, including those that shortcuts stand for.
+    ///
+    /// Stops at the first value that isn't a whole number, leaving those before it
+    /// converted.
+    pub fn convert_to_int(&self) -> Result<(), ValueError> {
+        self.all_values()
+            .iter()
+            .try_for_each(|value| value.lock().unwrap().convert_to_int())
+    }
+
+    /// Marks every string as belonging to an enum, so that case is ignored.
+    pub fn convert_to_enum_str(&self) {
+        for value in self.all_values() {
+            value.lock().unwrap().convert_to_enum_str();
+        }
+    }
+
+    /// Makes every value an integer whose sign is a flag.
+    pub fn convert_to_negatable_id(&self) -> Result<(), ValueError> {
+        self.convert_to_int()?;
+        for value in self.all_values() {
+            value.lock().unwrap().set_is_negatable_id(true);
+        }
+        Ok(())
+    }
+
+    /// Makes every float a magnitude whose sign is a flag.
+    pub fn convert_to_negatable_float(&self) {
+        for value in self.all_values() {
+            value.lock().unwrap().set_is_negatable_float(true);
+        }
+    }
+
     /// Every comment in this list, in written order, including the trailing padding's.
     pub fn comments(&self) -> Vec<Shared<CommentNode>> {
         let mut out: Vec<Shared<CommentNode>> =
@@ -1030,12 +1174,14 @@ impl ListNode {
                     .iter()
                     .find_map(|node| new_values.iter().position(|value| Arc::ptr_eq(value, node)));
                 if let Some(j) = found {
+                    guard.refit_range(new_values);
                     update.claims[j] = Claim::Shortcut(Arc::clone(shortcut));
                     guard._expansion.clear();
                 }
             }
         }
         update.expand();
+        update.drop_invalid();
         let mut items = Vec::new();
         let mut last_shortcut: Option<Shared<ShortcutNode>> = None;
         for (i, claim) in update.claims.into_iter().enumerate() {
@@ -1776,5 +1922,107 @@ mod test {
             outer.format(tolerances()),
             ("(4 (1 <c[12:3,]))5 ".to_string(), None)
         );
+    }
+
+    /// A list of one shortcut, parsed as `begin <count><letter> end`.
+    fn shortcut_list(
+        kind: ShortcutKind,
+        count_value: i64,
+        begin: f64,
+        end: Option<f64>,
+    ) -> (ListNode, Vec<Shared<ValueNode>>) {
+        let letter_text = match kind {
+            ShortcutKind::Repeat => "R",
+            ShortcutKind::Multiply => "M",
+            _ => "I",
+        };
+        let short = ShortcutNode::from_parse(
+            kind,
+            count(count_value),
+            letter(letter_text),
+            Some(num(begin)),
+            end.map(num),
+            None,
+            None,
+            NumberKind::Float,
+        )
+        .unwrap();
+        let values = short.expansion();
+        let mut list = ListNode::new(None);
+        list.push(short.into());
+        (list, values)
+    }
+
+    fn set(node: &Shared<ValueNode>, value: f64) {
+        let value = ValueType::Float(Some(value));
+        node.lock().unwrap().set_value(value).unwrap();
+    }
+
+    fn words(list: &ListNode) -> String {
+        let text = list.format(tolerances()).0;
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn interpolate_is_refitted_when_every_value_shifts() {
+        for (scale, shift, expected) in [(1.0, 10.0, "11 3I 15"), (2.0, 0.0, "2 3I 10")] {
+            let (mut list, values) = shortcut_list(ShortcutKind::Interpolate, 3, 1.0, Some(5.0));
+            for (i, value) in values.iter().enumerate() {
+                set(value, (i + 1) as f64 * scale + shift);
+            }
+            list.update_with_new_values(&values, false);
+            assert_eq!(words(&list), expected);
+        }
+    }
+
+    #[test]
+    fn interpolate_with_nothing_left_between_is_dropped() {
+        let (mut list, values) = shortcut_list(ShortcutKind::Interpolate, 2, 1.0, Some(4.0));
+        set(&values[1], 20.0);
+        list.update_with_new_values(&values, false);
+        assert_eq!(words(&list), "1 20 3 4");
+    }
+
+    #[test]
+    fn repeat_values_that_leave_the_shortcut_stay_apart() {
+        let (mut list, values) = shortcut_list(ShortcutKind::Repeat, 2, 1.0, None);
+        set(&values[1], 7.0);
+        set(&values[2], 8.0);
+        list.update_with_new_values(&values, false);
+        assert_eq!(words(&list), "1 7 8");
+    }
+
+    #[test]
+    fn converting_a_list_reaches_shortcut_values() {
+        let (list, values) = shortcut_list(ShortcutKind::Interpolate, 2, -1.0, Some(-4.0));
+        list.convert_to_negatable_id().unwrap();
+        for (value, magnitude) in values.iter().zip(1..) {
+            let value = value.lock().unwrap();
+            assert!(matches!(
+                value.value_type(),
+                ValueType::NegatableId(Some(v), true) if v == magnitude
+            ));
+        }
+        assert_eq!(words(&list), "-1 2I -4");
+    }
+
+    #[test]
+    fn converting_a_list_rejects_fractions() {
+        let (list, _) = shortcut_list(ShortcutKind::Interpolate, 1, 1.0, Some(2.0));
+        assert_eq!(
+            list.convert_to_int(),
+            Err(ValueError::NotAnInteger("1.5".to_string()))
+        );
+    }
+
+    #[test]
+    fn integer_multiply_needs_a_whole_factor() {
+        for (base, expected) in [(7.0, "7 2M"), (3.0, "3 14")] {
+            let (mut list, values) = shortcut_list(ShortcutKind::Multiply, 2, 7.0, None);
+            set(&values[0], base);
+            list.convert_to_int().unwrap();
+            list.update_with_new_values(&values, false);
+            assert_eq!(words(&list), expected);
+        }
     }
 }

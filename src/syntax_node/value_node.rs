@@ -70,7 +70,7 @@ impl ValueType {
     }
 
     /// The same as [`Self::signed_float`], for integers.
-    fn signed_int(&self) -> Option<i64> {
+    pub(crate) fn signed_int(&self) -> Option<i64> {
         match *self {
             ValueType::Int(value) => value,
             ValueType::NegatableId(value, is_neg) => value.map(|value| {
@@ -401,16 +401,37 @@ impl ValueNode {
         }
     }
 
-    pub fn convert_to_int(&mut self) {
-        if let ValueType::Str(str_value) = &self._value {
-            let flt_value = str_value
-                .as_ref()
-                .map(|value| value.parse::<f64>().unwrap());
-            self._value = ValueType::Float(flt_value);
+    /// Makes a float or string value an integer. Other types are left alone.
+    ///
+    /// The original value is converted too, so an unchanged value is still written as
+    /// its token was.
+    pub fn convert_to_int(&mut self) -> Result<(), ValueError> {
+        let whole = |value: &ValueType| -> Result<Option<ValueType>, ValueError> {
+            let number = match value {
+                ValueType::Float(number) => *number,
+                ValueType::Str(Some(text)) => Some(
+                    number_format::parse_fortran(text)
+                        .ok_or_else(|| ValueError::NotANumber(text.to_string()))?,
+                ),
+                ValueType::Str(None) => None,
+                _ => return Ok(None),
+            };
+            match number {
+                Some(number) if number.fract() != 0.0 => {
+                    Err(ValueError::NotAnInteger(number.to_string()))
+                }
+                number => Ok(Some(ValueType::Int(number.map(|number| number as i64)))),
+            }
+        };
+        let value = whole(&self._value)?;
+        // a changed value's original may not be whole, and then stays as it was
+        if let Ok(Some(original)) = whole(&self._og_value) {
+            self._og_value = original;
         }
-        if let ValueType::Float(flt_value) = self._value {
-            self._value = ValueType::Int(flt_value.map(|value| value as i64));
+        if let Some(value) = value {
+            self._value = value;
         }
+        Ok(())
     }
 
     pub fn set_is_negatable_id(&mut self, set_neg: bool) {
@@ -864,30 +885,38 @@ mod test_value_node {
     }
 
     #[test]
-    fn test_convert_to_int_from_str_truncates() {
-        let mut node = ValueNode::new_as_str("1.5", Some(share(PaddingNode::default())), false);
-        node.convert_to_int();
-        assert_eq!(node.get_value_as_i64(), Some(1));
+    fn test_convert_to_int_keeps_the_token() {
+        for token in ["2", "2.0", "2.0e+0"] {
+            let mut node = ValueNode::new_as_f64(token, None, true).unwrap();
+            node.convert_to_int().unwrap();
+            assert_eq!(node.get_value_as_i64(), Some(2));
+            assert_eq!(text(&node), token);
+        }
+        let mut node = ValueNode::new_as_str("-3", None, true);
+        node.convert_to_int().unwrap();
+        assert_eq!(node.get_value_as_i64(), Some(-3));
     }
 
     #[test]
-    fn test_convert_to_int_from_float_truncates_toward_zero() {
-        let mut node =
-            ValueNode::new_as_f64("2.7", Some(share(PaddingNode::default())), false).unwrap();
-        node.convert_to_int();
-        assert_eq!(node.get_value_as_i64(), Some(2));
-
-        let mut node =
-            ValueNode::new_as_f64("-2.7", Some(share(PaddingNode::default())), false).unwrap();
-        node.convert_to_int();
-        assert_eq!(node.get_value_as_i64(), Some(-2));
+    fn test_convert_to_int_rejects_other_values() {
+        let mut node = ValueNode::new_as_f64("2.7", None, true).unwrap();
+        assert_eq!(
+            node.convert_to_int(),
+            Err(ValueError::NotAnInteger("2.7".to_string()))
+        );
+        assert_eq!(node.get_value_as_f64(), Some(2.7));
+        let mut node = ValueNode::new_as_str("lwtr", None, true);
+        assert_eq!(
+            node.convert_to_int(),
+            Err(ValueError::NotANumber("lwtr".to_string()))
+        );
     }
 
     #[test]
     fn test_convert_to_int_noop_on_int() {
         let mut node =
             ValueNode::new_as_i64("4", Some(share(PaddingNode::default())), false).unwrap();
-        node.convert_to_int();
+        node.convert_to_int().unwrap();
         assert_eq!(node.get_value_as_i64(), Some(4));
     }
 
