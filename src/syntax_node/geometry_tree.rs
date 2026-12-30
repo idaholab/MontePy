@@ -62,20 +62,35 @@ pub struct GeometryTree {
     /// `right` and `end_pad`.
     children: IndexMap<String, GeometryChild>,
     operator: Operator,
-    /// Only the root of a geometry holds shortcuts.
+    /// Those of this tree's leaves. A tree shares the shortcuts of its children, so that
+    /// the root can write them and each child can still write its own.
     shortcuts: Vec<Shared<ShortcutNode>>,
 }
 
 impl GeometryTree {
     pub fn new(operator: Operator, children: Vec<(&str, GeometryChild)>) -> Self {
-        Self {
-            children: children
-                .into_iter()
-                .map(|(key, child)| (key.to_string(), child))
-                .collect(),
+        let mut tree = Self {
+            children: IndexMap::new(),
             operator,
             shortcuts: Vec::new(),
+        };
+        for (key, child) in children {
+            tree.insert(key, child);
         }
+        tree
+    }
+
+    /// Replaces the operator and every child. The shortcuts are kept.
+    pub fn reset(&mut self, operator: Operator, children: Vec<(&str, GeometryChild)>) {
+        self.operator = operator;
+        self.children.clear();
+        for (key, child) in children {
+            self.insert(key, child);
+        }
+    }
+
+    pub fn shortcuts(&self) -> &[Shared<ShortcutNode>] {
+        &self.shortcuts
     }
 
     pub fn operator(&self) -> Operator {
@@ -88,6 +103,11 @@ impl GeometryTree {
 
     /// Replaces the child at `key`, or adds it at the end.
     pub fn insert(&mut self, key: &str, child: GeometryChild) {
+        if let GeometryChild::Tree(tree) = &child {
+            for shortcut in tree.lock().unwrap().shortcuts.clone() {
+                self.hold(shortcut);
+            }
+        }
         self.children.insert(key.to_string(), child);
     }
 
@@ -115,7 +135,29 @@ impl GeometryTree {
             new.give_up_start();
         }
         drop(new);
-        self.shortcuts.push(shortcut);
+        self.hold(shortcut);
+    }
+
+    /// Keeps a shortcut, unless one already held is for any of the same values.
+    fn hold(&mut self, shortcut: Shared<ShortcutNode>) {
+        // the same one again must not be locked twice
+        if self
+            .shortcuts
+            .iter()
+            .any(|held| Arc::ptr_eq(held, &shortcut))
+        {
+            return;
+        }
+        let values = shortcut.lock().unwrap().expansion();
+        let overlaps = self.shortcuts.iter().any(|held| {
+            let held = held.lock().unwrap().expansion();
+            values
+                .iter()
+                .any(|value| held.iter().any(|other| Arc::ptr_eq(value, other)))
+        });
+        if !overlaps {
+            self.shortcuts.push(shortcut);
+        }
     }
 
     /// Forgets the shortcuts that no longer describe any leaves. Their comments are
@@ -196,7 +238,17 @@ impl GeometryTree {
     /// The shortcuts that still apply, and where.
     fn runs(&self, pieces: &[Piece]) -> Vec<Run> {
         let mut runs: Vec<Run> = Vec::new();
-        for source in &self.shortcuts {
+        // in written order, which children taken one at a time needn't arrive in
+        let mut sources: Vec<_> = self.shortcuts.iter().collect();
+        sources.sort_by_cached_key(|source| {
+            let values = source.lock().unwrap().expansion();
+            values.first().and_then(|start| {
+                pieces.iter().position(
+                    |piece| matches!(piece, Piece::Leaf { value, .. } if Arc::ptr_eq(value, start)),
+                )
+            })
+        });
+        for source in sources {
             let guard = source.lock().unwrap();
             let found = find_run(pieces, &guard.expansion());
             let Some((&first, _)) = found.split_first() else {
@@ -547,6 +599,21 @@ mod test {
     }
 
     #[test]
+    fn a_tree_shares_its_childs_shortcuts() {
+        let (inner, _) = interpolate();
+        let inner = share(inner);
+        let mut outer = GeometryTree::new(
+            Operator::Shift,
+            vec![("left", GeometryChild::Tree(Arc::clone(&inner)))],
+        );
+        // and taking it again doesn't repeat them
+        outer.insert("left", GeometryChild::Tree(Arc::clone(&inner)));
+        assert_eq!(outer.shortcuts().len(), 1);
+        assert_eq!(text(&outer), "1  2i  4");
+        assert_eq!(text(&inner.lock().unwrap()), "1  2i  4");
+    }
+
+    #[test]
     fn an_unchanged_shortcut_is_written_as_it_was() {
         let (inner, _) = interpolate();
         let group = GeometryTree::new(
@@ -563,13 +630,9 @@ mod test {
                 ),
             ],
         );
-        let mut root = group;
         // shortcuts belong to the root
-        let GeometryChild::Tree(inner) = root.left().unwrap().clone() else {
-            unreachable!()
-        };
-        root.shortcuts = std::mem::take(&mut inner.lock().unwrap().shortcuts);
-        assert_eq!(text(&root), "(1  2i  4)");
+        assert_eq!(group.shortcuts().len(), 1);
+        assert_eq!(text(&group), "(1  2i  4)");
     }
 
     #[test]

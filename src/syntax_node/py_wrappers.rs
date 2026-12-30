@@ -957,14 +957,6 @@ node_class!(ShortcutNodeWrap, "ShortcutNodeRust", ShortcutNode, {
         self.0.lock().unwrap().give_up_start();
     }
 
-    fn load_range(&self) {
-        self.0.lock().unwrap().load_range();
-    }
-
-    fn set_owns_start(&self, owns_start: bool) {
-        self.0.lock().unwrap().set_owns_start(owns_start);
-    }
-
     /// The values it stands for.
     fn values(&self) -> Vec<ValueNodeWrap> {
         let values = self.0.lock().unwrap().expansion();
@@ -1057,6 +1049,14 @@ const OPERATORS: [(&str, Operator); 5] = [
     (">", Operator::Shift),
 ];
 
+fn operator_of(symbol: &str) -> PyResult<Operator> {
+    OPERATORS
+        .iter()
+        .find(|(other, _)| *other == symbol)
+        .map(|(_, operator)| *operator)
+        .ok_or_else(|| PyValueError::new_err("unknown operator"))
+}
+
 fn geometry_child(object: &Bound<'_, PyAny>) -> PyResult<GeometryChild> {
     match from_python(object)? {
         SyntaxNodeEnum::Geometry(tree) => Ok(GeometryChild::Tree(tree)),
@@ -1069,11 +1069,7 @@ fn geometry_child(object: &Bound<'_, PyAny>) -> PyResult<GeometryChild> {
 node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
     #[new]
     fn new(operator: &str, children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<Self> {
-        let operator = OPERATORS
-            .iter()
-            .find(|(symbol, _)| *symbol == operator)
-            .map(|(_, operator)| *operator)
-            .ok_or_else(|| PyValueError::new_err("unknown operator"))?;
+        let operator = operator_of(operator)?;
         let children = children
             .iter()
             .map(|(key, child)| Ok((key.as_str(), geometry_child(child)?)))
@@ -1105,6 +1101,26 @@ node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
         let child = geometry_child(node)?;
         self.0.lock().unwrap().insert(key, child);
         Ok(())
+    }
+
+    /// Replaces the operator and every child. The shortcuts are kept.
+    fn reset(&self, operator: &str, children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<()> {
+        let operator = operator_of(operator)?;
+        let children = children
+            .iter()
+            .map(|(key, child)| Ok((key.as_str(), geometry_child(child)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        self.0.lock().unwrap().reset(operator, children);
+        Ok(())
+    }
+
+    fn shortcuts(&self) -> Vec<ShortcutNodeWrap> {
+        let tree = self.0.lock().unwrap();
+        tree.shortcuts()
+            .iter()
+            .cloned()
+            .map(ShortcutNodeWrap)
+            .collect()
     }
 
     fn leaves(&self) -> Vec<ValueNodeWrap> {

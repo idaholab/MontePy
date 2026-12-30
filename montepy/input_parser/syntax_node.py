@@ -374,11 +374,46 @@ class SyntaxNode(SyntaxNodeBase):
         return ret
 
 
+class _MirroredNodes(collections.abc.MutableMapping):
+    """The children of a geometry tree, every change to which is also made in Rust."""
+
+    def __init__(self, owner, nodes):
+        self._owner = owner
+        self._items = dict(nodes)
+
+    def __getitem__(self, key):
+        return self._items[key]
+
+    def __setitem__(self, key, node):
+        self._owner._rust[key] = node._rust
+        self._items[key] = node
+
+    def __delitem__(self, key):
+        del self._items[key]
+        self._owner._reset(self._items, self._owner.operator)
+
+    def __iter__(self):
+        return iter(self._items)
+
+    def __len__(self):
+        return len(self._items)
+
+    def __reduce__(self):
+        # a copy of the children is the children of the copy of the tree
+        return getattr, (self._owner, "_nodes")
+
+    def __repr__(self):
+        return repr(self._items)
+
+
 class GeometryTree(SyntaxNodeBase):
     """A syntax tree that is a binary tree for representing CSG geometry logic.
 
     .. versionchanged:: 0.4.1
         Added left/right_short_type
+
+    .. versionchanged:: 1.6.0
+        Removed left/right_short_type: shortcuts are held by the Rust tree.
 
     Parameters
     ----------
@@ -392,46 +427,70 @@ class GeometryTree(SyntaxNodeBase):
         the node of the left side of the binary tree.
     right : GeometryTree, ValueNode
         the node of the right side of the binary tree.
-    left_short_type : Shortcuts
-        The type of Shortcut that right left leaf is involved in.
-    right_short_type : Shortcuts
-        The type of Shortcut that the right leaf is involved in.
     """
 
-    def __init__(
-        self,
-        name,
-        tokens,
-        op,
-        left,
-        right=None,
-        left_short_type=None,
-        right_short_type=None,
-    ):
+    def __init__(self, name, tokens, op, left, right=None):
+        self._rust = None
         super().__init__(name)
-        assert all(list(map(lambda v: isinstance(v, SyntaxNodeBase), tokens.values())))
-        self._nodes = tokens
-        self._operator = Operator(op)
-        self._left_side = left
-        self._right_side = right
-        self._left_short_type = left_short_type
-        self._right_short_type = right_short_type
+        assert all(isinstance(v, SyntaxNodeBase) for v in tokens.values())
+        self._reset(tokens, Operator(op))
+
+    def _reset(self, nodes, operator):
+        """Replaces every child and the operator."""
+        operator = Operator(operator)
+        children = [(key, node._rust) for key, node in nodes.items()]
+        if self._rust is None:
+            self._rust = _rust.GeometryTreeRust(operator.value, children)
+        else:
+            self._rust.reset(operator.value, children)
+        self._operator = operator
+        self._items = _MirroredNodes(self, nodes)
+
+    @property
+    def _nodes(self):
+        return self._items
+
+    @_nodes.setter
+    def _nodes(self, nodes):
+        # set blank by the base class before there's a tree to mirror
+        if self._rust is not None and nodes is not self._items:
+            self._reset(nodes, self.operator)
+
+    def _add_shortcut(self, shortcut):
+        """Records that a run of leaves was written as this shortcut."""
+        self._rust.add_shortcut(shortcut._rust)
+
+    def __getstate__(self):
+        leaves = {leaf._rust.key(): leaf for leaf in self}
+        shortcuts = []
+        for rust in self._rust.shortcuts():
+            shortcut = ShortcutNode._wrap(rust)
+            shortcut._mirror_values(leaves)
+            shortcuts.append(shortcut)
+        return {
+            "_name": self._name,
+            "nodes": dict(self.nodes),
+            "operator": self.operator,
+            "shortcuts": shortcuts,
+        }
+
+    def __setstate__(self, state):
+        self._name = state["_name"]
+        self._rust = None
+        self._reset(state["nodes"], state["operator"])
+        for shortcut in state["shortcuts"]:
+            self._add_shortcut(shortcut)
 
     def __str__(self):
-        return (
-            f"Geometry: < {self._left_side}"
-            f" {f'Short:{self._left_short_type.value}' if self._left_short_type else ''}"
-            f" {self._operator} {self._right_side} "
-            f"{f'Short:{self._right_short_type.value}' if self._right_short_type else ''}>"
-        )
+        return f"Geometry: < {self.left} {self.operator} {self.right} >"
 
     def _pretty_str(self):
         INDENT = 2
         ret = f"<Geometry: {self.name}: [\n"
         for key, val in [
-            ("left", self._left_side._pretty_str()),
-            ("operator", self._operator),
-            ("right", self._right_side),
+            ("left", self.left._pretty_str()),
+            ("operator", self.operator),
+            ("right", self.right),
         ]:
             if val is None:
                 continue
@@ -450,107 +509,12 @@ class GeometryTree(SyntaxNodeBase):
         return str(self)
 
     def format(self):
-        if self._left_short_type or self._right_short_type:
-            return self._format_shortcut()
-        ret = ""
-        for node in self.nodes.values():
-            ret += node.format()
-        return ret
-
-    def mark_last_leaf_shortcut(self, short_type):
-        """Mark the final (rightmost) leaf node in this tree as being a shortcut.
-
-        Parameters
-        ----------
-        short_type : Shortcuts
-            the type of shortcut that this leaf is.
-        """
-        if self.right is not None:
-            node = self.right
-            if self._right_short_type:
-                return
-        else:
-            node = self.left
-            if self._left_short_type:
-                return
-        if isinstance(node, type(self)):
-            return node.mark_last_leaf_shortcut(short_type)
-        if self.right is not None:
-            self._right_short_type = short_type
-        else:
-            self._left_short_type = short_type
-
-    def _flatten_shortcut(self):
-        """Flattens this tree into a ListNode.
-
-        This will add ShortcutNodes as well.
-
-        Returns
-        -------
-        montepy.input_parser.syntax_node.ListNode
-        """
-
-        def add_leaf(list_node, leaf, short_type):
-            end = list_node.nodes[-1] if len(list_node) > 0 else None
-
-            def flush_shortcut():
-                end.load_nodes(end.nodes)
-
-            def start_shortcut():
-                short = ShortcutNode(short_type=short_type)
-                # give an interpolate it's old beginning to give it right
-                # start value
-                if short_type in {
-                    Shortcuts.LOG_INTERPOLATE,
-                    Shortcuts.INTERPOLATE,
-                } and isinstance(end, ShortcutNode):
-                    short.append(end.nodes[-1])
-                    short._has_pseudo_start = True
-
-                short.append(leaf)
-                if not leaf.padding:
-                    leaf.padding = PaddingNode(" ")
-                list_node.append(short)
-
-            if short_type:
-                if isinstance(end, ShortcutNode):
-                    if end.type == short_type:
-                        end.append(leaf)
-                    else:
-                        flush_shortcut()
-                        start_shortcut()
-                else:
-                    start_shortcut()
-            else:
-                if isinstance(end, ShortcutNode):
-                    flush_shortcut()
-                    list_node.append(leaf)
-                else:
-                    list_node.append(leaf)
-
-        if isinstance(self.left, ValueNode):
-            ret = ListNode("list wrapper")
-            add_leaf(ret, self.left, self._left_short_type)
-        else:
-            ret = self.left._flatten_shortcut()
-        if self.right is not None:
-            if isinstance(self.right, ValueNode):
-                add_leaf(ret, self.right, self._right_short_type)
-            else:
-                [ret.append(n) for n in self.right._flatten_shortcut()]
-        return ret
-
-    def _format_shortcut(self):
-        """Handles formatting a subset of tree that has shortcuts in it."""
-        list_wrap = self._flatten_shortcut()
-        if isinstance(list_wrap.nodes[-1], ShortcutNode):
-            list_wrap.nodes[-1].load_nodes(list_wrap.nodes[-1].nodes)
-        return list_wrap.format()
+        return _format_rust(self._rust)
 
     @property
     def comments(self):
-        for node in self.nodes.values():
-            yield from node.comments
+        for comment in self._rust.comments():
+            yield CommentNode._wrap(comment)
 
     @property
     def left(self):
@@ -561,7 +525,7 @@ class GeometryTree(SyntaxNodeBase):
         GeometryTree, ValueNode
             the left node of the syntax tree.
         """
-        return self._left_side
+        return self.nodes["left"]
 
     @property
     def right(self):
@@ -572,7 +536,7 @@ class GeometryTree(SyntaxNodeBase):
         GeometryTree, ValueNode
             the right node of the syntax tree.
         """
-        return self._right_side
+        return self.nodes.get("right")
 
     @property
     def operator(self):
@@ -587,41 +551,11 @@ class GeometryTree(SyntaxNodeBase):
 
     def __iter__(self):
         """Iterates over the leafs"""
-        self._iter_l_r = False
-        self._iter_complete = False
-        self._sub_iter = None
-        return self
-
-    def __next__(self):
-        if self._iter_complete:
-            raise StopIteration
-        if not self._iter_l_r:
-            node = self.left
-        if self._iter_l_r and self.right is not None:
-            node = self.right
-        if isinstance(node, ValueNode):
-            if not self._iter_l_r:
-                if self.right is not None:
-                    self._iter_l_r = True
-                else:
-                    self._iter_complete = True
-            else:
-                self._iter_complete = True
-            return node
-        if self._sub_iter is None:
-            self._sub_iter = iter(node)
-        try:
-            return next(self._sub_iter)
-        except StopIteration:
-            self._sub_iter = None
-            if not self._iter_l_r:
-                if self.right is not None:
-                    self._iter_l_r = True
-                else:
-                    self._iter_complete = True
-            else:
-                raise StopIteration
-            return next(self)
+        for side in (self.left, self.right):
+            if isinstance(side, ValueNode):
+                yield side
+            elif side is not None:
+                yield from side
 
     def flatten(self):
         ret = []
@@ -2112,8 +2046,8 @@ class ShortcutNode(ListNode):
             letter_padding=None if letter_padding is None else letter_padding._rust,
             data_type=data_type,
         )
-        # the value before is only held here if nothing else holds it
-        if previous is not None and not isinstance(before, ValueNode):
+        # a list already holds the value before; a geometry tree gives it up itself
+        if previous is not None and isinstance(before, ListNode):
             self._rust.give_up_start()
         self._items = _MirroredList(self)
         known = {node._rust.key(): node for node in (previous, end) if node is not None}
@@ -2142,27 +2076,6 @@ class ShortcutNode(ListNode):
         self._items.replace_all(items)
         self._end_pad = end_pad
         self._rust.set_end_padding(None if end_pad is None else end_pad._rust)
-
-    def load_nodes(self, nodes):
-        """Loads the given nodes into this shortcut, and update needed information.
-
-        For interpolate nodes should start and end with the beginning/end of
-        the interpolation.
-
-        Parameters
-        ----------
-        nodes : list
-            the nodes to be loaded.
-        """
-        self._nodes = list(nodes)
-        if getattr(self, "_range_loaded", False):
-            return
-        self._rust.load_range()
-        # the value before was only needed to work out the range
-        if getattr(self, "_has_pseudo_start", False):
-            del self._nodes[0]
-            self._rust.set_owns_start(False)
-            self._range_loaded = True
 
     @property
     def end_padding(self):

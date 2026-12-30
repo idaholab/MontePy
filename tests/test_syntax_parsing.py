@@ -1,6 +1,7 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 from pathlib import Path
 import copy
+import io
 from io import StringIO
 import re
 from hypothesis import given, strategies
@@ -532,38 +533,6 @@ class TestGeometryTree:
         assert len(comments) == 1
 
 
-def test_geometry_tree_mark_last_leaf_shortcut():
-    # test left leaf
-    tree = {
-        "left": syntax_node.ValueNode("123", int),
-        "operator": syntax_node.PaddingNode(" "),
-    }
-    geom = syntax_node.GeometryTree(
-        "test", tree, montepy.Operator.INTERSECTION, tree["left"]
-    )
-    geom.mark_last_leaf_shortcut(Shortcuts.REPEAT)
-    assert geom._left_short_type == Shortcuts.REPEAT
-    # try overriding old shortcut
-    geom.mark_last_leaf_shortcut(Shortcuts.MULTIPLY)
-    assert geom._left_short_type == Shortcuts.REPEAT
-    tree["right"] = syntax_node.ValueNode("789", int)
-    geom = syntax_node.GeometryTree(
-        "test", tree, montepy.Operator.INTERSECTION, tree["left"], tree["right"]
-    )
-    del tree["right"]
-    tree["left"] = syntax_node.ValueNode("456", int)
-    # make unbalanced tree in the other way for rigor
-    geom = syntax_node.GeometryTree(
-        "test", tree, montepy.Operator.INTERSECTION, tree["left"], geom
-    )
-    # test a right-side leaf
-    geom.mark_last_leaf_shortcut(Shortcuts.REPEAT)
-    assert geom.right._right_short_type == Shortcuts.REPEAT
-    # try overriding old shortcut
-    geom.mark_last_leaf_shortcut(Shortcuts.MULTIPLY)
-    assert geom.right._right_short_type == Shortcuts.REPEAT
-
-
 class TestPaddingNode:
     def test_padding_init(self):
         pad = syntax_node.PaddingNode(" ")
@@ -1070,10 +1039,10 @@ def test_shortcut_expansion_invalid(test):
         ("1 2i 4 ", [1, 2, 3, 4], None),
         ("1 2i 4 ", [1, 2, 3, 4], None),
         ("1 1 2i 4 ", [1, 1, 2, 3, 4], None),
-        ("1 1 2i 4 5 6 ", [1, 1, 2, 3, 4, 5, 6], "1 1 2I 4  5 6"),
-        ("1 1 2i 4:5 6 ", [1, 1, 2, 3, 4, 5, 6], "1 1 2I 4 :5 6"),
-        ("1 ilog 100 ", [1, 10, 100], "1 ILOG 100"),
-        ("1 1r ilog 100 ", [1, 1, 10, 100], "1 R ILOG 100"),
+        ("1 1 2i 4 5 6 ", [1, 1, 2, 3, 4, 5, 6], None),
+        ("1 1 2i 4:5 6 ", [1, 1, 2, 3, 4, 5, 6], None),
+        ("1 ilog 100 ", [1, 10, 100], "1 ilog 100"),
+        ("1 1r ilog 100 ", [1, 1, 10, 100], "1 1r ilog 100"),
         # secretly test iterator
         ("#1", [1], None),
         ("#(1 2 3)", [1, 2, 3], None),
@@ -1091,39 +1060,45 @@ def test_shortcut_geometry_expansion(test, answer, form_ans):
     if form_ans:
         assert parsed.format().rstrip() == form_ans
     else:
-        assert parsed.format().rstrip() == test.upper().rstrip()
+        assert parsed.format().rstrip() == test.rstrip()
+
+
+def test_reusing_a_geometry_keeps_its_shortcuts():
+    lines = ["title", "1 0 1 2r imp:n=1", "", "1 CZ 1", "2 CZ 2", ""]
+    problem = montepy.read_input(io.StringIO("\n".join(lines) + "\n"), jit_parse=False)
+    cell = problem.cells[1]
+    other = montepy.Cell(number=2)
+    other.geometry = cell.geometry & +problem.surfaces[2]
+    assert other.format_for_mcnp_input((6, 3, 0)) == ["2 0 1 2r  2 "]
+    assert cell.format_for_mcnp_input((6, 3, 0)) == ["1 0 1 2r imp:n=1 "]
 
 
 @pytest.mark.parametrize(
-    "test, length, indices",
+    "test, kinds",
     [
-        ("1 3r ", 1, {0: Shortcuts.REPEAT}),
-        ("1 1 3r ", 2, {1: Shortcuts.REPEAT}),
-        ("1 1 2M 3r ", 3, {1: Shortcuts.MULTIPLY, 2: Shortcuts.REPEAT}),
-        ("1 -2M ", 1, {0: Shortcuts.MULTIPLY}),
-        ("1 2i 4 ", 1, {0: Shortcuts.INTERPOLATE}),
-        ("1 2i 4 ", 1, {0: Shortcuts.INTERPOLATE}),
-        ("1 1 2i 4 ", 2, {1: Shortcuts.INTERPOLATE}),
-        ("1 1 2i 4 5 6 ", 4, {1: Shortcuts.INTERPOLATE}),
-        ("1 1 2i 4:5 6 ", 4, {1: Shortcuts.INTERPOLATE}),
-        ("1 ilog 100 ", 1, {0: Shortcuts.LOG_INTERPOLATE}),
+        ("1 3r ", [Shortcuts.REPEAT]),
+        ("1 1 3r ", [Shortcuts.REPEAT]),
+        ("1 1 2M 3r ", [Shortcuts.MULTIPLY, Shortcuts.REPEAT]),
+        ("1 -2M ", [Shortcuts.MULTIPLY]),
+        ("1 2i 4 ", [Shortcuts.INTERPOLATE]),
+        ("1 2i 4 ", [Shortcuts.INTERPOLATE]),
+        ("1 1 2i 4 ", [Shortcuts.INTERPOLATE]),
+        ("1 1 2i 4 5 6 ", [Shortcuts.INTERPOLATE]),
+        ("1 1 2i 4:5 6 ", [Shortcuts.INTERPOLATE]),
+        ("1 ilog 100 ", [Shortcuts.LOG_INTERPOLATE]),
         # secretly test iterator
-        ("#1", 1, {}),
-        ("#(1 2 3)", 3, {}),
-        ("1 2:( 3 4 5)", 5, {}),
+        ("#1", []),
+        ("#(1 2 3)", []),
+        ("1 2:( 3 4 5)", []),
     ],
 )
-def test_shortcut_flatten(test, length, indices):
-
+def test_geometry_holds_its_shortcuts(test, kinds):
     parser = ShortcutGeometryTestFixture()
-    print(test)
     input = Input([test], BlockType.CELL)
     parsed = parser.parse(input.tokenize())
-    flatpack = parsed._flatten_shortcut()
-    assert len(flatpack) == length
-    for index, short_type in indices.items():
-        assert isinstance(flatpack.nodes[index], syntax_node.ShortcutNode)
-        assert flatpack.nodes[index].type == short_type
+    assert [short.kind for short in parsed._rust.shortcuts()] == [
+        kind.value for kind in kinds
+    ]
 
 
 @pytest.mark.parametrize(

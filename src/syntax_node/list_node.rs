@@ -261,6 +261,20 @@ fn write_value(
     }
 }
 
+/// Writes the value a shortcut starts from, set apart from the count that follows.
+fn write_start(
+    value: &Shared<ValueNode>,
+    out: &mut Output,
+    tolerances: Tolerances,
+    expansions: &mut Vec<LineExpansion>,
+) {
+    let start = out.len();
+    write_value(value, out, tolerances, expansions);
+    if out.len() > start && !out.ends_with(char::is_whitespace) {
+        out.insert_space(out.len());
+    }
+}
+
 fn write_optional_value(
     value: Option<&Shared<ValueNode>>,
     out: &mut Output,
@@ -524,38 +538,6 @@ impl ShortcutNode {
 
     pub(crate) fn expansion_mut(&mut self) -> &mut VecDeque<Shared<ValueNode>> {
         &mut self.expansion
-    }
-
-    pub(crate) fn set_owns_start(&mut self, owns_start: bool) {
-        self.owns_start = owns_start;
-    }
-
-    /// Takes the range of an interpolate from the ends of its expansion. Anything
-    /// else, or an expansion with no numbers at its ends, is left without one.
-    pub(crate) fn load_range(&mut self) {
-        let is_log = self.kind == ShortcutKind::LogInterpolate;
-        if !is_log && self.kind != ShortcutKind::Interpolate {
-            return;
-        }
-        let ends = (
-            self.expansion.front().and_then(number_of),
-            self.expansion.back().and_then(number_of),
-        );
-        self.range = match ends {
-            (Some(mut begin), Some(mut end)) if self.expansion.len() > 1 => {
-                if is_log {
-                    begin = begin.log10();
-                    end = end.log10();
-                }
-                let spacing = (end - begin) / (self.expansion.len() - 1) as f64;
-                Some(InterpolateRange {
-                    begin,
-                    end,
-                    spacing,
-                })
-            }
-            _ => None,
-        };
     }
 
     pub(crate) fn set_expansion(&mut self, values: Vec<Shared<ValueNode>>) {
@@ -963,7 +945,7 @@ impl ShortcutNode {
         let extra = if leading_matches {
             0
         } else {
-            write_value(front, out, tolerances, expansions);
+            write_start(front, out, tolerances, expansions);
             1
         };
         let count = self.expansion.len().saturating_sub(extra);
@@ -997,7 +979,7 @@ impl ShortcutNode {
         };
         let factor = product / base;
         if leading_base.is_none() {
-            write_value(front, out, tolerances, expansions);
+            write_start(front, out, tolerances, expansions);
         }
         write_count(
             &self.count,
@@ -1036,7 +1018,7 @@ impl ShortcutNode {
         let extra = if !self.owns_start && leading_matches {
             1
         } else {
-            write_value(front, out, tolerances, expansions);
+            write_start(front, out, tolerances, expansions);
             2
         };
         let count = self.expansion.len().saturating_sub(extra);

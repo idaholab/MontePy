@@ -503,12 +503,8 @@ class HalfSpace:
                 }
                 if "end_pad" in node.nodes:
                     new_nodes["end_pad"] = node.nodes["end_pad"]
-                node._nodes = new_nodes
-                node._operator = self.operator
-                node._left_side = self.left.node
-                node._right_side = None
-                node._left_short_type = None
-                node._right_short_type = None
+                new_nodes["left"] = self.left.node
+                node._reset(new_nodes, self.operator)
         elif self.operator == Operator.GROUP:
             if "start_pad" not in self.node.nodes:
                 self._node = GeometryTree(
