@@ -785,7 +785,6 @@ node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
 
     fn __setitem__(&self, key: &str, node: &Bound<'_, PyAny>) -> PyResult<()> {
         let child = geometry_child(node)?;
-        if let GeometryChild::Tree(tree) = &child {}
         self.0.lock().unwrap().insert(key, child);
         Ok(())
     }
