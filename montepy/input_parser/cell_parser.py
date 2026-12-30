@@ -241,7 +241,7 @@ class CellParser(MCNP_Parser):
         if hasattr(p, "indices"):
             tree["indices"] = p.indices
         else:
-            tree["indices"] = syntax_node.ListNode("fill indices")
+            tree["indices"] = syntax_node.SyntaxNode("fill indices", {})
         if hasattr(p, "numerical_phrase"):
             unis = syntax_node.ListNode("fill universes")
             unis.append(p.numerical_phrase)
@@ -251,36 +251,34 @@ class CellParser(MCNP_Parser):
         if hasattr(p, "transform"):
             tree["transform"] = p.transform
         else:
-            tree["transform"] = syntax_node.ListNode("fill transform")
+            tree["transform"] = syntax_node.SyntaxNode("fill transform", {})
         return syntax_node.SyntaxNode("cell fill", tree)
 
     @_("index_pair index_pair index_pair")
     def indices(self, p):
-        ret = p[0]
-        for lnode in list(p)[1:]:
-            for node in lnode.nodes:
-                ret.append(node)
-        return ret
+        return syntax_node.SyntaxNode("fill indices", dict(zip("xyz", p)))
 
     @_('numerical_phrase ":" numerical_phrase')
     def index_pair(self, p):
-        ret = syntax_node.ListNode("index list")
-        for node in p:
-            if isinstance(node, str):
-                node = syntax_node.PaddingNode(node)
-            ret.append(node)
-        return ret
+        return syntax_node.SyntaxNode(
+            "index range",
+            {
+                "min": p.numerical_phrase0,
+                "separator": syntax_node.PaddingNode(p[1]),
+                "max": p.numerical_phrase1,
+            },
+        )
 
     @_("lparen_phrase number_sequence rparen_phrase")
     def transform(self, p):
-        ret = syntax_node.ListNode("cell transform")
-        for node in p:
-            if isinstance(node, syntax_node.ListNode):
-                for n in node.nodes:
-                    ret.append(n)
-            else:
-                ret.append(node)
-        return ret
+        return syntax_node.SyntaxNode(
+            "cell transform",
+            {
+                "open": p.lparen_phrase,
+                "data": p.number_sequence,
+                "close": p.rparen_phrase,
+            },
+        )
 
 
 class JitCellParser:

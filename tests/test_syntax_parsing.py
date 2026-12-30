@@ -16,6 +16,7 @@ from montepy.input_parser.input_file import MCNP_InputFile
 from montepy.input_parser.parser_base import MCNP_Parser
 from montepy.input_parser.shortcuts import Shortcuts
 from montepy.input_parser import syntax_node
+from montepy.input_parser.cell_parser import CellParser
 from montepy.particle import Particle
 from montepy.utilities import fortran_float
 from montepy.exceptions import UndefinedBlock
@@ -1946,3 +1947,36 @@ def test_jit_data_parser_asserts_on_unexpected_particle_token():
     tokenizer = inp.tokenize()
     with pytest.raises(AssertionError):
         JitDataParser.parse(tokenizer)
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        "fill=0:1 0:0 0:0 1 2 (1 2 3)",
+        "fill= -1 :1  0:0 0:0 1 2R ( 5 )",
+        "fill=1 (0 0 0)",
+        "*fill=1 (1 2i 4 $ hi\n     )",
+    ],
+)
+def test_fill_lists_hold_only_values_and_shortcuts(fill):
+    line = f"1 0 -1 {fill}"
+    tree = CellParser().parse(Input(line.split("\n"), BlockType.CELL).tokenize())
+    seen = []
+
+    def check(node):
+        if isinstance(node, syntax_node.ListNode):
+            seen.append(node)
+            for item in node.nodes:
+                assert isinstance(
+                    item, (syntax_node.ValueNode, syntax_node.ShortcutNode)
+                )
+        elif isinstance(node, syntax_node.SyntaxNode):
+            for child in node.nodes.values():
+                check(child)
+        elif isinstance(node, syntax_node.ParametersNode):
+            for child in node.nodes.values():
+                check(child)
+
+    check(tree)
+    assert seen
+    assert tree.format() == line

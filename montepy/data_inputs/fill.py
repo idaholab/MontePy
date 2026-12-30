@@ -120,9 +120,9 @@ class Fill(CellModifierInput):
         return syntax_node.SyntaxNode(
             "cell fill",
             {
-                "indices": syntax_node.ListNode("fill indices"),
+                "indices": syntax_node.SyntaxNode("fill indices", {}),
                 "universes": syntax_node.ListNode("fill universes"),
-                "transform": syntax_node.ListNode("fill transform"),
+                "transform": syntax_node.SyntaxNode("fill transform", {}),
             },
         )
 
@@ -167,7 +167,7 @@ class Fill(CellModifierInput):
                     f"Fill cannot have two universes in this format. {data.format()} given"
                 )
         if len(data["transform"]) > 0:
-            trans_data = data["transform"][1:-1]
+            trans_data = data["transform"]["data"]
             if len(trans_data) == 1:
                 try:
                     transform = trans_data[0]
@@ -201,14 +201,8 @@ class Fill(CellModifierInput):
         words = value["data"]["indices"]
         self._min_index = np.zeros((3,), dtype=np.dtype(int))
         self._max_index = np.zeros((3,), dtype=np.dtype(int))
-        limits_iter = (
-            it.islice(words, 0, None, 3),
-            it.islice(words, 1, None, 3),
-            it.islice(words, 2, None, 3),
-        )
-        for axis, min_val, seperator, max_val in zip(
-            Fill.DIMENSIONS.values(), *limits_iter
-        ):
+        for axis, key in zip(Fill.DIMENSIONS.values(), "xyz"):
+            min_val, max_val = words[key]["min"], words[key]["max"]
             for val, limit_holder in zip(
                 (min_val, max_val), (self._min_index, self._max_index)
             ):
@@ -680,21 +674,20 @@ class Fill(CellModifierInput):
         """
         Updates cell fill tree with the new transform data.
         """
-        old_vals = self._tree["data"]["transform"]
+        transform_tree = self._tree["data"]["transform"]
         if self._transform is None and self.old_transform_number is None:
-            old_vals.nodes.clear()
-            new_vals = []
+            transform_tree.nodes.clear()
+            return
         # Update transforms
+        data = transform_tree["data"]
+        if self.hidden_transform:
+            self.transform._update_values()
+            payload = list(self.transform._tree["data"])
         else:
-            if self.hidden_transform:
-                self.transform._update_values()
-                payload = list(self.transform._tree["data"])
-            else:
-                # if started with named transform
-                payload = [self._tree["data"]["transform"][1]]
-                payload[0].value = self.transform.number
-            new_vals = [old_vals[0]] + payload + [old_vals[-1]]
-        self._tree["data"]["transform"].update_with_new_values(new_vals)
+            # if started with named transform
+            payload = [data[0]]
+            payload[0].value = self.transform.number
+        data.update_with_new_values(payload)
 
     def _update_cell_universes(self):
         """
@@ -742,15 +735,18 @@ class Fill(CellModifierInput):
         if not self.multiple_universes:
             base_tree.nodes.clear()
             return
-        # Need (3 dimensions) x (3 nodes [#, :, #]) for all indices
-        if len(base_tree) != 9:
+        if len(base_tree) != 3:
             base_tree.nodes.clear()
             # create blank tree
-            for _ in range(3):
-                base_tree.append(syntax_node.ValueNode(None, int, never_pad=True))
-                base_tree.append(syntax_node.PaddingNode(":"))
-                base_tree.append(syntax_node.ValueNode(None, int))
-        # iterate through starting index of each dimension (3 nodes per dimension)
-        for dimension, base_idx in enumerate(range(0, 8, 3)):
-            base_tree[base_idx].value = self.min_index[dimension]
-            base_tree[base_idx + 2].value = self.max_index[dimension]
+            for key in "xyz":
+                base_tree.nodes[key] = syntax_node.SyntaxNode(
+                    "index range",
+                    {
+                        "min": syntax_node.ValueNode(None, int, never_pad=True),
+                        "separator": syntax_node.PaddingNode(":"),
+                        "max": syntax_node.ValueNode(None, int),
+                    },
+                )
+        for dimension, key in enumerate("xyz"):
+            base_tree[key]["min"].value = self.min_index[dimension]
+            base_tree[key]["max"].value = self.max_index[dimension]
