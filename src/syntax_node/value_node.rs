@@ -246,6 +246,36 @@ impl ValueNode {
         Self::parsed(ValueType::Int(int_value), token, padding, never_pad)
     }
 
+    /// A number read from a file, with whatever padding followed it.
+    ///
+    /// Unlike [`Self::new_as_f64`] given no padding, no space is made up, so the node
+    /// writes what was read. It can still be padded if a later change needs it.
+    pub(crate) fn from_token_f64(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+    ) -> Result<Self, ValueError> {
+        let mut node = Self::new_as_f64(token, padding, true)?;
+        node.never_pad = false;
+        Ok(node)
+    }
+
+    /// The same as [`Self::from_token_f64`], for integers.
+    pub(crate) fn from_token_i64(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+    ) -> Result<Self, ValueError> {
+        let mut node = Self::new_as_i64(token, padding, true)?;
+        node.never_pad = false;
+        Ok(node)
+    }
+
+    /// The same as [`Self::from_token_f64`], for text.
+    pub(crate) fn from_token_str(token: &str, padding: Option<Shared<PaddingNode>>) -> Self {
+        let mut node = Self::new_as_str(token, padding, true);
+        node.never_pad = false;
+        node
+    }
+
     fn parsed(
         value: ValueType,
         token: &str,
@@ -825,6 +855,26 @@ mod test_value_node {
         assert_eq!(node.format(Tolerances::default()).0, "1 ");
         let node = ValueNode::new_as_i64("1", None, true).unwrap();
         assert_eq!(node.format(Tolerances::default()).0, "1");
+    }
+
+    #[test]
+    fn from_token_makes_up_no_padding() {
+        for (node, text) in [
+            (
+                ValueNode::from_token_f64("6.02+23", None).unwrap(),
+                "6.02+23",
+            ),
+            (ValueNode::from_token_i64("1", None).unwrap(), "1"),
+            (ValueNode::from_token_str("mcnp", None), "mcnp"),
+        ] {
+            assert_eq!(node.format(Tolerances::default()).0, text);
+            assert!(!node.never_pad());
+        }
+        let padding = Some(share(PaddingNode::new("  ")));
+        let node = ValueNode::from_token_i64("1", padding).unwrap();
+        assert_eq!(node.format(Tolerances::default()).0, "1  ");
+        assert!(ValueNode::from_token_f64("a", None).is_err());
+        assert!(ValueNode::from_token_i64("1.5", None).is_err());
     }
 
     #[test]
