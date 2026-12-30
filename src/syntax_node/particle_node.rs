@@ -44,6 +44,14 @@ impl ParticleNode {
         self.particles.contains(symbol.to_uppercase().as_str())
     }
 
+    /// Makes these the particles, in this order.
+    pub fn set_particles<'a>(&mut self, symbols: impl IntoIterator<Item = &'a str>) {
+        self.particles = symbols
+            .into_iter()
+            .map(|symbol| symbol.to_uppercase().into())
+            .collect();
+    }
+
     /// Adds a particle at the end, unless it is already there.
     pub fn add(&mut self, symbol: &str) {
         self.particles.insert(symbol.to_uppercase().into());

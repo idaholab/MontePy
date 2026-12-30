@@ -667,7 +667,9 @@ class Fill(CellModifierInput):
 
     def _update_cell_values(self):
         if self._transform and self.transform.is_in_degrees:
-            self._tree["classifier"].modifier = "*"
+            self._tree["classifier"].modifier = syntax_node.ValueNode(
+                "*", str, never_pad=True
+            )
         else:
             self._tree["classifier"].modifier = None
         self._update_cell_transform_values()

@@ -104,7 +104,7 @@ class _DefaultLibraries:
     @args_checked
     def _generate_default_node(key: LibraryType, val: str) -> syntax_node.SyntaxNode:
         classifier = syntax_node.ClassifierNode()
-        classifier.prefix = key.value
+        classifier.prefix = syntax_node.ValueNode(key.value, str, never_pad=True)
         ret = {
             "classifier": classifier,
             "seperator": syntax_node.PaddingNode(" = "),

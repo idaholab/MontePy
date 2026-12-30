@@ -33,7 +33,8 @@ impl ParameterKey {
             return Err(ParameterError::NoClassifier);
         };
         let classifier = classifier.lock().unwrap();
-        let prefix = classifier.prefix().lock().unwrap();
+        let prefix = classifier.prefix().ok_or(ParameterError::NoClassifier)?;
+        let prefix = prefix.lock().unwrap();
         let mut name = prefix.get_value_as_str().unwrap_or_default().to_string();
         if let Some(particles) = classifier.particles() {
             name.push_str(&particles.lock().unwrap().format(Tolerances::default()).0);

@@ -479,6 +479,11 @@ node_class!(ParticleNodeWrap, "ParticleNodeRust", ParticleNode, {
         node.particles().map(str::to_string).collect()
     }
 
+    fn set_particles(&self, symbols: Vec<String>) {
+        let symbols = symbols.iter().map(String::as_str);
+        self.0.lock().unwrap().set_particles(symbols);
+    }
+
     fn add(&self, symbol: &str) {
         self.0.lock().unwrap().add(symbol);
     }
@@ -494,15 +499,16 @@ node_class!(ParticleNodeWrap, "ParticleNodeRust", ParticleNode, {
 
 node_class!(ClassifierNodeWrap, "ClassifierNodeRust", ClassifierNode, {
     #[new]
-    #[pyo3(signature=(prefix, number=None, particles=None, modifier=None, padding=None))]
+    #[pyo3(signature=(prefix=None, number=None, particles=None, modifier=None, padding=None))]
     fn new(
-        prefix: PyRef<'_, ValueNodeWrap>,
+        prefix: Option<PyRef<'_, ValueNodeWrap>>,
         number: Option<PyRef<'_, ValueNodeWrap>>,
         particles: Option<PyRef<'_, ParticleNodeWrap>>,
         modifier: Option<PyRef<'_, ValueNodeWrap>>,
         padding: Option<PyRef<'_, PaddingNodeWrap>>,
     ) -> Self {
-        let mut node = ClassifierNode::new(Arc::clone(&prefix.0));
+        let mut node = ClassifierNode::default();
+        node.set_prefix(value_of(prefix));
         node.set_number(value_of(number));
         node.set_particles(particles.map(|particles| Arc::clone(&particles.0)));
         node.set_modifier(value_of(modifier));
@@ -511,8 +517,33 @@ node_class!(ClassifierNodeWrap, "ClassifierNodeRust", ClassifierNode, {
     }
 
     #[getter]
-    fn prefix(&self) -> ValueNodeWrap {
-        ValueNodeWrap(Arc::clone(self.0.lock().unwrap().prefix()))
+    fn prefix(&self) -> Option<ValueNodeWrap> {
+        self.0.lock().unwrap().prefix().cloned().map(ValueNodeWrap)
+    }
+
+    fn set_prefix(&self, prefix: Option<PyRef<'_, ValueNodeWrap>>) {
+        let prefix = value_of(prefix);
+        self.0.lock().unwrap().set_prefix(prefix);
+    }
+
+    fn set_number(&self, number: Option<PyRef<'_, ValueNodeWrap>>) {
+        let number = value_of(number);
+        self.0.lock().unwrap().set_number(number);
+    }
+
+    fn set_particles(&self, particles: Option<PyRef<'_, ParticleNodeWrap>>) {
+        let particles = particles.map(|particles| Arc::clone(&particles.0));
+        self.0.lock().unwrap().set_particles(particles);
+    }
+
+    fn set_modifier(&self, modifier: Option<PyRef<'_, ValueNodeWrap>>) {
+        let modifier = value_of(modifier);
+        self.0.lock().unwrap().set_modifier(modifier);
+    }
+
+    fn set_padding(&self, padding: Option<PyRef<'_, PaddingNodeWrap>>) {
+        let padding = padding_of(padding);
+        self.0.lock().unwrap().set_padding(padding);
     }
 
     #[getter]

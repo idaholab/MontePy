@@ -2,7 +2,7 @@
 from abc import ABC, abstractmethod
 import re
 import warnings
-import collections
+import collections.abc
 import copy
 import itertools as it
 import enum
@@ -19,6 +19,21 @@ from montepy.geometry_operators import Operator
 from montepy.particle import Particle
 from montepy.utilities import fortran_float
 import montepy.types as ty
+
+
+def _format_rust(node):
+    """Formats a Rust node, warning about each value that no longer fits."""
+    text, expansions = node.format()
+    for og_value, new_value in expansions:
+        warning = LineExpansionWarning("")
+        warning.cause = "value"
+        warning.og_value = og_value
+        warning.new_value = new_value
+        warnings.warn(
+            warning,
+            category=LineExpansionWarning,
+        )
+    return text
 
 
 class SyntaxNodeBase(ABC):
@@ -1314,17 +1329,7 @@ class ValueNode(SyntaxNodeBase):
         return self._rust.value_changed()
 
     def format(self):
-        text, expansions = self._rust.format()
-        for og_value, new_value in expansions:
-            warning = LineExpansionWarning("")
-            warning.cause = "value"
-            warning.og_value = og_value
-            warning.new_value = new_value
-            warnings.warn(
-                warning,
-                category=LineExpansionWarning,
-            )
-        return text
+        return _format_rust(self._rust)
 
     @property
     def comments(self):
@@ -1454,6 +1459,56 @@ class ValueNode(SyntaxNodeBase):
         return self.value == other_val
 
 
+class _ParticleSet(collections.abc.MutableSet):
+    """The particles of a :class:`ParticleNode`, which changes along with this set."""
+
+    def __init__(self, node):
+        self._node = node
+
+    @classmethod
+    def _from_iterable(cls, particles):
+        # the results of set operations are ordinary sets
+        return set(particles)
+
+    def __contains__(self, particle):
+        return isinstance(particle, Particle) and particle in list(self)
+
+    def __iter__(self):
+        return iter([Particle(symbol) for symbol in self._node._rust.particles])
+
+    def __len__(self):
+        return len(self._node._rust.particles)
+
+    def add(self, particle):
+        self._node._rust.add(particle.value.upper())
+
+    def discard(self, particle):
+        if particle in self:
+            self._node._rust.remove(particle.value.upper())
+
+    def copy(self):
+        return set(self)
+
+    def union(self, *others):
+        return set(self).union(*others)
+
+    def intersection(self, *others):
+        return set(self).intersection(*others)
+
+    def difference(self, *others):
+        return set(self).difference(*others)
+
+    def issubset(self, other):
+        return set(self).issubset(other)
+
+    def update(self, *others):
+        for particle in set().union(*others):
+            self.add(particle)
+
+    def __repr__(self):
+        return repr(set(self))
+
+
 class ParticleNode(SyntaxNodeBase):
     """A node to hold particles information in a :class:`~montepy.input_parser.syntax_node.ClassifierNode`.
 
@@ -1465,20 +1520,34 @@ class ParticleNode(SyntaxNodeBase):
         the original token from parsing
     """
 
-    _letter_finder = re.compile(r"([a-zA-Z])")
-
     def __init__(self, name, token):
         super().__init__(name)
         self._nodes = [self]
         self._token = token
-        self._order = []
-        classifier_chunks = token.replace(":", "").split(",")
-        self._particles = set()
-        self._formatter = {"upper": False}
-        for chunk in classifier_chunks:
-            part = Particle(chunk.upper())
-            self._particles.add(part)
-            self._order.append(part)
+        particles = [
+            Particle(chunk.upper()) for chunk in token.replace(":", "").split(",")
+        ]
+        self._rust = _rust.ParticleNodeRust(token)
+        self._replace(particles)
+
+    @property
+    def _particles(self):
+        return _ParticleSet(self)
+
+    def _replace(self, particles):
+        """Makes these the particles, in this order."""
+        self._rust.set_particles([particle.value.upper() for particle in particles])
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_nodes"]
+        state["_rust"] = self._rust.to_json()
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._rust = _rust.ParticleNodeRust.from_json(state["_rust"])
+        self._nodes = [self]
 
     @property
     def token(self):
@@ -1505,10 +1574,11 @@ class ParticleNode(SyntaxNodeBase):
     @particles.setter
     @args_checked
     def particles(self, values: list[Particle] | set[Particle]):
-        if isinstance(values, list):
-            self._order = values
-            values = set(values)
-        self._particles = values
+        if not isinstance(values, list):
+            # keep the order of those already here
+            old = [part for part in self._particles if part in values]
+            values = old + sorted(set(values) - set(old))
+        self._replace(values)
 
     @args_checked
     def add(self, value: Particle):
@@ -1519,7 +1589,6 @@ class ParticleNode(SyntaxNodeBase):
         value : Particle
             the particle to add.
         """
-        self._order.append(value)
         self._particles.add(value)
 
     @args_checked
@@ -1532,49 +1601,14 @@ class ParticleNode(SyntaxNodeBase):
             the particle to remove.
         """
         self._particles.remove(value)
-        self._order.remove(value)
 
     @property
     def _particles_sorted(self):
-        """The particles in this node ordered in a nice-ish way.
-
-        Ordering:
-            1. User input.
-            2. Order of particles appended
-            3. randomly at the end if all else fails.
-
-        Returns
-        -------
-        list
-        """
-        ret = self._order
-        ret_set = set(ret)
-        remainder = self.particles - ret_set
-        extras = ret_set - self.particles
-        for straggler in sorted(remainder):
-            ret.append(straggler)
-        for useless in extras:
-            ret.remove(useless)
-        return ret
+        """The particles, in the order they are written."""
+        return list(self._particles)
 
     def format(self):
-        self._reverse_engineer_format()
-        if self._formatter["upper"]:
-            parts = [p.value.upper() for p in self._particles_sorted]
-        else:
-            parts = [p.value.lower() for p in self._particles_sorted]
-        return f":{','.join(parts)}"
-
-    def _reverse_engineer_format(self):
-        total_match = 0
-        upper_match = 0
-        for match in self._letter_finder.finditer(self._token):
-            if match:
-                if match.group(0).isupper():
-                    upper_match += 1
-                total_match += 1
-        if total_match and upper_match / total_match >= 0.5:
-            self._formatter["upper"] = True
+        return _format_rust(self._rust)
 
     @property
     def comments(self):
@@ -2446,6 +2480,7 @@ class ClassifierNode(SyntaxNodeBase):
     """
 
     def __init__(self):
+        self._rust = _rust.ClassifierNodeRust()
         super().__init__("classifier")
         self._prefix = None
         self._number = None
@@ -2473,6 +2508,7 @@ class ClassifierNode(SyntaxNodeBase):
     def prefix(self, pref):
         self.append(pref)
         self._prefix = pref
+        self._rust.set_prefix(None if pref is None else pref._rust)
 
     @property
     def number(self):
@@ -2489,6 +2525,7 @@ class ClassifierNode(SyntaxNodeBase):
     def number(self, number):
         self.append(number)
         self._number = number
+        self._rust.set_number(None if number is None else number._rust)
 
     @property
     def particles(self):
@@ -2505,6 +2542,7 @@ class ClassifierNode(SyntaxNodeBase):
     def particles(self, part):
         self.append(part)
         self._particles = part
+        self._rust.set_particles(None if part is None else part._rust)
 
     @property
     def modifier(self):
@@ -2524,6 +2562,7 @@ class ClassifierNode(SyntaxNodeBase):
     def modifier(self, mod):
         self.append(mod)
         self._modifier = mod
+        self._rust.set_modifier(None if mod is None else mod._rust)
 
     @property
     def padding(self):
@@ -2543,20 +2582,29 @@ class ClassifierNode(SyntaxNodeBase):
     def padding(self, val):
         self.append(val)
         self._padding = val
+        self._rust.set_padding(None if val is None else val._rust)
 
     def format(self):
-        if self.modifier:
-            ret = self.modifier.format()
-        else:
-            ret = ""
-        ret += self.prefix.format()
-        if self.number:
-            ret += self.number.format()
-        if self.particles:
-            ret += self.particles.format()
-        if self.padding:
-            ret += self.padding.format()
-        return ret
+        return _format_rust(self._rust)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_rust"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        # hold the same Rust nodes as the children do
+        parts = (
+            self._prefix,
+            self._number,
+            self._particles,
+            self._modifier,
+            self._padding,
+        )
+        self._rust = _rust.ClassifierNodeRust(
+            *(None if part is None else part._rust for part in parts)
+        )
 
     def __str__(self):
         return self.format()

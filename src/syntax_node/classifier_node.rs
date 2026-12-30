@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 
 /// The parts of a classifier, in the order they are written. None of the values
 /// have padding of their own.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ClassifierNode {
     modifier: Option<Shared<ValueNode>>,
-    prefix: Shared<ValueNode>,
+    /// `None` only while the classifier is being built.
+    prefix: Option<Shared<ValueNode>>,
     number: Option<Shared<ValueNode>>,
     particles: Option<Shared<ParticleNode>>,
     padding: Option<Shared<PaddingNode>>,
@@ -22,16 +23,17 @@ impl ClassifierNode {
     /// A classifier with only a prefix.
     pub fn new(prefix: Shared<ValueNode>) -> Self {
         Self {
-            modifier: None,
-            prefix,
-            number: None,
-            particles: None,
-            padding: None,
+            prefix: Some(prefix),
+            ..Self::default()
         }
     }
 
-    pub fn prefix(&self) -> &Shared<ValueNode> {
-        &self.prefix
+    pub fn prefix(&self) -> Option<&Shared<ValueNode>> {
+        self.prefix.as_ref()
+    }
+
+    pub fn set_prefix(&mut self, prefix: Option<Shared<ValueNode>>) {
+        self.prefix = prefix;
     }
 
     /// The `*` or `+` before the prefix.
@@ -78,7 +80,7 @@ impl Node for ClassifierNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let values = [&self.modifier, &Some(self.prefix.clone()), &self.number];
+        let values = [&self.modifier, &self.prefix, &self.number];
         for value in values.into_iter().flatten() {
             value
                 .lock()
