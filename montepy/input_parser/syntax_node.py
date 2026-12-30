@@ -13,6 +13,7 @@ from montepy import input_parser
 from montepy import constants
 from montepy.constants import rel_tol, abs_tol
 from montepy.exceptions import *
+from montepy.input_parser.monteparser import syntax_node as _rust
 from montepy.input_parser.shortcuts import Shortcuts
 from montepy.geometry_operators import Operator
 from montepy.particle import Particle
@@ -625,9 +626,35 @@ class PaddingNode(SyntaxNodeBase):
     """
 
     def __init__(self, token=None, is_comment=False):
+        self._rust = _rust.PaddingNodeRust()
         super().__init__("padding")
         if token is not None:
             self.append(token, is_comment)
+
+    @property
+    def _nodes(self):
+        """The elements, as a new list. Assign to it to change the padding."""
+        return [
+            element if isinstance(element, str) else CommentNode._wrap(element)
+            for element in self._rust.elements()
+        ]
+
+    @_nodes.setter
+    def _nodes(self, elements):
+        lines = []
+        for element in elements:
+            if isinstance(element, CommentNode):
+                lines.extend(element._rust)
+            else:
+                lines.append(element)
+        self._rust.set_elements(lines)
+
+    def __getstate__(self):
+        return {"_name": self._name, "_rust": self._rust.to_json()}
+
+    def __setstate__(self, state):
+        self._name = state["_name"]
+        self._rust = _rust.PaddingNodeRust.from_json(state["_rust"])
 
     def __str__(self):
         return f"<Padding, {self._nodes}>"
@@ -706,7 +733,7 @@ class PaddingNode(SyntaxNodeBase):
         if is_comment and not isinstance(val, CommentNode):
             val = CommentNode(val)
         if isinstance(val, CommentNode):
-            self.nodes.append(val)
+            self._nodes += [val]
             return
         parts = val.split("\n")
         if len(parts) > 1:
@@ -714,11 +741,11 @@ class PaddingNode(SyntaxNodeBase):
                 if part:
                     self._nodes += [part, "\n"]
                 else:
-                    self._nodes.append("\n")
+                    self._nodes += ["\n"]
             if parts[-1]:
-                self._nodes.append(parts[-1])
+                self._nodes += [parts[-1]]
         else:
-            self._nodes.append(val)
+            self._nodes += [val]
 
     def format(self):
         ret = ""
@@ -758,7 +785,7 @@ class PaddingNode(SyntaxNodeBase):
     def _delete_trailing_comment(self):
         i = self._get_first_comment()
         if i is not None:
-            del self._nodes[i:]
+            self._nodes = self.nodes[:i]
 
     def _grab_beginning_comment(self, extra_padding):
         """Consumes the provided comment, and moves it to the beginning of this node.
@@ -853,45 +880,52 @@ class CommentNode(SyntaxNodeBase):
     )
     """A re matcher to confirm this is a C style comment."""
 
-    def __init__(self, input):
+    def __init__(self, input: str):
+        self._rust = []
         super().__init__("comment")
-        is_dollar, node = self._convert_to_node(input)
-        self._is_dollar = is_dollar
-        self._nodes = [node]
+        line = _rust.CommentNodeRust(input)
+        self._rust = [line]
+        self._is_dollar = line.is_dollar
 
-    def _convert_to_node(self, token):
-        """Converts the token to a Syntax Node to store.
+    @classmethod
+    def _wrap(cls, line):
+        """The Python object for a comment already held by some padding."""
+        ret = cls.__new__(cls)
+        ret._name = "comment"
+        ret._rust = [line]
+        ret._is_dollar = line.is_dollar
+        return ret
 
-        Parameters
-        ----------
-        token : str
-            the token to convert.
-
-        Returns
-        -------
-        SyntaxNode
-            the SyntaxNode of the Comment.
-        """
-        if match := self._MATCHER.match(token):
-            start = match["delim"]
-            comment_line = match["contents"]
-            is_dollar = "$" in start
-        else:
-            start = token
-            comment_line = ""
-            is_dollar = "$" in start
-        return (
-            is_dollar,
+    @property
+    def _nodes(self):
+        """A view of each line's delimiter and text. Changing it does nothing."""
+        return [
             SyntaxNode(
                 "comment",
                 {
-                    "delimiter": ValueNode(start, str),
-                    "data": ValueNode(comment_line, str),
+                    "delimiter": ValueNode(
+                        str(line)[: -len(line.contents) or None], str
+                    ),
+                    "data": ValueNode(line.contents, str),
                 },
-            ),
-        )
+            )
+            for line in self._rust
+        ]
 
-    def append(self, token):
+    @_nodes.setter
+    def _nodes(self, _):
+        # the base class starts every node with an empty list
+        pass
+
+    def __getstate__(self):
+        return [str(line) for line in self._rust]
+
+    def __setstate__(self, state):
+        self._name = "comment"
+        self._rust = [_rust.CommentNodeRust(line) for line in state]
+        self._is_dollar = self._rust[0].is_dollar
+
+    def append(self, token: str):
         """Append the comment token to this node.
 
         Parameters
@@ -899,12 +933,12 @@ class CommentNode(SyntaxNodeBase):
         token : str
             the comment token
         """
-        is_dollar, node = self._convert_to_node(token)
-        if is_dollar or self._is_dollar:
+        line = _rust.CommentNodeRust(token)
+        if line.is_dollar or self._is_dollar:
             raise TypeError(
                 f"Cannot append multiple comments to a dollar comment. {token} given."
             )
-        self._nodes.append(node)
+        self._rust.append(line)
 
     @property
     def is_dollar(self):
@@ -926,13 +960,10 @@ class CommentNode(SyntaxNodeBase):
         str
             String of the contents
         """
-        return "\n".join([node["data"].value for node in self.nodes])
+        return "\n".join([line.contents for line in self._rust])
 
     def format(self):
-        ret = ""
-        for node in self.nodes:
-            ret += node.format()
-        return ret
+        return "".join(str(line) for line in self._rust)
 
     @property
     def comments(self):
@@ -945,10 +976,7 @@ class CommentNode(SyntaxNodeBase):
         return str(self)
 
     def __repr__(self):
-        ret = f"COMMENT: "
-        for node in self.nodes:
-            ret += node.format()
-        return ret
+        return f"COMMENT: {self.format()}"
 
     def __eq__(self, other):
         return str(self) == str(other)

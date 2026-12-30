@@ -545,7 +545,8 @@ class HalfSpace:
             for n in operator_node.nodes
         ]
         if new_symbol == "#":
-            operator_node._nodes[-1] = operator_node.nodes[-1][:-1] + "#"
+            nodes = operator_node.nodes
+            operator_node._nodes = nodes[:-1] + [nodes[-1][:-1] + "#"]
         elif new_symbol == ":":
             output = operator_node.format()
             midpoint = len(output) // 2
@@ -555,7 +556,9 @@ class HalfSpace:
                     break
                 total_len += len(node)
             index = midpoint - total_len
-            operator_node._nodes[i] = node[:index] + ":" + node[index + 1 :]
+            nodes = operator_node.nodes
+            nodes[i] = node[:index] + ":" + node[index + 1 :]
+            operator_node._nodes = nodes
 
     @args_checked
     def __iand__(self, other: HalfSpace):

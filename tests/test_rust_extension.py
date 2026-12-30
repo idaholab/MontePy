@@ -1,9 +1,12 @@
 # Copyright 2026, Battelle Energy Alliance, LLC All Rights Reserved.
+import copy
 from importlib import metadata
+import pickle
 
 import pytest
 
 from montepy.input_parser.monteparser import syntax_node
+from montepy.input_parser.syntax_node import CommentNode, PaddingNode
 
 
 def test_rust_extension_loads():
@@ -166,3 +169,18 @@ def test_lattice_wrapper():
         punctuation("]"),
     )
     assert lattice.format()[0].split() == ["5", "[1", "2", ",0:3", "]"]
+
+
+@pytest.mark.parametrize(
+    "copier", [copy.deepcopy, lambda x: pickle.loads(pickle.dumps(x))]
+)
+def test_python_padding_copies_are_independent(copier):
+    padding = PaddingNode(" ")
+    padding.append("$ hi", True)
+    comment = CommentNode("c one")
+    comment.append("c two")
+    new_padding, new_comment = copier((padding, comment))
+    assert new_padding.format() == " $ hi"
+    assert new_comment.contents == "one\ntwo"
+    new_padding.append("\n")
+    assert padding.format() == " $ hi"

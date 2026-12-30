@@ -11,7 +11,7 @@ use crate::syntax_node::list_node::{
     NumberKind, PathLevel, ShortcutKind, ShortcutNode,
 };
 use crate::syntax_node::materials_node::{MaterialEntry, MaterialsNode};
-use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::parameters_node::{ParameterKey, ParametersNode};
 use crate::syntax_node::particle_node::ParticleNode;
 use crate::syntax_node::syntax_node::{
@@ -86,6 +86,11 @@ pub struct CommentWrap(pub(crate) Shared<CommentNode>);
 
 #[pymethods]
 impl CommentWrap {
+    #[new]
+    fn new(token: &str) -> Self {
+        Self(share(CommentNode::new(token)))
+    }
+
     #[getter]
     fn contents(&self) -> String {
         self.0.lock().unwrap().contents().to_string()
@@ -309,6 +314,41 @@ node_class!(PaddingNodeWrap, "PaddingNodeRust", PaddingNode, {
 
     fn append_comment(&self, text: &str) {
         self.0.lock().unwrap().append_comment(text);
+    }
+
+    /// Each element, as its text or its comment.
+    fn elements(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
+        let elements = self.0.lock().unwrap().elements().to_vec();
+        elements
+            .into_iter()
+            .map(|element| {
+                Ok(match element {
+                    PaddingElement::Space(text) | PaddingElement::Text(text) => {
+                        PyString::new(py, &text).into_any().unbind()
+                    }
+                    PaddingElement::NewLine => PyString::new(py, "\n").into_any().unbind(),
+                    PaddingElement::Comment(comment) => {
+                        Py::new(py, CommentWrap(comment))?.into_any()
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// Replaces the elements. Each is text, kept as it is, or a comment.
+    fn set_elements(&self, elements: Vec<Bound<'_, PyAny>>) -> PyResult<()> {
+        let elements = elements
+            .iter()
+            .map(|element| {
+                if let Ok(comment) = element.cast::<CommentWrap>() {
+                    Ok(PaddingElement::Comment(Arc::clone(&comment.borrow().0)))
+                } else {
+                    Ok(PaddingElement::from_text(&element.extract::<String>()?))
+                }
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        self.0.lock().unwrap().set_elements(elements);
+        Ok(())
     }
 
     fn __len__(&self) -> usize {

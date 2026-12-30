@@ -101,6 +101,15 @@ pub enum PaddingElement {
 }
 
 impl PaddingElement {
+    /// A newline on its own, or text without one.
+    pub(crate) fn from_text(text: &str) -> Self {
+        if text == "\n" {
+            Self::NewLine
+        } else {
+            Self::from_line(text)
+        }
+    }
+
     /// Classifies text that has no newline in it.
     fn from_line(line: &str) -> Self {
         if line.trim().is_empty() {
@@ -178,6 +187,11 @@ impl PaddingNode {
     /// Moves all of `other`'s elements to the end of this node.
     pub fn extend(&mut self, other: PaddingNode) {
         self.nodes.extend(other.nodes);
+    }
+
+    /// Replaces every element.
+    pub fn set_elements(&mut self, elements: Vec<PaddingElement>) {
+        self.nodes = elements;
     }
 
     pub fn elements(&self) -> &[PaddingElement] {
