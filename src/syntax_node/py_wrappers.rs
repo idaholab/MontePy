@@ -7,7 +7,8 @@
 use crate::syntax_node::classifier_node::ClassifierNode;
 use crate::syntax_node::geometry_tree::{GeometryChild, GeometryTree, Operator};
 use crate::syntax_node::list_node::{
-    GroupNode, LatticeNode, ListItem, ListNode, NumberKind, ShortcutKind, ShortcutNode,
+    GroupNode, LatticeCell, LatticeElement, LatticeIndex, LatticeNode, ListItem, ListNode,
+    NumberKind, PathLevel, ShortcutKind, ShortcutNode,
 };
 use crate::syntax_node::materials_node::{MaterialEntry, MaterialsNode};
 use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
@@ -141,6 +142,27 @@ fn from_python(object: &Bound<'_, PyAny>) -> PyResult<SyntaxNodeEnum> {
         MaterialsNodeWrap => Materials
     );
     Err(PyTypeError::new_err("not a syntax node"))
+}
+
+fn share_of(node: PyRef<'_, ValueNodeWrap>) -> Shared<ValueNode> {
+    Arc::clone(&node.0)
+}
+
+/// An index of a lattice: a value, or `(start, separator, end)`.
+fn lattice_index(object: &Bound<'_, PyAny>) -> PyResult<LatticeIndex> {
+    if let Ok(node) = object.cast::<ValueNodeWrap>() {
+        return Ok(LatticeIndex::Single(share_of(node.borrow())));
+    }
+    let (start, sep, end): (
+        PyRef<'_, ValueNodeWrap>,
+        PyRef<'_, ValueNodeWrap>,
+        PyRef<'_, ValueNodeWrap>,
+    ) = object.extract()?;
+    Ok(LatticeIndex::Range {
+        start: share_of(start),
+        sep: share_of(sep),
+        end: share_of(end),
+    })
 }
 
 fn padding_of(padding: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
@@ -524,7 +546,8 @@ node_class!(ListNodeWrap, "ListNodeRust", ListNode, {
         } else if let Ok(node) = item.cast::<ShortcutNodeWrap>() {
             ListItem::Shortcut(Arc::clone(&node.borrow().0))
         } else if let Ok(node) = item.cast::<GroupNodeWrap>() {
-            ListItem::Group(Arc::clone(&node.borrow().0))
+            let group = Arc::clone(&node.borrow().0);
+            ListItem::Group(group)
         } else if let Ok(node) = item.cast::<LatticeNodeWrap>() {
             ListItem::Lattice(Arc::clone(&node.borrow().0))
         } else {
@@ -631,9 +654,81 @@ node_class!(ShortcutNodeWrap, "ShortcutNodeRust", ShortcutNode, {
     }
 });
 
-node_class!(GroupNodeWrap, "GroupNodeRust", GroupNode, {});
+node_class!(GroupNodeWrap, "GroupNodeRust", GroupNode, {
+    /// Entries that share one bin.
+    #[staticmethod]
+    fn union(
+        open: PyRef<'_, ValueNodeWrap>,
+        body: PyRef<'_, ListNodeWrap>,
+        close: PyRef<'_, ValueNodeWrap>,
+    ) -> Self {
+        let body = Arc::clone(&body.0);
+        Self(share(GroupNode::new_union(
+            share_of(open),
+            body,
+            share_of(close),
+        )))
+    }
 
-node_class!(LatticeNodeWrap, "LatticeNodeRust", LatticeNode, {});
+    /// A `<` chain. Each level is its list and the `<` after it, if any.
+    #[staticmethod]
+    fn path(
+        open: PyRef<'_, ValueNodeWrap>,
+        levels: Vec<(PyRef<'_, ListNodeWrap>, Option<PyRef<'_, ValueNodeWrap>>)>,
+        close: PyRef<'_, ValueNodeWrap>,
+    ) -> Self {
+        let levels = levels
+            .into_iter()
+            .map(|(list, sep)| PathLevel::new(Arc::clone(&list.0), value_of(sep)))
+            .collect();
+        Self(share(GroupNode::new_path(
+            share_of(open),
+            levels,
+            share_of(close),
+        )))
+    }
+
+    /// Every value, including those of nested groups.
+    fn values(&self) -> Vec<ValueNodeWrap> {
+        let values = self.0.lock().unwrap().all_values();
+        values.into_iter().map(ValueNodeWrap).collect()
+    }
+});
+
+node_class!(LatticeNodeWrap, "LatticeNodeRust", LatticeNode, {
+    /// `cell` is a value or a shortcut. Each element is its indices and the comma
+    /// after it, if any.
+    #[new]
+    fn new(
+        cell: &Bound<'_, PyAny>,
+        open: PyRef<'_, ValueNodeWrap>,
+        elements: Vec<(Vec<Bound<'_, PyAny>>, Option<PyRef<'_, ValueNodeWrap>>)>,
+        close: PyRef<'_, ValueNodeWrap>,
+    ) -> PyResult<Self> {
+        let cell = if let Ok(node) = cell.cast::<ValueNodeWrap>() {
+            LatticeCell::Value(share_of(node.borrow()))
+        } else if let Ok(node) = cell.cast::<ShortcutNodeWrap>() {
+            LatticeCell::Shortcut(Arc::clone(&node.borrow().0))
+        } else {
+            return Err(PyTypeError::new_err(
+                "a lattice cell is a value or a shortcut",
+            ));
+        };
+        let elements = elements
+            .into_iter()
+            .map(|(indices, comma)| {
+                let indices = indices.iter().map(lattice_index).collect::<PyResult<_>>()?;
+                Ok(LatticeElement::new(indices, value_of(comma)))
+            })
+            .collect::<PyResult<_>>()?;
+        Ok(Self(share(LatticeNode::new(
+            cell,
+            share_of(open),
+            elements,
+            share_of(close),
+        ))))
+    }
+});
 
 /// The operators are named as the values of Python's `Operator`.
 const OPERATORS: [(&str, Operator); 5] = [
@@ -690,6 +785,7 @@ node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
 
     fn __setitem__(&self, key: &str, node: &Bound<'_, PyAny>) -> PyResult<()> {
         let child = geometry_child(node)?;
+        if let GeometryChild::Tree(tree) = &child {}
         self.0.lock().unwrap().insert(key, child);
         Ok(())
     }

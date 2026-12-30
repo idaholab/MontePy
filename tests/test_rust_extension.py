@@ -123,3 +123,46 @@ def test_comment_wrapper():
     (comment,) = node.comments()
     assert comment.is_dollar
     assert comment.contents == "hi"
+
+
+def punctuation(text):
+    return syntax_node.ValueNodeRust(text, str, never_pad=True)
+
+
+def number_list(*tokens):
+    numbers = syntax_node.ListNodeRust()
+    for token in tokens:
+        numbers.append(value(token))
+    return numbers
+
+
+def union(body):
+    return syntax_node.GroupNodeRust.union(punctuation("("), body, punctuation(")"))
+
+
+def test_group_wrappers():
+    group = union(number_list("1", "2"))
+    assert group.format()[0] == "(1 2 )"
+    assert [node.value for node in group.values()] == [1, 2]
+    path = syntax_node.GroupNodeRust.path(
+        punctuation("("),
+        [(number_list("1"), punctuation("<")), (number_list("2"), None)],
+        punctuation(")"),
+    )
+    assert path.format()[0] == "(1 <2 )"
+    outer = number_list("3")
+    outer.append(path)
+    assert outer.format()[0] == "3 (1 <2 )"
+
+
+def test_lattice_wrapper():
+    lattice = syntax_node.LatticeNodeRust(
+        value("5"),
+        punctuation("["),
+        [
+            ([value("1"), value("2")], punctuation(",")),
+            ([(value("0", padding=""), punctuation(":"), value("3"))], None),
+        ],
+        punctuation("]"),
+    )
+    assert lattice.format()[0].split() == ["5", "[1", "2", ",0:3", "]"]
