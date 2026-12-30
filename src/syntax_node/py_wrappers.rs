@@ -489,7 +489,7 @@ node_class!(PaddingNodeWrap, "PaddingNodeRust", PaddingNode, {
 
     /// Adds text that isn't a comment.
     fn append(&self, text: &str) {
-        self.0.lock().unwrap().append(text);
+        self.0.lock().unwrap().append_text(text);
     }
 
     fn append_comment(&self, text: &str) {

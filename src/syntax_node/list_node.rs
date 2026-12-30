@@ -2559,7 +2559,7 @@ mod test {
     fn commented_value(value: f64) -> Shared<ValueNode> {
         let mut padding = PaddingNode::new(" ");
         padding.append_comment("$ hi");
-        padding.append("\n     ");
+        padding.append_text("\n     ");
         let token = value.to_string();
         share(ValueNode::new_as_f64(&token, Some(share(padding)), false).unwrap())
     }

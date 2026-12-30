@@ -3,8 +3,10 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
 use crate::syntax_node::output::Output;
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances, share};
+
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
@@ -36,6 +38,13 @@ impl CommentNode {
         };
         Self {
             delimiter: delimiter.into(),
+            data: data.into(),
+        }
+    }
+
+    pub fn parsed((delimeter, data): (&str, &str)) -> Self {
+        Self {
+            delimiter: delimeter.into(),
             data: data.into(),
         }
     }
@@ -119,6 +128,10 @@ impl PaddingElement {
         }
     }
 
+    pub(crate) fn from_comment(comment: CommentNode) -> Self {
+        Self::Comment(share(comment))
+    }
+
     /// The element's text, or `None` for a comment.
     fn text(&self) -> Option<&str> {
         match self {
@@ -149,12 +162,22 @@ impl PaddingNode {
     /// Padding made from the given text.
     pub fn new(text: &str) -> Self {
         let mut padding = Self::default();
-        padding.append(text);
+        padding.append_text(text);
         padding
     }
 
+    pub fn with_capacity(size: usize) -> Self {
+        Self {
+            nodes: Vec::<PaddingElement>::with_capacity(size),
+        }
+    }
+
+    pub fn append(&mut self, elem: PaddingElement) {
+        self.nodes.push(elem)
+    }
+
     /// Adds text that isn't a comment, giving each newline its own element.
-    pub fn append(&mut self, text: &str) {
+    pub fn append_text(&mut self, text: &str) {
         if !text.contains('\n') {
             self.nodes.push(PaddingElement::from_line(text));
             return;
@@ -179,7 +202,7 @@ impl PaddingNode {
     /// Adds a comment that has lost its place.
     pub(crate) fn push_moved_comment(&mut self, comment: Shared<CommentNode>) {
         if !matches!(self.nodes.last(), Some(PaddingElement::Space(_))) {
-            self.append(" ");
+            self.append_text(" ");
         }
         self.nodes.push(PaddingElement::Comment(comment));
     }
@@ -337,7 +360,7 @@ mod test {
     fn append_splits_on_newlines() {
         let mut padding = PaddingNode::new(" ");
         for (text, length) in [("\n", 2), (" ", 3), (" \n", 5)] {
-            padding.append(text);
+            padding.append_text(text);
             assert_eq!(padding.len(), length);
         }
         padding.append_comment("$ hi");
@@ -372,7 +395,7 @@ mod test {
         assert_eq!(padding.is_space(0), Some(false));
         assert_eq!(padding.is_space(5), None);
         assert!(!padding.has_space());
-        padding.append("    ");
+        padding.append_text("    ");
         assert!(padding.has_space());
     }
 
@@ -400,9 +423,9 @@ mod test {
         let mut padding = PaddingNode::new(" ");
         padding.append_comment("$ keep");
         assert!(padding.trailing_comment().is_none());
-        padding.append("\n");
+        padding.append_text("\n");
         padding.append_comment("c drop");
-        padding.append("\n");
+        padding.append_text("\n");
         assert_eq!(
             padding.trailing_comment().map(|elements| elements.len()),
             Some(2)
@@ -416,7 +439,7 @@ mod test {
     fn grab_beginning_comment() {
         let mut extra = PaddingNode::default();
         extra.append_comment("c hi");
-        extra.append("\n");
+        extra.append_text("\n");
         extra.append_comment("c foo");
         let mut padding = PaddingNode::new(" ");
         padding.grab_beginning_comment(extra.elements().to_vec());
@@ -430,9 +453,9 @@ mod test {
         assert!(!padding.has_graveyard_comment());
         padding.append_comment("$ test");
         assert!(padding.has_graveyard_comment());
-        padding.append(" ");
+        padding.append_text(" ");
         assert!(padding.has_graveyard_comment());
-        padding.append("\n");
+        padding.append_text("\n");
         assert!(!padding.has_graveyard_comment());
 
         let mut lone = PaddingNode::default();

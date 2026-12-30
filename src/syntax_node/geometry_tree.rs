@@ -719,7 +719,7 @@ mod test {
         let (mut tree, leaves) = interpolate();
         let mut note = PaddingNode::new(" ");
         note.append_comment("$ note");
-        note.append("\n     ");
+        note.append_text("\n     ");
         tree.shortcuts[0]
             .lock()
             .unwrap()
@@ -743,7 +743,7 @@ mod test {
         let (tree, leaves) = interpolate();
         let mut padding = PaddingNode::new(" ");
         padding.append_comment("$ middle");
-        padding.append("\n     ");
+        padding.append_text("\n     ");
         let mut commented = ValueNode::new_as_i64("2", Some(share(padding)), false).unwrap();
         commented.convert_to_int().unwrap();
         let commented = share(commented);
@@ -761,7 +761,7 @@ mod test {
         let (tree, leaves) = interpolate();
         let mut padding = PaddingNode::new(" ");
         padding.append_comment("$ hi");
-        padding.append("\n     ");
+        padding.append_text("\n     ");
         let mut commented = self::tree(&leaves, &[AND; 3]);
         commented.insert("operator", GeometryChild::Padding(share(padding)));
         commented.shortcuts = tree.shortcuts.clone();

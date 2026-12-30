@@ -1100,7 +1100,7 @@ mod test_format {
     fn padding(parts: &[&str]) -> Shared<PaddingNode> {
         let mut padding = PaddingNode::new(parts[0]);
         for part in &parts[1..] {
-            padding.append(part);
+            padding.append_text(part);
         }
         share(padding)
     }

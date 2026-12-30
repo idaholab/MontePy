@@ -452,7 +452,7 @@ mod test {
             .map(|_| {
                 let mut padding = PaddingNode::new(" ");
                 padding.append_comment("$ hi");
-                padding.append("\n");
+                padding.append_text("\n");
                 ValueNode::new_as_f64("1.50", Some(share(padding)), false)
                     .unwrap()
                     .into()
@@ -490,9 +490,9 @@ mod test {
         let padding = |dollar: &str, c_line: &str| {
             let mut padding = PaddingNode::new(" ");
             padding.append_comment(dollar);
-            padding.append("\n");
+            padding.append_text("\n");
             padding.append_comment(c_line);
-            padding.append("\n");
+            padding.append_text("\n");
             share(padding)
         };
         let value = |text: &str, pad| {
