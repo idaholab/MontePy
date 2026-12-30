@@ -292,13 +292,15 @@ impl PaddingNode {
     }
 }
 
-impl Accumulate<PaddingElement> for PaddingNode {
+impl Accumulate<Option<PaddingElement>> for PaddingNode {
     fn initial(capacity: Option<usize>) -> Self {
         Self::with_capacity(capacity.unwrap_or(0))
     }
 
-    fn accumulate(&mut self, acc: PaddingElement) {
-        self.append(acc);
+    fn accumulate(&mut self, acc: Option<PaddingElement>) {
+        if let Some(node) = acc {
+            self.append(node);
+        }
     }
 }
 impl PartialEq<str> for PaddingNode {

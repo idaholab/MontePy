@@ -49,40 +49,76 @@ fn comment<'s>(input: &'s mut str) -> Result<CommentNode> {
 }
 */
 
-trait Padding<'s> {
-    fn padding(input: &mut &'s str) -> Option<PaddingNode>;
+/// What a parse keeps from padding. `None` drops that piece.
+trait Padding {
+    fn make_whitespace(input: &str) -> Option<PaddingElement>;
+    fn make_comment(input: (&str, &str)) -> Option<PaddingElement>;
 }
 
-fn dollar_comment<'s>(input: &mut &'s str) -> Result<CommentNode> {
+/// Keeps everything, so the input can be written back out.
+struct Cst;
+
+impl Padding for Cst {
+    fn make_whitespace(input: &str) -> Option<PaddingElement> {
+        Some(PaddingElement::from_text(input))
+    }
+    fn make_comment(input: (&str, &str)) -> Option<PaddingElement> {
+        Some(PaddingElement::from_comment(CommentNode::parsed(input)))
+    }
+}
+
+/// Keeps only the comments.
+struct Ast;
+
+impl Padding for Ast {
+    fn make_whitespace(_input: &str) -> Option<PaddingElement> {
+        None
+    }
+    fn make_comment(input: (&str, &str)) -> Option<PaddingElement> {
+        None
+    }
+}
+
+struct AstComment;
+
+impl Padding for Ast {
+    fn make_whitespace(_input: &str) -> Option<PaddingElement> {
+        None
+    }
+    fn make_comment(input: (&str, &str)) -> Option<PaddingElement> {
+        Cst::make_comment(input)
+    }
+}
+
+fn dollar_comment<P: Padding>(input: &mut &str) -> Result<Option<PaddingElement>> {
     ((literal("$"), opt(" ")).take(), take_till(0.., '\n'))
-        .map(CommentNode::parsed)
+        .map(P::make_comment)
         .parse_next(input)
 }
 
-/// Parses padding: either an inline `$` comment running to the end of the line,
-/// or a run of whitespace. Returns the consumed text.
-fn padding<'s>(input: &mut &'s str) -> Result<PaddingNode> {
+/// Parses padding: a run of inline `$` comments, whitespace and newlines.
+fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
     // TODO how to c comment
-    // TODO allow for AST to drop spaces
     repeat(
         1..,
         alt((
-            dollar_comment.map(PaddingElement::from_comment),
-            alt((space1.take(), newline.take())).map(PaddingElement::from_text),
+            dollar_comment::<P>,
+            alt((space1.take(), newline.take())).map(P::make_whitespace),
         )),
     )
+    .map(|node: PaddingNode| (!node.is_empty()).then_some(node))
     .parse_next(input)
 }
-/*
-fn number_phrase<'s>(input: &mut &'s str) -> Result<&'s str> {
+
+/// A number and any padding after it. Returns the consumed text.
+fn number_phrase<'s, P: Padding>(input: &mut &'s str) -> Result<&'s str> {
     (
         float::<_, f64, _>,
-        repeat::<_, _, Vec<&str>, _, _>(0.., padding),
+        repeat::<_, _, (), _, _>(0.., padding::<P>),
     )
         .take()
         .parse_next(input)
 }
-*/
 
 #[cfg(test)]
 mod test {
@@ -90,25 +126,27 @@ mod test {
 
     #[test]
     fn test_padding() {
-        assert_eq!(padding.parse_next(&mut "$ hi this\n"), Ok("$ hi this"));
-        assert_eq!(padding.parse_next(&mut "$ hi this"), Ok("$ hi this"));
-        assert_eq!(padding.parse_next(&mut "    "), Ok("    "));
-        assert_eq!(padding.parse_next(&mut "    123"), Ok("    "));
-        assert!(padding.parse_next(&mut "124  ").is_err());
+        for text in ["$ hi this\n", "$ hi this", "    "] {
+            let node = padding::<Cst>.parse_next(&mut &*text).unwrap();
+            assert!(node == *text, "{text:?}");
+        }
+        let mut input = "    123";
+        assert!(padding::<Cst>.parse_next(&mut input).unwrap() == *"    ");
+        assert_eq!(input, "123");
+        assert!(padding::<Cst>.parse_next(&mut "124  ").is_err());
+    }
+
+    #[test]
+    fn test_padding_ast() {
+        let node = padding::<Ast>.parse_next(&mut "  $ hi\n  ").unwrap();
+        assert!(node == *"$ hi");
     }
 
     #[test]
     fn test_number() {
-        assert_eq!(number_phrase.parse_next(&mut "1.23"), Ok("1.23"));
-        assert_eq!(
-            number_phrase.parse_next(&mut "1.23 $ hi this\n"),
-            Ok("1.23 $ hi this")
-        );
-        assert_eq!(number_phrase.parse_next(&mut "6.02e23"), Ok("6.02e23"));
-        assert_eq!(
-            number_phrase.parse_next(&mut "-6.02e+23 $hi"),
-            Ok("-6.02e+23 $hi")
-        );
-        assert!(padding.parse_next(&mut "foo").is_err());
+        for text in ["1.23", "1.23 $ hi this\n", "6.02e23", "-6.02e+23 $hi"] {
+            assert_eq!(number_phrase::<Cst>.parse_next(&mut &*text), Ok(text));
+        }
+        assert!(number_phrase::<Cst>.parse_next(&mut "foo").is_err());
     }
 }
