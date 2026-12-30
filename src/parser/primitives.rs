@@ -8,9 +8,10 @@ use std::marker::PhantomData;
 
 use winnow::Parser;
 use winnow::Result;
-use winnow::ascii::{Caseless, float, newline, space1};
-use winnow::combinator::{alt, opt, peek, repeat, terminated};
-use winnow::token::{any, literal, take_till};
+use winnow::stream::Accumulate;
+use winnow::ascii::{Caseless, float, space1};
+use winnow::combinator::{alt, eof, opt, peek, repeat, terminated};
+use winnow::token::{any, literal, take_till, take_while};
 
 struct Token<'s, T> {
     text: &'s str,
@@ -27,28 +28,6 @@ impl<'s, T> From<(&'s str, Option<Shared<PaddingNode>>)> for Token<'s, T> {
         }
     }
 }
-/* Garbage, but reference
-fn comment<'s>(input: &'s mut str) -> Result<CommentNode> {
-    alt(
-        // dollar comment
-        (literal("$"), take_till(0.., '\n')),
-        (
-            // c style comment
-            (
-                // delimiter
-                "\n",
-                (repeat(0..BLANK_SPACE_CONTINUE, literal(' '))),
-                alt(terimnated(caseless("c"), peek("\n")), caseless("c ")),
-            )
-                .take(),
-            take_till(0.., '\n'),
-        ),
-    )
-    .parse_next(input)
-    .try_map(PaddingNode::new)?
-}
-*/
-
 /// What a parse keeps from padding. `None` drops that piece.
 trait Padding {
     fn make_whitespace(input: &str) -> Option<PaddingElement>;
@@ -81,7 +60,7 @@ impl Padding for Ast {
 
 struct AstComment;
 
-impl Padding for Ast {
+impl Padding for AstComment {
     fn make_whitespace(_input: &str) -> Option<PaddingElement> {
         None
     }
@@ -96,17 +75,46 @@ fn dollar_comment<P: Padding>(input: &mut &str) -> Result<Option<PaddingElement>
         .parse_next(input)
 }
 
-/// Parses padding: a run of inline `$` comments, whitespace and newlines.
+/// A `c` comment. Only valid at the start of a line.
+fn c_comment<'s, P: Padding>(input: &mut &'s str) -> Result<Option<PaddingElement>> {
+    (
+        (
+            // delimiter
+            take_while(0..usize::from(BLANK_SPACE_CONTINUE), ' '),
+            Caseless("c"),
+            alt((literal(' '), peek(alt(("\n", eof))))),
+        )
+            .take(),
+        take_till(0.., '\n'),
+    )
+        .map(P::make_comment)
+        .parse_next(input)
+}
+
+/// Parses padding: a run of `$` and `c` comments, whitespace and newlines.
+///
+/// A `c` comment is only looked for right after a newline, and leaves its own
+/// newline for the next repetition. Each item has two slots for that reason.
 fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
-    // TODO how to c comment
     repeat(
         1..,
         alt((
-            dollar_comment::<P>,
-            alt((space1.take(), newline.take())).map(P::make_whitespace),
+            dollar_comment::<P>.map(|comment| [comment, None]),
+            space1.map(|space| [P::make_whitespace(space), None]),
+            (
+                "\n".map(P::make_whitespace),
+                opt(c_comment::<P>).map(Option::flatten),
+            )
+                .map(|(newline, comment)| [newline, comment]),
         )),
     )
-    .map(|node: PaddingNode| (!node.is_empty()).then_some(node))
+    .fold(PaddingNode::default, |mut node, pieces| {
+        for piece in pieces {
+            node.accumulate(piece);
+        }
+        node
+    })
+    .map(|node| (!node.is_empty()).then_some(node))
     .parse_next(input)
 }
 
@@ -124,22 +132,43 @@ fn number_phrase<'s, P: Padding>(input: &mut &'s str) -> Result<&'s str> {
 mod test {
     use super::*;
 
+    /// Parses padding off the front of `input`, expecting something to be kept.
+    fn kept<P: Padding>(input: &mut &str) -> PaddingNode {
+        padding::<P>.parse_next(input).unwrap().unwrap()
+    }
+
     #[test]
     fn test_padding() {
-        for text in ["$ hi this\n", "$ hi this", "    "] {
-            let node = padding::<Cst>.parse_next(&mut &*text).unwrap();
-            assert!(node == *text, "{text:?}");
+        for text in [
+            "$ hi this\n",
+            "$ hi this",
+            "    ",
+            "\nc hi",
+            "\nc\nC two\n    c four\n",
+            " $ a\nc b\n",
+        ] {
+            let mut input = text;
+            assert!(kept::<Cst>(&mut input) == *text, "{text:?}");
+            assert_eq!(input, "", "{text:?}");
         }
-        let mut input = "    123";
-        assert!(padding::<Cst>.parse_next(&mut input).unwrap() == *"    ");
-        assert_eq!(input, "123");
         assert!(padding::<Cst>.parse_next(&mut "124  ").is_err());
     }
 
     #[test]
+    fn test_padding_stops() {
+        // Five spaces is a continuation line, so that `c` isn't a comment.
+        for (text, rest) in [("    123", "123"), ("\n     c five", "c five"), ("\ncz 5", "cz 5")] {
+            let mut input = text;
+            padding::<Cst>.parse_next(&mut input).unwrap();
+            assert_eq!(input, rest, "{text:?}");
+        }
+    }
+
+    #[test]
     fn test_padding_ast() {
-        let node = padding::<Ast>.parse_next(&mut "  $ hi\n  ").unwrap();
-        assert!(node == *"$ hi");
+        assert!(kept::<AstComment>(&mut "  $ hi\n  ") == *"$ hi");
+        assert!(kept::<AstComment>(&mut "\nc hi\n") == *"c hi");
+        assert!(padding::<Ast>.parse_next(&mut "  $ hi\nc two\n").unwrap().is_none());
     }
 
     #[test]
