@@ -1,4 +1,5 @@
 use crate::syntax_node::number_format::is_close;
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{
     Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
@@ -248,7 +249,7 @@ fn make_number(number: f64, kind: NumberKind) -> Result<ValueNode, ValueError> {
 /// Writes a value. An unset value isn't written, and neither is its padding.
 fn write_value(
     value: &Shared<ValueNode>,
-    out: &mut String,
+    out: &mut Output,
     tolerances: Tolerances,
     expansions: &mut Vec<LineExpansion>,
 ) {
@@ -260,7 +261,7 @@ fn write_value(
 
 fn write_optional_value(
     value: Option<&Shared<ValueNode>>,
-    out: &mut String,
+    out: &mut Output,
     tolerances: Tolerances,
     expansions: &mut Vec<LineExpansion>,
 ) {
@@ -269,7 +270,7 @@ fn write_optional_value(
     }
 }
 
-fn write_padding(padding: Option<&Shared<PaddingNode>>, out: &mut String) {
+fn write_padding(padding: Option<&Shared<PaddingNode>>, out: &mut Output) {
     if let Some(padding) = padding {
         padding.lock().unwrap().write_from(0, out);
     }
@@ -332,7 +333,7 @@ fn write_count(
     derived: f64,
     kind: NumberKind,
     omit_one: bool,
-    out: &mut String,
+    out: &mut Output,
     tolerances: Tolerances,
     expansions: &mut Vec<LineExpansion>,
 ) {
@@ -350,7 +351,7 @@ fn write_count(
     };
     match ValueNode::from_value(fresh, true) {
         Ok(value) => value.format_into(out, tolerances, expansions),
-        Err(_) => write!(out, "{derived}").expect("writing to a String can't fail"),
+        Err(_) => write!(out, "{derived}").expect("writing to an Output can't fail"),
     }
 }
 
@@ -868,7 +869,7 @@ impl ShortcutNode {
     pub fn format_into(
         &self,
         leading: Option<f64>,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -885,7 +886,7 @@ impl ShortcutNode {
 
     fn write_jump(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -908,7 +909,7 @@ impl ShortcutNode {
     fn write_repeat(
         &self,
         leading: Option<f64>,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -943,7 +944,7 @@ impl ShortcutNode {
     fn write_multiply(
         &self,
         leading: Option<f64>,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -975,7 +976,7 @@ impl ShortcutNode {
     fn write_interpolate(
         &self,
         leading: Option<f64>,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1391,7 +1392,7 @@ impl ListNode {
 impl Node for ListNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1510,7 +1511,7 @@ impl Node for ListItem {
     /// value, so use `ListNode::format` for a whole list.
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1616,7 +1617,7 @@ impl GroupNode {
 impl Node for GroupNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1681,7 +1682,7 @@ impl GroupBody {
 impl Node for GroupBody {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1752,7 +1753,7 @@ impl PathLevel {
 impl Node for PathLevel {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1825,7 +1826,7 @@ impl LatticeNode {
 impl Node for LatticeNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1875,7 +1876,7 @@ impl LatticeCell {
 impl Node for LatticeCell {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -1935,7 +1936,7 @@ impl LatticeElement {
 impl Node for LatticeElement {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -2003,7 +2004,7 @@ impl LatticeIndex {
 impl Node for LatticeIndex {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {

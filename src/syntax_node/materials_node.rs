@@ -1,5 +1,6 @@
 //! The nuclides and parameters of a material.
 
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement};
 use crate::syntax_node::parameters_node::{ParameterError, ParameterKey};
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, SyntaxNode, Tolerances};
@@ -109,7 +110,7 @@ impl MaterialsNode {
 impl Node for MaterialEntry {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -170,7 +171,7 @@ impl Node for MaterialEntry {
 impl Node for MaterialsNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {

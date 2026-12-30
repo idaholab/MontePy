@@ -1,5 +1,6 @@
 //! The classifier of an input, such as `M4`, `*F104:n,p` or `IMP:n`.
 
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::particle_node::ParticleNode;
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances};
@@ -73,7 +74,7 @@ impl ClassifierNode {
 impl Node for ClassifierNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {

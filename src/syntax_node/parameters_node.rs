@@ -1,5 +1,6 @@
 //! The `key=value` parameters of an input.
 
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement};
 use crate::syntax_node::syntax_node::{
     LineExpansion, Node, Shared, SyntaxNode, SyntaxNodeEnum, Tolerances,
@@ -145,7 +146,7 @@ impl ParametersNode {
 impl Node for ParametersNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {

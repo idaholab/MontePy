@@ -1,6 +1,7 @@
 //! Padding: everything that doesn't carry a value, such as spaces and comments.
 
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
+use crate::syntax_node::output::Output;
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances, share};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -63,12 +64,11 @@ impl fmt::Display for CommentNode {
 impl Node for CommentNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         _tolerances: Tolerances,
         _expansions: &mut Vec<LineExpansion>,
     ) {
-        out.push_str(self.delimiter());
-        out.push_str(self.contents());
+        out.push_comment(self.delimiter(), self.contents());
     }
     // a comment holds no other nodes
     fn comments(&self) -> Vec<Shared<CommentNode>> {
@@ -119,12 +119,11 @@ impl PaddingElement {
         }
     }
 
-    fn write_to(&self, out: &mut String) {
+    fn write_to(&self, out: &mut Output) {
         match self {
             Self::Comment(comment) => {
                 let comment = comment.lock().unwrap();
-                out.push_str(comment.delimiter());
-                out.push_str(comment.contents());
+                out.push_comment(comment.delimiter(), comment.contents());
             }
             other => out.push_str(other.text().unwrap_or_default()),
         }
@@ -168,23 +167,12 @@ impl PaddingNode {
             .push(PaddingElement::Comment(share(CommentNode::new(token))));
     }
 
-    /// Adds a comment that has lost its place. What follows it is put on a
-    /// continuation line, so the comment can't swallow it.
+    /// Adds a comment that has lost its place.
     pub(crate) fn push_moved_comment(&mut self, comment: Shared<CommentNode>) {
-        let (is_dollar, ends_line) = {
-            let comment = comment.lock().unwrap();
-            (comment.is_dollar(), comment.to_string().ends_with('\n'))
-        };
-        if !is_dollar {
-            self.append("\n");
-        } else if !matches!(self.nodes.last(), Some(PaddingElement::Space(_))) {
+        if !matches!(self.nodes.last(), Some(PaddingElement::Space(_))) {
             self.append(" ");
         }
         self.nodes.push(PaddingElement::Comment(comment));
-        if !ends_line {
-            self.append("\n");
-        }
-        self.append(&" ".repeat(BLANK_SPACE_CONTINUE.into()));
     }
 
     /// Moves all of `other`'s elements to the end of this node.
@@ -226,13 +214,13 @@ impl PaddingNode {
 
     /// The text of every element from `start` on.
     pub fn format_from(&self, start: usize) -> String {
-        let mut out = String::new();
+        let mut out = Output::default();
         self.write_from(start, &mut out);
-        out
+        out.into_string()
     }
 
     /// Appends the text of every element from `start` on to `out`.
-    pub fn write_from(&self, start: usize, out: &mut String) {
+    pub fn write_from(&self, start: usize, out: &mut Output) {
         for node in self.nodes.iter().skip(start) {
             node.write_to(out);
         }
@@ -280,7 +268,7 @@ impl PartialEq for PaddingNode {
 impl Node for PaddingNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         _tolerances: Tolerances,
         _expansions: &mut Vec<LineExpansion>,
     ) {

@@ -5,6 +5,7 @@
 //! describes them.
 
 use crate::syntax_node::list_node::ShortcutNode;
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances, share};
 use crate::syntax_node::value_node::ValueNode;
@@ -268,7 +269,7 @@ fn find_run(pieces: &[Piece], values: &[Shared<ValueNode>]) -> Vec<usize> {
 impl Node for GeometryTree {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -303,8 +304,11 @@ impl Node for GeometryTree {
             };
             let wrote = out.len() > start;
             if is_number && wrote {
-                if after_number && !out[..start].ends_with(char::is_whitespace) {
-                    out.insert(start, ' ');
+                if after_number
+                    && !out[..start].ends_with(char::is_whitespace)
+                    && !out[start..].starts_with(char::is_whitespace)
+                {
+                    out.insert_space(start);
                 }
                 after_number = true;
             } else if wrote {
@@ -659,7 +663,7 @@ mod test {
             .set_letter_padding(share(note));
         set(&leaves[1], 20);
 
-        let expected = "1  20 3 4 $ note\n     ";
+        let expected = "1  20 3 4 $ note";
         assert_eq!(text(&tree), expected);
         assert_eq!(tree.comments().len(), 1);
         let loaded: GeometryTree =

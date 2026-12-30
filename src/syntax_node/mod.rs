@@ -4,6 +4,7 @@ pub(crate) mod geometry_tree;
 pub(crate) mod list_node;
 pub(crate) mod materials_node;
 mod number_format;
+pub(crate) mod output;
 pub(crate) mod padding_node;
 pub(crate) mod parameters_node;
 pub(crate) mod particle_node;
@@ -21,6 +22,7 @@ pub mod syntax_node {
     use crate::syntax_node::geometry_tree::GeometryTree;
     use crate::syntax_node::list_node::ListNode;
     use crate::syntax_node::materials_node::MaterialsNode;
+    use crate::syntax_node::output::Output;
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
     use crate::syntax_node::parameters_node::ParametersNode;
     use crate::syntax_node::particle_node::ParticleNode;
@@ -174,7 +176,7 @@ pub mod syntax_node {
     impl Node for SyntaxNodeEnum {
         fn format_into(
             &self,
-            out: &mut String,
+            out: &mut Output,
             tolerances: Tolerances,
             expansions: &mut Vec<LineExpansion>,
         ) {
@@ -234,11 +236,14 @@ pub mod syntax_node {
     pub type Formatted = (String, Option<Vec<LineExpansion>>);
 
     /// Runs `write`, collecting what it writes into a new string.
-    pub(crate) fn collect(write: impl FnOnce(&mut String, &mut Vec<LineExpansion>)) -> Formatted {
-        let mut text = String::new();
+    pub(crate) fn collect(write: impl FnOnce(&mut Output, &mut Vec<LineExpansion>)) -> Formatted {
+        let mut text = Output::default();
         let mut expansions = Vec::new();
         write(&mut text, &mut expansions);
-        (text, (!expansions.is_empty()).then_some(expansions))
+        (
+            text.into_string(),
+            (!expansions.is_empty()).then_some(expansions),
+        )
     }
 
     pub trait Node {
@@ -246,7 +251,7 @@ pub mod syntax_node {
         /// `expansions`.
         fn format_into(
             &self,
-            out: &mut String,
+            out: &mut Output,
             tolerances: Tolerances,
             expansions: &mut Vec<LineExpansion>,
         );
@@ -297,7 +302,7 @@ pub mod syntax_node {
     impl Node for SyntaxNode {
         fn format_into(
             &self,
-            out: &mut String,
+            out: &mut Output,
             tolerances: Tolerances,
             expansions: &mut Vec<LineExpansion>,
         ) {
@@ -589,5 +594,17 @@ mod test {
         let mut list = ListNode::new(None);
         list.push(ValueNode::new_as_i64("1", None, false).unwrap().into());
         assert_eq!(list.grab_beginning_comment(extra).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_value_added_after_a_comment_goes_on_the_next_line() {
+        let mut padding = PaddingNode::new(" ");
+        padding.append_comment("$ hi");
+        let first = ValueNode::new_as_i64("1", Some(share(padding)), false).unwrap();
+        let mut list = ListNode::new(None);
+        list.push(first.into());
+        assert_eq!(list.format(Tolerances::default()).0, "1 $ hi");
+        list.push(ValueNode::new_as_i64("2", None, false).unwrap().into());
+        assert_eq!(list.format(Tolerances::default()).0, "1 $ hi\n     2 ");
     }
 }

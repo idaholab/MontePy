@@ -1,5 +1,6 @@
 //! The particle designator of a classifier, such as `:n,p`.
 
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement};
 use crate::syntax_node::syntax_node::{LineExpansion, Node, Shared, Tolerances};
 use indexmap::IndexSet;
@@ -66,7 +67,7 @@ impl ParticleNode {
 impl Node for ParticleNode {
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         _tolerances: Tolerances,
         _expansions: &mut Vec<LineExpansion>,
     ) {

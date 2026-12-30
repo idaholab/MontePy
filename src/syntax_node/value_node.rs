@@ -1,4 +1,5 @@
 use crate::syntax_node::number_format::{self, is_close};
+use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{
     Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
@@ -458,7 +459,7 @@ impl Node for ValueNode {
     /// Writes the value the way its original token was written.
     fn format_into(
         &self,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -508,7 +509,7 @@ impl ValueNode {
     fn write_with(
         &self,
         mut formatter: ValueFormatter,
-        out: &mut String,
+        out: &mut Output,
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
@@ -640,7 +641,7 @@ impl ValueNode {
         &self,
         value: String,
         value_length: usize,
-        out: &mut String,
+        out: &mut Output,
         expansions: &mut Vec<LineExpansion>,
     ) {
         let mut ends_line = false;
@@ -662,8 +663,12 @@ impl ValueNode {
             }
         }
         let width = if self.never_pad { 0 } else { value_length };
+        // so a line break before the value isn't counted as part of it
+        if !value.is_empty() {
+            out.close_comment();
+        }
         let start = out.len();
-        write!(out, "{value:<width$}{space}").expect("writing to a String can't fail");
+        write!(out, "{value:<width$}{space}").expect("writing to an Output can't fail");
         let expanded =
             out[start..].chars().count() > value_length && self.token.is_some() && !ends_line;
         if let Some(padding) = guard {
