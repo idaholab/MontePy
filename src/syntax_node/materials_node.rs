@@ -63,13 +63,26 @@ impl MaterialsNode {
 
     /// Adds a parameter at the end.
     pub fn push_parameter(&mut self, tree: Shared<SyntaxNode>) -> Result<(), ParameterError> {
+        self.insert_parameter(self.len(), tree)
+    }
+
+    /// Adds a parameter before the entry at `index`.
+    ///
+    /// # Panics
+    ///
+    /// If `index` is greater than the length.
+    pub fn insert_parameter(
+        &mut self,
+        index: usize,
+        tree: Shared<SyntaxNode>,
+    ) -> Result<(), ParameterError> {
         let key = ParameterKey::of(&tree.lock().unwrap())?;
         let entry_key = MaterialKey::Parameter(key.clone());
         if self.entries.contains_key(&entry_key) {
             return Err(ParameterError::Redundant(key));
         }
         self.entries
-            .insert(entry_key, MaterialEntry::Parameter(tree));
+            .shift_insert(index, entry_key, MaterialEntry::Parameter(tree));
         Ok(())
     }
 

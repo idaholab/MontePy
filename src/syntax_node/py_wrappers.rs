@@ -212,6 +212,31 @@ fn number_kind(data_type: Option<&Bound<'_, PyType>>) -> PyResult<NumberKind> {
     })
 }
 
+fn material_entry(entry: &[Bound<'_, PyAny>]) -> PyResult<MaterialEntry> {
+    Ok(match entry {
+        [tree] => MaterialEntry::Parameter(Arc::clone(&tree.cast::<SyntaxNodeWrap>()?.borrow().0)),
+        [zaid, fraction] => MaterialEntry::Nuclide {
+            zaid: share_of(zaid.extract()?),
+            fraction: share_of(fraction.extract()?),
+        },
+        _ => {
+            return Err(PyTypeError::new_err(
+                "not a nuclide or a material parameter",
+            ));
+        }
+    })
+}
+
+fn insert_entry(node: &mut MaterialsNode, index: usize, entry: MaterialEntry) -> PyResult<()> {
+    match entry {
+        MaterialEntry::Nuclide { zaid, fraction } => {
+            node.insert_nuclide(index, zaid, fraction);
+            Ok(())
+        }
+        MaterialEntry::Parameter(tree) => node.insert_parameter(index, tree).map_err(value_error),
+    }
+}
+
 fn padding_of(padding: Option<PyRef<'_, PaddingNodeWrap>>) -> Option<Shared<PaddingNode>> {
     padding.map(|padding| Arc::clone(&padding.0))
 }
@@ -514,13 +539,31 @@ node_class!(PaddingNodeWrap, "PaddingNodeRust", PaddingNode, {
 node_class!(SyntaxNodeWrap, "SyntaxNodeRust", SyntaxNode, {
     #[new]
     fn new(children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<Self> {
-        let mut keys = Vec::new();
-        let mut nodes = Vec::new();
+        let mut tree = SyntaxNode::default();
         for (key, node) in &children {
-            keys.push(key.as_str());
-            nodes.push(from_python(node)?);
+            tree.insert(key, from_python(node)?);
         }
-        Ok(Self(share(SyntaxNode::new(keys, nodes))))
+        Ok(Self(share(tree)))
+    }
+
+    fn __setitem__(&self, key: &str, node: &Bound<'_, PyAny>) -> PyResult<()> {
+        let node = from_python(node)?;
+        self.0.lock().unwrap().insert(key, node);
+        Ok(())
+    }
+
+    /// Replaces every child.
+    fn reset(&self, children: Vec<(String, Bound<'_, PyAny>)>) -> PyResult<()> {
+        let children = children
+            .iter()
+            .map(|(key, node)| Ok((key, from_python(node)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let mut tree = self.0.lock().unwrap();
+        tree.clear();
+        for (key, node) in children {
+            tree.insert(key, node);
+        }
+        Ok(())
     }
 
     fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
@@ -662,6 +705,10 @@ node_class!(ParametersNodeWrap, "ParametersNodeRust", ParametersNode, {
         Self(share(ParametersNode::default()))
     }
 
+    fn clear(&self) {
+        self.0.lock().unwrap().clear();
+    }
+
     #[pyo3(signature=(tree, is_default=false))]
     fn append(&self, tree: PyRef<'_, SyntaxNodeWrap>, is_default: bool) -> PyResult<()> {
         let tree = Arc::clone(&tree.0);
@@ -724,6 +771,29 @@ node_class!(MaterialsNodeWrap, "MaterialsNodeRust", MaterialsNode, {
             .map_err(value_error)
     }
 
+    /// Adds a `(zaid, fraction)` or a `(parameter,)` before the entry at `index`.
+    fn insert(&self, index: usize, entry: Vec<Bound<'_, PyAny>>) -> PyResult<()> {
+        let entry = material_entry(&entry)?;
+        let mut node = self.0.lock().unwrap();
+        if index > node.len() {
+            return Err(PyIndexError::new_err("material entry out of range"));
+        }
+        insert_entry(&mut node, index, entry)
+    }
+
+    fn replace(&self, index: usize, entry: Vec<Bound<'_, PyAny>>) -> PyResult<()> {
+        let entry = material_entry(&entry)?;
+        let mut node = self.0.lock().unwrap();
+        let key = node.iter().nth(index).map(|(key, _)| key.clone());
+        let key = key.ok_or_else(|| PyIndexError::new_err("material entry out of range"))?;
+        let old = node.remove(&key).expect("the key was just found");
+        let replaced = insert_entry(&mut node, index, entry);
+        if replaced.is_err() {
+            insert_entry(&mut node, index, old)?;
+        }
+        replaced
+    }
+
     /// The `(zaid, fraction)` or parameter tree at `index`.
     fn __getitem__(&self, py: Python<'_>, index: usize) -> PyResult<Py<PyAny>> {
         let entry = self
@@ -743,6 +813,10 @@ node_class!(MaterialsNodeWrap, "MaterialsNodeRust", MaterialsNode, {
             }
             None => Err(PyIndexError::new_err("material entry out of range")),
         }
+    }
+
+    fn remove(&self, index: usize) -> PyResult<()> {
+        self.__delitem__(index)
     }
 
     fn __delitem__(&self, index: usize) -> PyResult<()> {

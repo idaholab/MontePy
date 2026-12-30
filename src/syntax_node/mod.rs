@@ -328,6 +328,15 @@ pub mod syntax_node {
             }
             Self { nodes: tree }
         }
+
+        /// Replaces the child at `key`, or adds it at the end.
+        pub fn insert(&mut self, key: &str, node: SyntaxNodeEnum) {
+            self.nodes.insert(key.to_string(), node);
+        }
+
+        pub fn clear(&mut self) {
+            self.nodes.clear();
+        }
     }
 
     impl Node for SyntaxNode {

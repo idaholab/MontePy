@@ -22,7 +22,7 @@ class ReadParser(MCNP_Parser):
                 "read",
                 {
                     "start_pad": start_pad,
-                    "keyword": p.KEYWORD,
+                    "keyword": syntax_node.ValueNode(p.KEYWORD, str, never_pad=True),
                     "padding": mid_pad,
                     "parameters": p.parameters,
                 },

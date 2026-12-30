@@ -233,7 +233,7 @@ class Cell(Numbered_MCNP_Object):
     def _parse_geometry(self):
         """Parses the cell's geometry definition, and stores it"""
         geometry = self._tree["geometry"]
-        if geometry is not None:
+        if isinstance(geometry, syntax_node.GeometryTree):
             self._geometry = HalfSpace.parse_input_node(geometry)
             self._geometry._link_to_cell(self)
         else:
@@ -860,7 +860,8 @@ class Cell(Numbered_MCNP_Object):
             {
                 "cell_num": self._generate_default_node(int, number),
                 "material": material,
-                "geometry": None,
+                # holds the place until there is a geometry to write
+                "geometry": syntax_node.PaddingNode(),
                 "parameters": syntax_node.ParametersNode(),
             },
         )

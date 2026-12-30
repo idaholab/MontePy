@@ -77,7 +77,8 @@ class JitSurfParser:
                 assert False
             else:
                 surface_type = syntax_node.ValueNode(token.value, str)
-                nodes = {"number": number, "surface_type": surface_type}
+                nodes = {} if number is None else {"number": number}
+                nodes["surface_type"] = surface_type
                 if periodic is not None:
                     nodes["pointer"] = periodic
                 return syntax_node.SyntaxNode("jit surface", nodes)

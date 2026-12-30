@@ -1,5 +1,6 @@
 # Copyright 2024, Battelle Energy Alliance, LLC All Rights Reserved.
 from pathlib import Path
+import collections.abc
 import copy
 import io
 from io import StringIO
@@ -851,7 +852,7 @@ class TestMaterialssNode:
     def test_isotopes_init(self):
         isotope = syntax_node.MaterialsNode("test")
         assert isotope.name == "test"
-        assert isinstance(isotope.nodes, list)
+        assert isinstance(isotope.nodes, collections.abc.Sequence)
 
     def test_isotopes_append(self):
         isotopes = syntax_node.MaterialsNode("test")
@@ -1824,7 +1825,7 @@ class TestParametersNode:
 
     def test_parameter_init(self):
         param = syntax_node.ParametersNode()
-        assert isinstance(param.nodes, dict)
+        assert isinstance(param.nodes, collections.abc.Mapping)
 
     def test_parameter_append(_, param):
         assert len(param.nodes) == 1

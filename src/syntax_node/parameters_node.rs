@@ -105,6 +105,11 @@ impl ParametersNode {
         Ok(())
     }
 
+    pub fn clear(&mut self) {
+        self.parameters.clear();
+        self.defaults.clear();
+    }
+
     pub fn get(&self, key: &ParameterKey) -> Option<&Shared<SyntaxNode>> {
         self.parameters.get(key)
     }

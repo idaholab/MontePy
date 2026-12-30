@@ -240,6 +240,52 @@ class SyntaxNodeBase(ABC):
         return ret
 
 
+class _MirroredNodes(collections.abc.MutableMapping):
+    """Named children of a node, every change to which is also made in Rust.
+
+    The node provides ``_set_child`` to add or replace one, and ``_sync_children``
+    for any other change.
+    """
+
+    def __init__(self, owner, nodes):
+        self._owner = owner
+        self._items = dict(nodes)
+
+    def __getitem__(self, key):
+        return self._items[key]
+
+    # a dict's own views, which unlike the generic ones can be reversed
+    def keys(self):
+        return self._items.keys()
+
+    def values(self):
+        return self._items.values()
+
+    def items(self):
+        return self._items.items()
+
+    def __setitem__(self, key, node):
+        self._owner._set_child(key, node)
+        self._items[key] = node
+
+    def __delitem__(self, key):
+        del self._items[key]
+        self._owner._sync_children()
+
+    def __iter__(self):
+        return iter(self._items)
+
+    def __len__(self):
+        return len(self._items)
+
+    def __reduce__(self):
+        # a copy of the children is the children of the copy of the tree
+        return getattr, (self._owner, "_nodes")
+
+    def __repr__(self):
+        return repr(self._items)
+
+
 class SyntaxNode(SyntaxNodeBase):
     """A general syntax node for handling inner tree nodes.
 
@@ -263,9 +309,43 @@ class SyntaxNode(SyntaxNodeBase):
     """
 
     def __init__(self, name, parse_dict):
+        self._rust = None
         super().__init__(name)
-        self._name = name
-        self._nodes = parse_dict
+        self._reset(parse_dict)
+
+    def _reset(self, nodes):
+        """Replaces every child."""
+        self._rust = _rust.SyntaxNodeRust(
+            [(key, node._rust) for key, node in nodes.items()]
+        )
+        self._items = _MirroredNodes(self, nodes)
+
+    @property
+    def _nodes(self):
+        return self._items
+
+    @_nodes.setter
+    def _nodes(self, nodes):
+        # set blank by the base class before there's a node to mirror
+        if self._rust is not None and nodes is not self._items:
+            self._reset(nodes)
+
+    def _set_child(self, key, node):
+        self._rust[key] = node._rust
+
+    def _sync_children(self):
+        self._rust.reset([(key, node._rust) for key, node in self.nodes.items()])
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        del state["_rust"], state["_items"]
+        state["nodes"] = dict(self.nodes)
+        return state
+
+    def __setstate__(self, state):
+        nodes = state.pop("nodes")
+        self.__dict__.update(state)
+        self._reset(nodes)
 
     def __getitem__(self, key):
         return self.nodes[key]
@@ -304,19 +384,12 @@ class SyntaxNode(SyntaxNodeBase):
         return str(self)
 
     def format(self):
-        ret = ""
-        for node in self.nodes.values():
-            if isinstance(node, ValueNode):
-                if node.value is not None:
-                    ret += node.format()
-            else:
-                ret += node.format()
-        return ret
+        return _format_rust(self._rust)
 
     @property
     def comments(self):
-        for node in self.nodes.values():
-            yield from node.comments
+        for comment in self._rust.comments():
+            yield CommentNode._wrap(comment)
 
     def get_trailing_comment(self):
         node = self._get_trailing_node()
@@ -374,38 +447,6 @@ class SyntaxNode(SyntaxNodeBase):
         return ret
 
 
-class _MirroredNodes(collections.abc.MutableMapping):
-    """The children of a geometry tree, every change to which is also made in Rust."""
-
-    def __init__(self, owner, nodes):
-        self._owner = owner
-        self._items = dict(nodes)
-
-    def __getitem__(self, key):
-        return self._items[key]
-
-    def __setitem__(self, key, node):
-        self._owner._rust[key] = node._rust
-        self._items[key] = node
-
-    def __delitem__(self, key):
-        del self._items[key]
-        self._owner._reset(self._items, self._owner.operator)
-
-    def __iter__(self):
-        return iter(self._items)
-
-    def __len__(self):
-        return len(self._items)
-
-    def __reduce__(self):
-        # a copy of the children is the children of the copy of the tree
-        return getattr, (self._owner, "_nodes")
-
-    def __repr__(self):
-        return repr(self._items)
-
-
 class GeometryTree(SyntaxNodeBase):
     """A syntax tree that is a binary tree for representing CSG geometry logic.
 
@@ -455,6 +496,12 @@ class GeometryTree(SyntaxNodeBase):
         # set blank by the base class before there's a tree to mirror
         if self._rust is not None and nodes is not self._items:
             self._reset(nodes, self.operator)
+
+    def _set_child(self, key, node):
+        self._rust[key] = node._rust
+
+    def _sync_children(self):
+        self._reset(self._items._items, self.operator)
 
     def _add_shortcut(self, shortcut):
         """Records that a run of leaves was written as this shortcut."""
@@ -1629,7 +1676,7 @@ class _MirroredList(collections.abc.MutableSequence):
             self.replace_all(items)
             return
         index = range(len(self))[index]
-        self._rust.replace(index, item._rust)
+        self._rust.replace(index, self._to_rust(item))
         self._items[index] = item
 
     def __delitem__(self, index):
@@ -1643,8 +1690,12 @@ class _MirroredList(collections.abc.MutableSequence):
     def insert(self, index, item):
         # an index past either end means that end, as for a list
         index = slice(index, None).indices(len(self))[0]
-        self._rust.insert(index, item._rust)
+        self._rust.insert(index, self._to_rust(item))
         self._items.insert(index, item)
+
+    @staticmethod
+    def _to_rust(item):
+        return item._rust
 
     def replace_all(self, items):
         items = list(items)
@@ -1842,6 +1893,14 @@ class ListNode(SyntaxNodeBase):
         return True
 
 
+class _MirroredEntries(_MirroredList):
+    """The entries of a material: ``(zaid, fraction)`` or ``(parameter,)``."""
+
+    @staticmethod
+    def _to_rust(item):
+        return [node._rust for node in item]
+
+
 class MaterialsNode(SyntaxNodeBase):
     """A node for representing isotopes and their concentration,
     and the material parameters.
@@ -1860,7 +1919,28 @@ class MaterialsNode(SyntaxNodeBase):
     """
 
     def __init__(self, name):
+        self._rust = _rust.MaterialsNodeRust()
         super().__init__(name)
+        self._items = _MirroredEntries(self)
+
+    @property
+    def _nodes(self):
+        return self._items
+
+    @_nodes.setter
+    def _nodes(self, nodes):
+        # set blank by the base class before there's a list to mirror
+        if "_items" in self.__dict__ and nodes is not self._items:
+            self._items.replace_all(nodes)
+
+    def __getstate__(self):
+        return {"_name": self._name, "entries": list(self.nodes)}
+
+    def __setstate__(self, state):
+        self._name = state["_name"]
+        self._rust = _rust.MaterialsNodeRust()
+        self._items = _MirroredEntries(self)
+        self._items.replace_all(state["entries"])
 
     def append_nuclide(self, isotope_fraction):
         """Append the isotope fraction to this node.
@@ -1898,10 +1978,7 @@ class MaterialsNode(SyntaxNodeBase):
         self._nodes.append((param,))
 
     def format(self):
-        ret = ""
-        for node in it.chain(*self.nodes):
-            ret += node.format()
-        return ret
+        return _format_rust(self._rust)
 
     def __repr__(self):
         return f"(Materials: {self.nodes})"
@@ -1922,9 +1999,8 @@ class MaterialsNode(SyntaxNodeBase):
 
     @property
     def comments(self):
-        for node in self.nodes:
-            for value in node:
-                yield from value.comments
+        for comment in self._rust.comments():
+            yield CommentNode._wrap(comment)
 
     def get_trailing_comment(self):
         tail = self.nodes[-1]
@@ -2332,8 +2408,43 @@ class ParametersNode(SyntaxNodeBase):
     """
 
     def __init__(self):
+        self._rust = _rust.ParametersNodeRust()
         super().__init__("parameters")
-        self._nodes = {}
+        self._items = _MirroredNodes(self, {})
+
+    @property
+    def _nodes(self):
+        return self._items
+
+    @_nodes.setter
+    def _nodes(self, nodes):
+        # set blank by the base class before there's a mapping to mirror
+        if "_items" in self.__dict__ and nodes is not self._items:
+            self._items = _MirroredNodes(self, nodes)
+            self._sync_children()
+
+    def _set_child(self, key, node):
+        nodes = dict(self.nodes)
+        nodes[key] = node
+        self._fill(nodes)
+
+    def _sync_children(self):
+        self._fill(self.nodes)
+
+    def _fill(self, nodes):
+        """Gives the Rust node these parameters."""
+        self._rust.clear()
+        for node in nodes.values():
+            self._rust.append(node._rust, hasattr(node, "_is_default"))
+
+    def __getstate__(self):
+        return {"_name": self._name, "nodes": dict(self.nodes)}
+
+    def __setstate__(self, state):
+        self._name = state["_name"]
+        self._rust = _rust.ParametersNodeRust()
+        self._items = _MirroredNodes(self, state["nodes"])
+        self._sync_children()
 
     def append(self, val, is_default=False):
         """Append the node to this node.
@@ -2358,7 +2469,9 @@ class ParametersNode(SyntaxNodeBase):
             raise RedundantParameterSpecification(key, val)
         if is_default:
             val._is_default = True
-        self._nodes[key] = val
+        # already checked for, so added directly rather than rebuilding the Rust node
+        self._rust.append(val._rust, is_default)
+        self._items._items[key] = val
 
     def __str__(self):
         return f"<Parameters, {self.nodes}>"
@@ -2385,10 +2498,7 @@ class ParametersNode(SyntaxNodeBase):
         return key.lower() in self.nodes
 
     def format(self):
-        ret = ""
-        for node in self.nodes.values():
-            ret += node.format()
-        return ret
+        return _format_rust(self._rust)
 
     def get_trailing_comment(self):
         for node in reversed(self.nodes.values()):
@@ -2404,9 +2514,8 @@ class ParametersNode(SyntaxNodeBase):
 
     @property
     def comments(self):
-        for node in self.nodes.values():
-            if isinstance(node, SyntaxNodeBase):
-                yield from node.comments
+        for comment in self._rust.comments():
+            yield CommentNode._wrap(comment)
 
     def flatten(self):
         ret = []
