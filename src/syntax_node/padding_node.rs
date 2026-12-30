@@ -70,6 +70,23 @@ impl Node for CommentNode {
         out.push_str(self.delimiter());
         out.push_str(self.contents());
     }
+    // a comment holds no other nodes
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        Vec::new()
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        None
+    }
+
+    fn delete_trailing_comment(&mut self) {}
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -202,44 +219,11 @@ impl PaddingNode {
         }
     }
 
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._nodes
-            .iter()
-            .filter_map(|node| match node {
-                PaddingElement::Comment(comment) => Some(Arc::clone(comment)),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Where the first `c` style comment is.
     fn first_c_comment(&self) -> Option<usize> {
         self._nodes.iter().position(|node| {
             matches!(node, PaddingElement::Comment(comment) if !comment.lock().unwrap().is_dollar())
         })
-    }
-
-    /// Everything from the first `c` style comment on.
-    pub fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self.first_c_comment().map(|i| self._nodes[i..].to_vec())
-    }
-
-    pub fn delete_trailing_comment(&mut self) {
-        if let Some(i) = self.first_c_comment() {
-            self._nodes.truncate(i);
-        }
-    }
-
-    /// Puts `extra` at the start of this node, ending it with a newline.
-    pub fn grab_beginning_comment(&mut self, mut extra: Vec<PaddingElement>) {
-        if extra
-            .last()
-            .is_some_and(|last| !matches!(last, PaddingElement::NewLine))
-        {
-            extra.push(PaddingElement::NewLine);
-        }
-        extra.append(&mut self._nodes);
-        self._nodes = extra;
     }
 
     /// Whether a comment would swallow whatever is written after this padding, as in
@@ -282,6 +266,40 @@ impl Node for PaddingNode {
         _expansions: &mut Vec<LineExpansion>,
     ) {
         self.write_from(0, out);
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        self._nodes
+            .iter()
+            .filter_map(|node| match node {
+                PaddingElement::Comment(comment) => Some(Arc::clone(comment)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self.first_c_comment().map(|i| self._nodes[i..].to_vec())
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        if let Some(i) = self.first_c_comment() {
+            self._nodes.truncate(i);
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        mut extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        if extra
+            .last()
+            .is_some_and(|last| !matches!(last, PaddingElement::NewLine))
+        {
+            extra.push(PaddingElement::NewLine);
+        }
+        extra.append(&mut self._nodes);
+        self._nodes = extra;
+        None
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::syntax_node::number_format::is_close;
-use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{
     Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
 };
@@ -868,6 +868,16 @@ impl ShortcutNode {
         write_value(back, out, tolerances, expansions);
     }
 
+    pub fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self._end_pad.as_ref()?.lock().unwrap().trailing_comment()
+    }
+
+    pub fn delete_trailing_comment(&mut self) {
+        if let Some(padding) = &self._end_pad {
+            padding.lock().unwrap().delete_trailing_comment();
+        }
+    }
+
     pub fn comments(&self) -> Vec<Shared<CommentNode>> {
         let mut out = value_comments(&self._count);
         out.extend(value_comments(&self._letter));
@@ -1135,16 +1145,6 @@ impl ListNode {
         }
     }
 
-    /// Every comment in this list, in written order, including the trailing padding's.
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out: Vec<Shared<CommentNode>> =
-            self._items.iter().flat_map(ListItem::comments).collect();
-        if let Some(padding) = &self._padding {
-            out.extend(padding.lock().unwrap().comments());
-        }
-        out
-    }
-
     /// Replaces the items with the new values, keeping any shortcut that still fits.
     ///
     /// Each existing shortcut that held one of `new_values` is first re-bound to it. Then
@@ -1257,6 +1257,43 @@ impl Node for ListNode {
         }
         write_padding(self._padding.as_ref(), out);
     }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out: Vec<Shared<CommentNode>> =
+            self._items.iter().flat_map(ListItem::comments).collect();
+        if let Some(padding) = &self._padding {
+            out.extend(padding.lock().unwrap().comments());
+        }
+        out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match &self._padding {
+            Some(padding) if !padding.lock().unwrap().is_empty() => {
+                padding.lock().unwrap().trailing_comment()
+            }
+            _ => self._items.last().and_then(Node::trailing_comment),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match &self._padding {
+            Some(padding) if !padding.lock().unwrap().is_empty() => {
+                padding.lock().unwrap().delete_trailing_comment()
+            }
+            _ => {
+                if let Some(item) = self._items.last_mut() {
+                    item.delete_trailing_comment();
+                }
+            }
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
+    }
 }
 
 impl ListItem {
@@ -1287,15 +1324,6 @@ impl ListItem {
             _ => None,
         }
     }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        match self {
-            ListItem::Value(value) => value_comments(value),
-            ListItem::Shortcut(shortcut) => shortcut.lock().unwrap().comments(),
-            ListItem::Group(group) => group.lock().unwrap().comments(),
-            ListItem::Lattice(lattice) => lattice.lock().unwrap().comments(),
-        }
-    }
 }
 
 impl Node for ListItem {
@@ -1322,6 +1350,39 @@ impl Node for ListItem {
                 .unwrap()
                 .format_into(out, tolerances, expansions),
         }
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        match self {
+            ListItem::Value(value) => value_comments(value),
+            ListItem::Shortcut(shortcut) => shortcut.lock().unwrap().comments(),
+            ListItem::Group(group) => group.lock().unwrap().comments(),
+            ListItem::Lattice(lattice) => lattice.lock().unwrap().comments(),
+        }
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match self {
+            ListItem::Value(value) => value.lock().unwrap().trailing_comment(),
+            ListItem::Shortcut(shortcut) => shortcut.lock().unwrap().trailing_comment(),
+            ListItem::Group(group) => group.lock().unwrap().trailing_comment(),
+            ListItem::Lattice(lattice) => lattice.lock().unwrap().trailing_comment(),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match self {
+            ListItem::Value(value) => value.lock().unwrap().delete_trailing_comment(),
+            ListItem::Shortcut(shortcut) => shortcut.lock().unwrap().delete_trailing_comment(),
+            ListItem::Group(group) => group.lock().unwrap().delete_trailing_comment(),
+            ListItem::Lattice(lattice) => lattice.lock().unwrap().delete_trailing_comment(),
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1371,13 +1432,6 @@ impl GroupNode {
     pub fn all_values(&self) -> Vec<Shared<ValueNode>> {
         self._body.all_values()
     }
-
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = value_comments(&self._open);
-        out.extend(self._body.comments());
-        out.extend(value_comments(&self._close));
-        out
-    }
 }
 
 impl Node for GroupNode {
@@ -1390,6 +1444,27 @@ impl Node for GroupNode {
         write_value(&self._open, out, tolerances, expansions);
         self._body.format_into(out, tolerances, expansions);
         write_value(&self._close, out, tolerances, expansions);
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out = value_comments(&self._open);
+        out.extend(self._body.comments());
+        out.extend(value_comments(&self._close));
+        out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self._close.lock().unwrap().trailing_comment()
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        self._close.lock().unwrap().delete_trailing_comment();
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1422,13 +1497,6 @@ impl GroupBody {
             GroupBody::Path { levels } => levels.iter().flat_map(PathLevel::all_values).collect(),
         }
     }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        match self {
-            GroupBody::Union(list) => list.lock().unwrap().comments(),
-            GroupBody::Path { levels } => levels.iter().flat_map(PathLevel::comments).collect(),
-        }
-    }
 }
 
 impl Node for GroupBody {
@@ -1449,6 +1517,37 @@ impl Node for GroupBody {
                 }
             }
         }
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        match self {
+            GroupBody::Union(list) => list.lock().unwrap().comments(),
+            GroupBody::Path { levels } => levels.iter().flat_map(PathLevel::comments).collect(),
+        }
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match self {
+            GroupBody::Union(list) => list.lock().unwrap().trailing_comment(),
+            GroupBody::Path { levels } => levels.last().and_then(Node::trailing_comment),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match self {
+            GroupBody::Union(list) => list.lock().unwrap().delete_trailing_comment(),
+            GroupBody::Path { levels } => {
+                if let Some(level) = levels.last_mut() {
+                    level.delete_trailing_comment();
+                }
+            }
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1472,12 +1571,6 @@ impl PathLevel {
     fn all_values(&self) -> Vec<Shared<ValueNode>> {
         self._list.lock().unwrap().all_values()
     }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = self._list.lock().unwrap().comments();
-        out.extend(optional_value_comments(self._sep.as_ref()));
-        out
-    }
 }
 
 impl Node for PathLevel {
@@ -1492,6 +1585,32 @@ impl Node for PathLevel {
             .unwrap()
             .format_into(out, tolerances, expansions);
         write_optional_value(self._sep.as_ref(), out, tolerances, expansions);
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out = self._list.lock().unwrap().comments();
+        out.extend(optional_value_comments(self._sep.as_ref()));
+        out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match &self._sep {
+            Some(sep) => sep.lock().unwrap().trailing_comment(),
+            None => self._list.lock().unwrap().trailing_comment(),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match &self._sep {
+            Some(sep) => sep.lock().unwrap().delete_trailing_comment(),
+            None => self._list.lock().unwrap().delete_trailing_comment(),
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1525,16 +1644,6 @@ impl LatticeNode {
     pub fn close(&self) -> Shared<ValueNode> {
         self._close.clone()
     }
-
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out = self._cell.comments();
-        out.extend(value_comments(&self._open));
-        for element in &self._elements {
-            out.extend(element.comments());
-        }
-        out.extend(value_comments(&self._close));
-        out
-    }
 }
 
 impl Node for LatticeNode {
@@ -1551,6 +1660,30 @@ impl Node for LatticeNode {
         }
         write_value(&self._close, out, tolerances, expansions);
     }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out = self._cell.comments();
+        out.extend(value_comments(&self._open));
+        for element in &self._elements {
+            out.extend(element.comments());
+        }
+        out.extend(value_comments(&self._close));
+        out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        self._close.lock().unwrap().trailing_comment()
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        self._close.lock().unwrap().delete_trailing_comment();
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
+    }
 }
 
 impl LatticeCell {
@@ -1559,15 +1692,6 @@ impl LatticeCell {
         match self {
             LatticeCell::Value(value) => Some(Arc::clone(value)),
             LatticeCell::Shortcut(_) => None,
-        }
-    }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        match self {
-            LatticeCell::Value(value) => value_comments(value),
-            LatticeCell::Shortcut(_) => {
-                unimplemented!("a shortcut as a lattice cell isn't ported yet")
-            }
         }
     }
 }
@@ -1585,6 +1709,35 @@ impl Node for LatticeCell {
                 unimplemented!("a shortcut as a lattice cell isn't ported yet")
             }
         }
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        match self {
+            LatticeCell::Value(value) => value_comments(value),
+            LatticeCell::Shortcut(_) => {
+                unimplemented!("a shortcut as a lattice cell isn't ported yet")
+            }
+        }
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match self {
+            LatticeCell::Value(value) => value.lock().unwrap().trailing_comment(),
+            LatticeCell::Shortcut(shortcut) => shortcut.lock().unwrap().trailing_comment(),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match self {
+            LatticeCell::Value(value) => value.lock().unwrap().delete_trailing_comment(),
+            LatticeCell::Shortcut(shortcut) => shortcut.lock().unwrap().delete_trailing_comment(),
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1604,16 +1757,6 @@ impl LatticeElement {
     pub fn comma(&self) -> Option<&Shared<ValueNode>> {
         self._comma.as_ref()
     }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        let mut out: Vec<Shared<CommentNode>> = self
-            ._indices
-            .iter()
-            .flat_map(LatticeIndex::comments)
-            .collect();
-        out.extend(optional_value_comments(self._comma.as_ref()));
-        out
-    }
 }
 
 impl Node for LatticeElement {
@@ -1627,6 +1770,40 @@ impl Node for LatticeElement {
             index.format_into(out, tolerances, expansions);
         }
         write_optional_value(self._comma.as_ref(), out, tolerances, expansions);
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        let mut out: Vec<Shared<CommentNode>> = self
+            ._indices
+            .iter()
+            .flat_map(LatticeIndex::comments)
+            .collect();
+        out.extend(optional_value_comments(self._comma.as_ref()));
+        out
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match &self._comma {
+            Some(comma) => comma.lock().unwrap().trailing_comment(),
+            None => self._indices.last().and_then(Node::trailing_comment),
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match &self._comma {
+            Some(comma) => comma.lock().unwrap().delete_trailing_comment(),
+            None => {
+                if let Some(index) = self._indices.last_mut() {
+                    index.delete_trailing_comment();
+                }
+            }
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
@@ -1652,20 +1829,6 @@ impl LatticeIndex {
             }
         }
     }
-
-    fn comments(&self) -> Vec<Shared<CommentNode>> {
-        match self {
-            LatticeIndex::Single(value) => value_comments(value),
-            LatticeIndex::Range {
-                _start, _sep, _end, ..
-            } => {
-                let mut out = value_comments(_start);
-                out.extend(value_comments(_sep));
-                out.extend(value_comments(_end));
-                out
-            }
-        }
-    }
 }
 
 impl Node for LatticeIndex {
@@ -1685,6 +1848,42 @@ impl Node for LatticeIndex {
                 write_value(_end, out, tolerances, expansions);
             }
         }
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        match self {
+            LatticeIndex::Single(value) => value_comments(value),
+            LatticeIndex::Range {
+                _start, _sep, _end, ..
+            } => {
+                let mut out = value_comments(_start);
+                out.extend(value_comments(_sep));
+                out.extend(value_comments(_end));
+                out
+            }
+        }
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        match self {
+            LatticeIndex::Single(value) | LatticeIndex::Range { _end: value, .. } => {
+                value.lock().unwrap().trailing_comment()
+            }
+        }
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        match self {
+            LatticeIndex::Single(value) | LatticeIndex::Range { _end: value, .. } => {
+                value.lock().unwrap().delete_trailing_comment()
+            }
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 

@@ -12,6 +12,7 @@ pub mod constants {
 #[pymodule]
 pub mod syntax_node {
 
+    use crate::syntax_node::list_node::ListNode;
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
     use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
@@ -32,6 +33,7 @@ pub mod syntax_node {
         SyntaxNode(SyntaxNode),
         ValueNode(Shared<ValueNode>),
         PaddingNode(Shared<PaddingNode>),
+        List(Shared<ListNode>),
     }
 
     impl From<SyntaxNode> for SyntaxNodeEnum {
@@ -49,6 +51,97 @@ pub mod syntax_node {
     impl From<PaddingNode> for SyntaxNodeEnum {
         fn from(node: PaddingNode) -> Self {
             SyntaxNodeEnum::PaddingNode(share(node))
+        }
+    }
+
+    impl From<ListNode> for SyntaxNodeEnum {
+        fn from(node: ListNode) -> Self {
+            SyntaxNodeEnum::List(share(node))
+        }
+    }
+
+    impl SyntaxNodeEnum {
+        /// Whether the node has nothing to write, so it can't be the end of a tree.
+        fn is_blank(&self) -> bool {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree._nodes.is_empty(),
+                SyntaxNodeEnum::ValueNode(value) => !value.lock().unwrap().has_value(),
+                SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().is_empty(),
+                SyntaxNodeEnum::List(list) => list.lock().unwrap().is_empty(),
+            }
+        }
+    }
+
+    impl Node for SyntaxNodeEnum {
+        fn format_into(
+            &self,
+            out: &mut String,
+            tolerances: Tolerances,
+            expansions: &mut Vec<LineExpansion>,
+        ) {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.format_into(out, tolerances, expansions),
+                SyntaxNodeEnum::ValueNode(value) => {
+                    let value = value.lock().unwrap();
+                    // a value that isn't set isn't written, nor is its padding
+                    if value.has_value() {
+                        value.format_into(out, tolerances, expansions);
+                    }
+                }
+                SyntaxNodeEnum::PaddingNode(padding) => padding
+                    .lock()
+                    .unwrap()
+                    .format_into(out, tolerances, expansions),
+                SyntaxNodeEnum::List(list) => list
+                    .lock()
+                    .unwrap()
+                    .format_into(out, tolerances, expansions),
+            }
+        }
+
+        fn comments(&self) -> Vec<Shared<CommentNode>> {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.comments(),
+                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().comments(),
+                SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().comments(),
+                SyntaxNodeEnum::List(list) => list.lock().unwrap().comments(),
+            }
+        }
+
+        fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.trailing_comment(),
+                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().trailing_comment(),
+                SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().trailing_comment(),
+                SyntaxNodeEnum::List(list) => list.lock().unwrap().trailing_comment(),
+            }
+        }
+
+        fn delete_trailing_comment(&mut self) {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.delete_trailing_comment(),
+                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().delete_trailing_comment(),
+                SyntaxNodeEnum::PaddingNode(padding) => {
+                    padding.lock().unwrap().delete_trailing_comment()
+                }
+                SyntaxNodeEnum::List(list) => list.lock().unwrap().delete_trailing_comment(),
+            }
+        }
+
+        fn grab_beginning_comment(
+            &mut self,
+            extra: Vec<PaddingElement>,
+        ) -> Option<Vec<PaddingElement>> {
+            match self {
+                SyntaxNodeEnum::SyntaxNode(tree) => tree.grab_beginning_comment(extra),
+                SyntaxNodeEnum::ValueNode(value) => {
+                    value.lock().unwrap().grab_beginning_comment(extra)
+                }
+                SyntaxNodeEnum::PaddingNode(padding) => {
+                    padding.lock().unwrap().grab_beginning_comment(extra)
+                }
+                SyntaxNodeEnum::List(list) => list.lock().unwrap().grab_beginning_comment(extra),
+            }
         }
     }
 
@@ -101,6 +194,22 @@ pub mod syntax_node {
             expansions: &mut Vec<LineExpansion>,
         );
 
+        /// Every comment in the node, in written order.
+        fn comments(&self) -> Vec<Shared<CommentNode>>;
+
+        /// Everything from the first `c` style comment at the end of the node on.
+        fn trailing_comment(&self) -> Option<Vec<PaddingElement>>;
+
+        /// Removes what `trailing_comment` returns.
+        fn delete_trailing_comment(&mut self);
+
+        /// Puts `extra` at the start of the node. It is handed back if the node
+        /// doesn't start with padding, and so has nowhere to put it.
+        fn grab_beginning_comment(
+            &mut self,
+            extra: Vec<PaddingElement>,
+        ) -> Option<Vec<PaddingElement>>;
+
         /// The node's text on its own. Use `format_into` to write several nodes.
         fn format(&self, tolerances: Tolerances) -> Formatted {
             collect(|out, expansions| self.format_into(out, tolerances, expansions))
@@ -131,22 +240,32 @@ pub mod syntax_node {
             expansions: &mut Vec<LineExpansion>,
         ) {
             for node in self._nodes.values() {
-                match node {
-                    SyntaxNodeEnum::ValueNode(value) => {
-                        let value = value.lock().unwrap();
-                        // a value that isn't set isn't written, nor is its padding
-                        if value.has_value() {
-                            value.format_into(out, tolerances, expansions);
-                        }
-                    }
-                    SyntaxNodeEnum::SyntaxNode(tree) => {
-                        tree.format_into(out, tolerances, expansions)
-                    }
-                    SyntaxNodeEnum::PaddingNode(padding) => padding
-                        .lock()
-                        .unwrap()
-                        .format_into(out, tolerances, expansions),
-                }
+                node.format_into(out, tolerances, expansions);
+            }
+        }
+
+        fn comments(&self) -> Vec<Shared<CommentNode>> {
+            self._nodes.values().flat_map(Node::comments).collect()
+        }
+
+        fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+            let last = self._nodes.values().rev().find(|node| !node.is_blank());
+            last.and_then(Node::trailing_comment)
+        }
+
+        fn delete_trailing_comment(&mut self) {
+            if let Some(last) = self._nodes.values_mut().rev().find(|node| !node.is_blank()) {
+                last.delete_trailing_comment();
+            }
+        }
+
+        fn grab_beginning_comment(
+            &mut self,
+            extra: Vec<PaddingElement>,
+        ) -> Option<Vec<PaddingElement>> {
+            match self._nodes.values_mut().next() {
+                Some(first) => first.grab_beginning_comment(extra),
+                None => Some(extra),
             }
         }
     }
@@ -240,6 +359,8 @@ pub mod syntax_node {
 #[cfg(test)]
 mod test {
     use super::syntax_node::*;
+    use crate::syntax_node::list_node::ListNode;
+    use crate::syntax_node::padding_node::CommentNode;
     use crate::syntax_node::padding_node::PaddingNode;
     use crate::syntax_node::value_node::ValueNode;
 
@@ -259,6 +380,7 @@ mod test {
             SyntaxNodeEnum::SyntaxNode(inner) => assert_node(inner),
             SyntaxNodeEnum::ValueNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
+            SyntaxNodeEnum::List(inner) => assert_node(&*inner.lock().unwrap()),
         };
     }
 
@@ -327,5 +449,78 @@ mod test {
         let node = ValueNode::new_as_f64("1.50", None, false).unwrap();
         let json = serde_json::to_value(&node).unwrap();
         assert_eq!(json["_token"], "1.50");
+    }
+
+    /// `( 1 [2] ) ` with a comment in each padding, and an unset value last.
+    fn tree_with_comments() -> SyntaxNode {
+        let padding = |dollar: &str, c_line: &str| {
+            let mut padding = PaddingNode::new(" ");
+            padding.append_comment(dollar);
+            padding.append("\n");
+            padding.append_comment(c_line);
+            padding.append("\n");
+            share(padding)
+        };
+        let value = |text: &str, pad| {
+            SyntaxNodeEnum::from(ValueNode::new_as_i64(text, Some(pad), false).unwrap())
+        };
+        let mut list = ListNode::new(None);
+        list.push(
+            ValueNode::new_as_i64("2", Some(padding("$ c", "c d")), false)
+                .unwrap()
+                .into(),
+        );
+        SyntaxNode::new(
+            vec!["start", "value", "list", "jump"],
+            vec![
+                PaddingNode::new("").into(),
+                value("1", padding("$ a", "c b")),
+                list.into(),
+                value("j", share(PaddingNode::default())),
+            ],
+        )
+    }
+
+    fn texts(comments: Vec<Shared<CommentNode>>) -> Vec<String> {
+        comments
+            .iter()
+            .map(|comment| comment.lock().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn comments_are_found_in_written_order() {
+        let tree = tree_with_comments();
+        assert_eq!(texts(tree.comments()), ["$ a", "c b", "$ c", "c d"]);
+    }
+
+    #[test]
+    fn trailing_comment_is_taken_from_the_last_written_node() {
+        let mut tree = tree_with_comments();
+        let trailing = tree.trailing_comment().unwrap();
+        assert_eq!(trailing.len(), 2);
+        tree.delete_trailing_comment();
+        assert!(tree.trailing_comment().is_none());
+        assert_eq!(texts(tree.comments()), ["$ a", "c b", "$ c"]);
+    }
+
+    #[test]
+    fn beginning_comment_goes_into_leading_padding() {
+        let mut extra = PaddingNode::default();
+        extra.append_comment("c first");
+        let extra = extra.elements().to_vec();
+
+        let mut tree = tree_with_comments();
+        assert!(tree.grab_beginning_comment(extra.clone()).is_none());
+        assert!(
+            tree.format(Tolerances::default())
+                .0
+                .starts_with("c first\n1 ")
+        );
+
+        // a value has nowhere to put it
+        let mut list = ListNode::new(None);
+        list.push(ValueNode::new_as_i64("1", None, false).unwrap().into());
+        assert_eq!(list.grab_beginning_comment(extra).unwrap().len(), 1);
     }
 }

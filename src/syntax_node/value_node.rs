@@ -1,5 +1,5 @@
 use crate::syntax_node::number_format::{self, is_close};
-use crate::syntax_node::padding_node::{CommentNode, PaddingNode};
+use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{
     Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
 };
@@ -348,13 +348,6 @@ impl ValueNode {
         Self::from_value(self._value.clone(), true)
     }
 
-    /// The comments in this value's padding, if it has any.
-    pub fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self._padding
-            .as_ref()
-            .map_or_else(Vec::new, |padding| padding.lock().unwrap().comments())
-    }
-
     /// Whether the value differs from what was first parsed.
     ///
     /// Always true if there's no current or original value. The tolerances apply to floats only.
@@ -477,6 +470,29 @@ impl Node for ValueNode {
             return;
         }
         self.write_with(self.reverse_engineer(), out, tolerances, expansions);
+    }
+    fn comments(&self) -> Vec<Shared<CommentNode>> {
+        self._padding
+            .as_ref()
+            .map_or_else(Vec::new, |padding| padding.lock().unwrap().comments())
+    }
+
+    fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
+        let padding = self._padding.as_ref()?;
+        padding.lock().unwrap().trailing_comment()
+    }
+
+    fn delete_trailing_comment(&mut self) {
+        if let Some(padding) = &self._padding {
+            padding.lock().unwrap().delete_trailing_comment();
+        }
+    }
+
+    fn grab_beginning_comment(
+        &mut self,
+        extra: Vec<PaddingElement>,
+    ) -> Option<Vec<PaddingElement>> {
+        Some(extra)
     }
 }
 
