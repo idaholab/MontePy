@@ -1,4 +1,5 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
+use crate::syntax_node::list_node::ListNode;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{Shared, share};
 use crate::syntax_node::value_node::{ValueError, ValueNode};
@@ -146,6 +147,10 @@ fn uinteger<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
         ValueNode::from_token_i64,
     )
     .parse_next(input)
+}
+
+fn number_sequence<'s, P: Padding>(input: &mut &'s str) -> Result<ListNode> {
+    repeat(1.., number::<P>).parse_next(input)
 }
 
 #[cfg(test)]
