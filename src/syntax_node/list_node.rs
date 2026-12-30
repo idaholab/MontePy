@@ -6,12 +6,16 @@ use crate::syntax_node::syntax_node::{
     Formatted, LineExpansion, Node, Shared, Tolerances, collect, share,
 };
 use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
+
 use serde::{Deserialize, Serialize};
+
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::Mutex;
+
+use winnow::stream::Accumulate;
 
 /// The five shortcuts MCNP allows: `nR`, `xM`, `nI`, `nILOG` and `nJ`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1547,6 +1551,14 @@ impl Node for ListNode {
     }
 }
 
+impl Accumulate<ValueNode> for ListNode {
+   fn initial(size: Option<usize>) -> Self {
+       Self::with_capacity(size.unwrap_or(0))
+   }
+   fn accumulate(&mut self, acc: ValueNode) {
+       self.push(ListItem::Value(share(acc)))
+   }
+}
 impl ListItem {
     pub fn as_value(&self) -> Option<&Shared<ValueNode>> {
         match self {
