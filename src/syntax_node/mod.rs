@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 pub(crate) mod list_node;
 mod number_format;
 pub(crate) mod padding_node;
+pub(crate) mod particle_node;
 pub(crate) mod value_node;
 
 #[pymodule]
@@ -14,6 +15,7 @@ pub mod syntax_node {
 
     use crate::syntax_node::list_node::ListNode;
     use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
+    use crate::syntax_node::particle_node::ParticleNode;
     use crate::syntax_node::value_node::{ValueError, ValueNode, ValueType};
     use indexmap::IndexMap;
     use pyo3::exceptions::PyValueError;
@@ -34,6 +36,7 @@ pub mod syntax_node {
         ValueNode(Shared<ValueNode>),
         PaddingNode(Shared<PaddingNode>),
         List(Shared<ListNode>),
+        Particle(Shared<ParticleNode>),
     }
 
     impl From<SyntaxNode> for SyntaxNodeEnum {
@@ -60,6 +63,12 @@ pub mod syntax_node {
         }
     }
 
+    impl From<ParticleNode> for SyntaxNodeEnum {
+        fn from(node: ParticleNode) -> Self {
+            SyntaxNodeEnum::Particle(share(node))
+        }
+    }
+
     impl SyntaxNodeEnum {
         /// Whether the node has nothing to write, so it can't be the end of a tree.
         fn is_blank(&self) -> bool {
@@ -68,8 +77,38 @@ pub mod syntax_node {
                 SyntaxNodeEnum::ValueNode(value) => !value.lock().unwrap().has_value(),
                 SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().is_empty(),
                 SyntaxNodeEnum::List(list) => list.lock().unwrap().is_empty(),
+                SyntaxNodeEnum::Particle(node) => false,
             }
         }
+    }
+
+    /// Runs `$body` on the node inside a `SyntaxNodeEnum`, locking it if it's shared.
+    macro_rules! with_node {
+        ($value:expr, $node:ident => $body:expr) => {
+            match $value {
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::SyntaxNode($node) => $body,
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::ValueNode(shared) => {
+                    #[allow(unused_mut)]
+                    let mut $node = shared.lock().unwrap();
+                    $body
+                }
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::PaddingNode(shared) => {
+                    #[allow(unused_mut)]
+                    let mut $node = shared.lock().unwrap();
+                    $body
+                }
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::Particle(shared) => {
+                    #[allow(unused_mut)]
+                    let mut $node = shared.lock().unwrap();
+                    $body
+                }
+                $crate::syntax_node::syntax_node::SyntaxNodeEnum::List($node) => {
+                    #[allow(unused_mut)]
+                    let mut $node = $node.lock().unwrap();
+                    $body
+                }
+            }
+        };
     }
 
     impl Node for SyntaxNodeEnum {
@@ -79,69 +118,27 @@ pub mod syntax_node {
             tolerances: Tolerances,
             expansions: &mut Vec<LineExpansion>,
         ) {
-            match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.format_into(out, tolerances, expansions),
-                SyntaxNodeEnum::ValueNode(value) => {
-                    let value = value.lock().unwrap();
-                    // a value that isn't set isn't written, nor is its padding
-                    if value.has_value() {
-                        value.format_into(out, tolerances, expansions);
-                    }
-                }
-                SyntaxNodeEnum::PaddingNode(padding) => padding
-                    .lock()
-                    .unwrap()
-                    .format_into(out, tolerances, expansions),
-                SyntaxNodeEnum::List(list) => list
-                    .lock()
-                    .unwrap()
-                    .format_into(out, tolerances, expansions),
-            }
+            // an unset value writes nothing, not even its padding
+            with_node!(self, node => node.format_into(out, tolerances, expansions))
         }
 
         fn comments(&self) -> Vec<Shared<CommentNode>> {
-            match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.comments(),
-                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().comments(),
-                SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().comments(),
-                SyntaxNodeEnum::List(list) => list.lock().unwrap().comments(),
-            }
+            with_node!(self, node => node.comments())
         }
 
         fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-            match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.trailing_comment(),
-                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().trailing_comment(),
-                SyntaxNodeEnum::PaddingNode(padding) => padding.lock().unwrap().trailing_comment(),
-                SyntaxNodeEnum::List(list) => list.lock().unwrap().trailing_comment(),
-            }
+            with_node!(self, node => node.trailing_comment())
         }
 
         fn delete_trailing_comment(&mut self) {
-            match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.delete_trailing_comment(),
-                SyntaxNodeEnum::ValueNode(value) => value.lock().unwrap().delete_trailing_comment(),
-                SyntaxNodeEnum::PaddingNode(padding) => {
-                    padding.lock().unwrap().delete_trailing_comment()
-                }
-                SyntaxNodeEnum::List(list) => list.lock().unwrap().delete_trailing_comment(),
-            }
+            with_node!(self, node => node.delete_trailing_comment())
         }
 
         fn grab_beginning_comment(
             &mut self,
             extra: Vec<PaddingElement>,
         ) -> Option<Vec<PaddingElement>> {
-            match self {
-                SyntaxNodeEnum::SyntaxNode(tree) => tree.grab_beginning_comment(extra),
-                SyntaxNodeEnum::ValueNode(value) => {
-                    value.lock().unwrap().grab_beginning_comment(extra)
-                }
-                SyntaxNodeEnum::PaddingNode(padding) => {
-                    padding.lock().unwrap().grab_beginning_comment(extra)
-                }
-                SyntaxNodeEnum::List(list) => list.lock().unwrap().grab_beginning_comment(extra),
-            }
+            with_node!(self, node => node.grab_beginning_comment(extra))
         }
     }
 
@@ -223,6 +220,11 @@ pub mod syntax_node {
     }
 
     impl SyntaxNode {
+        /// The child called `key`.
+        pub fn get(&self, key: &str) -> Option<&SyntaxNodeEnum> {
+            self._nodes.get(key)
+        }
+
         pub fn new(keys: Vec<&str>, values: Vec<SyntaxNodeEnum>) -> Self {
             let mut tree = IndexMap::<String, SyntaxNodeEnum>::new();
             for (key, value) in keys.into_iter().zip(values) {
@@ -381,6 +383,7 @@ mod test {
             SyntaxNodeEnum::ValueNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::PaddingNode(inner) => assert_node(&*inner.lock().unwrap()),
             SyntaxNodeEnum::List(inner) => assert_node(&*inner.lock().unwrap()),
+            SyntaxNodeEnum::Particle(inner) => assert_node(&*inner.lock().unwrap()),
         };
     }
 
