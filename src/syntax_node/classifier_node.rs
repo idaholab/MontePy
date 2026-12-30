@@ -10,23 +10,63 @@ use serde::{Deserialize, Serialize};
 /// have padding of their own.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ClassifierNode {
-    pub modifier: Option<Shared<ValueNode>>,
-    pub prefix: Shared<ValueNode>,
-    pub number: Option<Shared<ValueNode>>,
-    pub particles: Option<Shared<ParticleNode>>,
-    pub padding: Option<Shared<PaddingNode>>,
+    _modifier: Option<Shared<ValueNode>>,
+    _prefix: Shared<ValueNode>,
+    _number: Option<Shared<ValueNode>>,
+    _particles: Option<Shared<ParticleNode>>,
+    _padding: Option<Shared<PaddingNode>>,
 }
 
 impl ClassifierNode {
     /// A classifier with only a prefix.
     pub fn new(prefix: Shared<ValueNode>) -> Self {
         Self {
-            modifier: None,
-            prefix,
-            number: None,
-            particles: None,
-            padding: None,
+            _modifier: None,
+            _prefix: prefix,
+            _number: None,
+            _particles: None,
+            _padding: None,
         }
+    }
+
+    pub fn prefix(&self) -> &Shared<ValueNode> {
+        &self._prefix
+    }
+
+    /// The `*` or `+` before the prefix.
+    pub fn modifier(&self) -> Option<&Shared<ValueNode>> {
+        self._modifier.as_ref()
+    }
+
+    pub fn set_modifier(&mut self, modifier: Option<Shared<ValueNode>>) {
+        self._modifier = modifier;
+    }
+
+    /// The number after the prefix.
+    pub fn number(&self) -> Option<&Shared<ValueNode>> {
+        self._number.as_ref()
+    }
+
+    pub fn set_number(&mut self, number: Option<Shared<ValueNode>>) {
+        self._number = number;
+    }
+
+    /// The particles named after the `:`.
+    pub fn particles(&self) -> Option<&Shared<ParticleNode>> {
+        self._particles.as_ref()
+    }
+
+    pub fn set_particles(&mut self, particles: Option<Shared<ParticleNode>>) {
+        self._particles = particles;
+    }
+
+    /// What follows the classifier.
+    pub fn padding(&self) -> Option<&Shared<PaddingNode>> {
+        self._padding.as_ref()
+    }
+
+    pub fn set_padding(&mut self, padding: Option<Shared<PaddingNode>>) {
+        self._padding = padding;
     }
 }
 
@@ -37,36 +77,36 @@ impl Node for ClassifierNode {
         tolerances: Tolerances,
         expansions: &mut Vec<LineExpansion>,
     ) {
-        let values = [&self.modifier, &Some(self.prefix.clone()), &self.number];
+        let values = [&self._modifier, &Some(self._prefix.clone()), &self._number];
         for value in values.into_iter().flatten() {
             value
                 .lock()
                 .unwrap()
                 .format_into(out, tolerances, expansions);
         }
-        if let Some(particles) = &self.particles {
+        if let Some(particles) = &self._particles {
             particles
                 .lock()
                 .unwrap()
                 .format_into(out, tolerances, expansions);
         }
-        if let Some(padding) = &self.padding {
+        if let Some(padding) = &self._padding {
             padding.lock().unwrap().write_from(0, out);
         }
     }
 
     fn comments(&self) -> Vec<Shared<CommentNode>> {
-        self.padding
+        self._padding
             .as_ref()
             .map_or_else(Vec::new, |padding| padding.lock().unwrap().comments())
     }
 
     fn trailing_comment(&self) -> Option<Vec<PaddingElement>> {
-        self.padding.as_ref()?.lock().unwrap().trailing_comment()
+        self._padding.as_ref()?.lock().unwrap().trailing_comment()
     }
 
     fn delete_trailing_comment(&mut self) {
-        if let Some(padding) = &self.padding {
+        if let Some(padding) = &self._padding {
             padding.lock().unwrap().delete_trailing_comment();
         }
     }
@@ -89,10 +129,10 @@ mod test {
         let mut padding = PaddingNode::new(" ");
         padding.append_comment("$ hi");
         ClassifierNode {
-            modifier: Some(word("*")),
-            number: Some(share(ValueNode::new_as_i64("104", None, true).unwrap())),
-            particles: Some(share(ParticleNode::new(":n,p"))),
-            padding: Some(share(padding)),
+            _modifier: Some(word("*")),
+            _number: Some(share(ValueNode::new_as_i64("104", None, true).unwrap())),
+            _particles: Some(share(ParticleNode::new(":n,p"))),
+            _padding: Some(share(padding)),
             ..ClassifierNode::new(word("F"))
         }
     }

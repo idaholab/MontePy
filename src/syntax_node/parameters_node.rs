@@ -32,14 +32,13 @@ impl ParameterKey {
             return Err(ParameterError::NoClassifier);
         };
         let classifier = classifier.lock().unwrap();
-        let prefix = classifier.prefix.lock().unwrap();
+        let prefix = classifier.prefix().lock().unwrap();
         let mut name = prefix.get_value_as_str().unwrap_or_default().to_string();
-        if let Some(particles) = &classifier.particles {
+        if let Some(particles) = classifier.particles() {
             name.push_str(&particles.lock().unwrap().format(Tolerances::default()).0);
         }
         let number = classifier
-            .number
-            .as_ref()
+            .number()
             .and_then(|number| number.lock().unwrap().get_value_as_i64())
             .and_then(|number| u64::try_from(number).ok());
         Ok(Self::new(&name, number))
@@ -197,8 +196,11 @@ pub(crate) mod test {
     pub(crate) fn parameter(prefix: &str, number: Option<u64>, value: &str) -> Shared<SyntaxNode> {
         let prefix = share(ValueNode::new_as_str(prefix, None, true));
         let mut classifier = ClassifierNode::new(prefix);
-        classifier.number = number
-            .map(|number| share(ValueNode::new_as_i64(&number.to_string(), None, true).unwrap()));
+        classifier.set_number(
+            number.map(|number| {
+                share(ValueNode::new_as_i64(&number.to_string(), None, true).unwrap())
+            }),
+        );
         share(SyntaxNode::new(
             vec!["classifier", "seperator", "data"],
             vec![
