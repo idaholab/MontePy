@@ -42,9 +42,9 @@ impl CommentNode {
         }
     }
 
-    pub fn parsed((delimeter, data): (&str, &str)) -> Self {
+    pub fn parsed((delimiter, data): (&str, &str)) -> Self {
         Self {
-            delimiter: delimeter.into(),
+            delimiter: delimiter.into(),
             data: data.into(),
         }
     }
