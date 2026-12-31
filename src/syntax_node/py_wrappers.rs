@@ -19,7 +19,9 @@ use crate::syntax_node::syntax_node::{
     LineExpansion, Node, Shared, SyntaxNode, SyntaxNodeEnum, Tolerances, share,
 };
 use crate::syntax_node::value_node::{ValueNode, ValueType};
-use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyIndexError, PyKeyError, PyNotImplementedError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString, PyType};
 use std::sync::Arc;
@@ -1186,6 +1188,11 @@ node_class!(GeometryTreeWrap, "GeometryTreeRust", GeometryTree, {
             Some(GeometryChild::Tree(tree)) => SyntaxNodeEnum::Geometry(tree),
             Some(GeometryChild::Leaf(leaf)) => SyntaxNodeEnum::ValueNode(leaf),
             Some(GeometryChild::Padding(padding)) => SyntaxNodeEnum::PaddingNode(padding),
+            Some(GeometryChild::Facet { .. }) => {
+                return Err(PyNotImplementedError::new_err(
+                    "macrobody facets aren't available from Python yet",
+                ));
+            }
             None => return Err(PyKeyError::new_err(key.to_string())),
         };
         to_python(py, &node)

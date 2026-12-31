@@ -27,7 +27,7 @@ fn surface_id<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
         None => ValueNode::blank(ValueType::Str(None), true),
     };
     node.insert("modifier", modifier.into());
-    node.insert("number", uinteger::<P>.parse_next(input)?.into());
+    node.insert("number", unsigned_id::<P>.parse_next(input)?.into());
     Ok(node)
 }
 

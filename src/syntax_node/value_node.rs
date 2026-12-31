@@ -282,6 +282,32 @@ impl ValueNode {
         Ok(node)
     }
 
+    /// The same as [`Self::new_as_negatable_id`], for real numbers.
+    pub fn new_as_negatable_float(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Result<Self, ValueError> {
+        let value = if Self::is_jump(token) {
+            ValueType::NegatableFloat(None, false)
+        } else {
+            let number = number_format::parse_fortran(token)
+                .ok_or_else(|| ValueError::NotANumber(token.to_string()))?;
+            ValueType::NegatableFloat(Some(number.abs()), token.starts_with('-'))
+        };
+        Self::parsed(value, token, padding, never_pad)
+    }
+
+    /// The same as [`Self::from_token_f64`], for negatable numbers.
+    pub(crate) fn from_token_negatable_float(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+    ) -> Result<Self, ValueError> {
+        let mut node = Self::new_as_negatable_float(token, padding, true)?;
+        node.never_pad = false;
+        Ok(node)
+    }
+
     pub fn new_as_surface_type(
         token: &str,
         padding: Option<Shared<PaddingNode>>,

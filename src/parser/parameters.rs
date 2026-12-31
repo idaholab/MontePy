@@ -4,6 +4,7 @@ use crate::enums::CellParameter;
 use crate::parser::primitives::*;
 use crate::parser::sequences::*;
 use crate::syntax_node::classifier_node::ClassifierNode;
+use crate::syntax_node::list_node::{ListItem, ListNode};
 use crate::syntax_node::padding_node::PaddingNode;
 use crate::syntax_node::parameters_node::{ParameterKey, ParametersNode};
 use crate::syntax_node::particle_node::ParticleNode;
@@ -97,47 +98,138 @@ impl ParameterName for CellParameter {
     }
 
     fn rules(self) -> ClassifierRules {
+        use CellParameter::*;
         let rules = ClassifierRules::default();
         match self {
-            Self::Imp => ClassifierRules {
+            Imp | Ext | Fcl | Elpt | Unc => ClassifierRules {
                 particles: true,
                 ..rules
             },
-            Self::Fill => ClassifierRules {
-                star: true,
+            Wwn | Dxc => ClassifierRules {
+                number: true,
+                particles: true,
                 ..rules
             },
-            Self::Tmp => ClassifierRules {
+            Tmp | Pd => ClassifierRules {
                 number: true,
                 ..rules
             },
-            Self::Vol | Self::U | Self::Lat => rules,
+            Fill | Trcl => ClassifierRules {
+                star: true,
+                ..rules
+            },
+            Vol | Pwt | Nonu | U | Lat | Cosy | Bflcl => rules,
         }
     }
 
     fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
+        use CellParameter::*;
         match self {
-            Self::Imp | Self::Vol | Self::Tmp => {
+            Imp | Vol | Pwt | Fcl | Wwn | Dxc | Pd | Tmp | Elpt => {
                 real_sequence::<P>.map(Into::into).parse_next(input)
             }
-            Self::U => integer_sequence::<P>.map(Into::into).parse_next(input),
-            Self::Lat => uinteger_sequence::<P>.map(Into::into).parse_next(input),
-            Self::Fill => fill::<P>(input),
+            U => integer_sequence::<P>.map(Into::into).parse_next(input),
+            Lat | Nonu | Cosy | Bflcl | Unc => {
+                uinteger_sequence::<P>.map(Into::into).parse_next(input)
+            }
+            Ext => word::<P>.map(Into::into).parse_next(input),
+            // the number of a transform, or the transform itself. 0 is the default.
+            Trcl if input.starts_with('(') => transform::<P>.map(Into::into).parse_next(input),
+            Trcl => uinteger_sequence::<P>.map(Into::into).parse_next(input),
+            Fill => fill::<P>.map(Into::into).parse_next(input),
         }
     }
 }
 
-/// The data of a `fill`.
-///
-/// TODO: only a single universe. The lattice indices and the transform aren't parsed.
-fn fill<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
-    let universes: crate::syntax_node::list_node::ListNode =
-        repeat(1..=1, uinteger::<P>).parse_next(input)?;
+/// A word, such as the `.7X` of `ext`.
+fn word<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
+    node::<P>(
+        take_till(1.., (' ', '\t', '\n', '$', '&')),
+        |word, padding| Ok(ValueNode::from_token_str(word, padding)),
+    )
+    .parse_next(input)
+}
+
+/// A transform in parentheses: its number, or its entries.
+fn transform<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
+    let open = punctuation::<P>("(").parse_next(input)?;
+    let start = *input;
+    let data = cut_err(sequence::<P, Real, true>)
+        .context(StrContext::Label("transform"))
+        .parse_next(input)?;
+    // a lone entry is the number of a transform
+    let lone = (data.len() == 1)
+        .then(|| data.get(0).and_then(ListItem::as_value))
+        .flatten();
+    if lone.is_some_and(|value| value.lock().unwrap().get_value_as_f64() == Some(0.0)) {
+        return Err(zero_id(input, start));
+    }
+    let close = cut_err(punctuation::<P>(")"))
+        .context(StrContext::Label("transform"))
+        .context(StrContext::Expected(StrContextValue::CharLiteral(')')))
+        .parse_next(input)?;
+
     let mut node = SyntaxNode::default();
-    node.insert("indices", SyntaxNode::default().into());
+    node.insert("open", open.into());
+    node.insert("data", data.into());
+    node.insert("close", close.into());
+    Ok(node)
+}
+
+/// The bounds of a lattice in one direction, such as `-1:2`.
+fn index_pair<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
+    let min = integer::<P>.parse_next(input)?;
+    let separator = punctuation::<P>(":").parse_next(input)?;
+    let max = cut_err(integer::<P>)
+        .context(StrContext::Label("lattice index"))
+        .parse_next(input)?;
+
+    let mut node = SyntaxNode::default();
+    node.insert("min", min.into());
+    node.insert("separator", separator.into());
+    node.insert("max", max.into());
+    Ok(node)
+}
+
+/// The data of a `fill`: a universe and maybe a transform, or the bounds of a lattice
+/// and its universes.
+///
+/// TODO: of the transforms on elements of a lattice, only one after the last universe
+/// is parsed, as in `montepy/input_parser/cell_parser.py`.
+fn fill<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
+    let mut indices = SyntaxNode::default();
+    let mut transformation = SyntaxNode::default();
+    let universes = if let Some(x) = opt(index_pair::<P>).parse_next(input)? {
+        indices.insert("x", x.into());
+        for direction in ["y", "z"] {
+            let pair = cut_err(index_pair::<P>)
+                .context(StrContext::Label("lattice index"))
+                .parse_next(input)?;
+            indices.insert(direction, pair.into());
+        }
+        let universes = cut_err(uinteger_sequence::<P>)
+            .context(StrContext::Label("lattice universes"))
+            .parse_next(input)?;
+        if input.starts_with('(') {
+            transformation = transform::<P>(input)?;
+            if input.starts_with(|next: char| next.is_ascii_digit()) {
+                return Err(unsupported(input, "transforms on lattice elements"));
+            }
+        }
+        universes
+    } else {
+        let universe: ListNode = repeat(1..=1, uinteger::<P>).parse_next(input)?;
+        if input.starts_with('(') {
+            transformation = transform::<P>(input)?;
+        }
+        universe
+    };
+
+    let mut node = SyntaxNode::default();
+    node.insert("indices", indices.into());
     node.insert("universes", universes.into());
-    node.insert("transform", SyntaxNode::default().into());
-    Ok(node.into())
+    node.insert("transform", transformation.into());
+    Ok(node)
 }
 
 /// What is between a parameter's classifier and its data: padding, an `=`, or both.
@@ -218,6 +310,27 @@ mod test {
             "*FILL=3 ",
             "tmp1=2.53-8",
             "TMP 1 2 3",
+            "pwt=-1",
+            "ext:n .7X ",
+            "fcl:n=1",
+            "wwn1:n=0.5",
+            "wwn:p 1 2",
+            "dxc1:n=.5",
+            "nonu=2",
+            "pd12=0",
+            "elpt:n=0.1",
+            "cosy=1",
+            "bflcl=2",
+            "unc:n=0",
+            "trcl=3",
+            "trcl=0",
+            "*TRCL = ( 0 0 1 ) ",
+            "trcl=(1)",
+            "fill=1 (2)",
+            "*fill=1(0 0 5 10 80 90 100 10 90 90 90 0 1)",
+            "fill=-1:0 0:1 0:0 1 2r 3 $ a\n",
+            "lat=1",
+            "fill=0:1 0:0 0:0 1 2 (5) ",
         ] {
             let (_, node) = parse(text);
             assert_eq!(node.format(Tolerances::default()).0, text);
@@ -292,7 +405,11 @@ mod test {
             "vol==1",
             "lat=-1",
             "fill=1 2",
-            "fill=1 (2)",
+            "fill=1 (0)",
+            "fill=1 (2",
+            "fill=0:1 0:0 1 2",
+            "fill=0:1 0:0 0:0 1 (2) 3",
+            "trcl=(0)",
         ] {
             let result = parameter::<CellParameter, Cst>.parse(text);
             assert!(result.is_err(), "{text:?}");
@@ -318,7 +435,7 @@ mod test {
 
     #[test]
     fn test_parameter_stops_at_the_next() {
-        for next in ["vol=1", "*fill=2", "elpt:n=1", "imp:n=1"] {
+        for next in ["vol=1", "*fill=2", "elpt:n=1", "imp:n=1", "ext:n=s"] {
             let text = format!("u=1 {next}");
             let mut input = text.as_str();
             parameter::<CellParameter, Cst>(&mut input).unwrap();

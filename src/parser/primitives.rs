@@ -7,7 +7,7 @@ use winnow::ModalResult;
 use winnow::Parser;
 use winnow::ascii::{Caseless, digit0, digit1, space1};
 use winnow::combinator::{alt, eof, not, opt, peek, repeat, terminated};
-use winnow::error::{ContextError, ErrMode};
+use winnow::error::{ContextError, ErrMode, FromExternalError};
 use winnow::stream::Accumulate;
 use winnow::token::{any, literal, one_of, take_till, take_while};
 
@@ -187,14 +187,102 @@ pub fn integer<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     .parse_next(input)
 }
 
-/// The same as [`integer`], for a number whose sign means something.
+/// A 0 where an ID is needed, which can't be 0.
+#[derive(Debug)]
+pub struct ZeroId;
+
+impl std::fmt::Display for ZeroId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this number can't be 0")
+    }
+}
+
+impl std::error::Error for ZeroId {}
+
+/// Whether a number is 0, with or without a sign.
+pub fn is_zero(number: &str) -> bool {
+    number
+        .trim_start_matches(['+', '-'])
+        .bytes()
+        .all(|digit| digit == b'0')
+}
+
+/// The error for a [`ZeroId`], marked at `start`.
+pub fn zero_id<'s>(input: &mut &'s str, start: &'s str) -> ErrMode<ContextError> {
+    *input = start;
+    ErrMode::Cut(ContextError::from_external_error(input, ZeroId))
+}
+
+/// A `(`, `)`, `:` or `#`, and the padding after it.
+///
+/// The character is kept in every mode, since the text can't be written without it.
+pub fn punctuation<'s, P: Padding>(
+    mark: &'static str,
+) -> impl FnMut(&mut &'s str) -> ModalResult<PaddingNode> {
+    move |input| {
+        let mut node = PaddingNode::new(literal(mark).parse_next(input)?);
+        if let Some(after) = opt(padding::<P>).parse_next(input)?.flatten() {
+            node.extend(after);
+        }
+        Ok(node)
+    }
+}
+
+/// Something MCNP allows that isn't parsed yet.
+#[derive(Debug)]
+pub struct Unsupported(pub &'static str);
+
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} aren't supported yet", self.0)
+    }
+}
+
+impl std::error::Error for Unsupported {}
+
+/// The error for something [`Unsupported`].
+pub fn unsupported(input: &&str, what: &'static str) -> ErrMode<ContextError> {
+    ErrMode::Cut(ContextError::from_external_error(input, Unsupported(what)))
+}
+
+/// A real number whose sign means something, such as a density.
+pub fn negatable_float<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
+    node::<P>(real, ValueNode::from_token_negatable_float).parse_next(input)
+}
+
+/// What `text` matches, unless it's 0.
+pub fn not_zero<'s>(
+    mut text: impl Parser<&'s str, &'s str, ErrMode<ContextError>>,
+) -> impl Parser<&'s str, &'s str, ErrMode<ContextError>> {
+    move |input: &mut &'s str| {
+        let start = *input;
+        let found = text.parse_next(input)?;
+        if is_zero(found) {
+            return Err(zero_id(input, start));
+        }
+        Ok(found)
+    }
+}
+
+/// The text of an integer whose sign means something.
+fn signed_digits<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
+    terminated(
+        (opt(one_of(['+', '-'])), digit1).take(),
+        not(one_of(['.', 'e', 'E', '+', '-'])),
+    )
+    .parse_next(input)
+}
+
+/// An ID whose sign means something, such as the sense of a surface. It can't be 0.
 pub fn negatable_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
+    node::<P>(not_zero(signed_digits), ValueNode::from_token_negatable_id).parse_next(input)
+}
+
+/// An ID with no sign, which can't be 0. Use [`uinteger`] where 0 is allowed.
+pub fn unsigned_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
-        terminated(
-            (opt(one_of(['+', '-'])), digit1).take(),
-            not(one_of(['.', 'e', 'E', '+', '-'])),
-        ),
-        ValueNode::from_token_negatable_id,
+        not_zero(terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-'])))),
+        ValueNode::from_token_i64,
     )
     .parse_next(input)
 }
@@ -413,10 +501,14 @@ mod test {
             assert_eq!(node.is_negative(), Some(is_neg), "{text:?}");
             assert_eq!(written(node), text);
         }
-        assert_eq!(
-            negatable_id::<Cst>.parse("-0").unwrap().is_negative(),
-            Some(true)
-        );
+        for zero in ["0", "-0", "+00"] {
+            assert!(negatable_id::<Cst>.parse(zero).is_err(), "{zero}");
+        }
+        assert!(unsigned_id::<Cst>.parse("10 ").is_ok());
+        for bad in ["0", "-1"] {
+            assert!(unsigned_id::<Cst>.parse(bad).is_err(), "{bad}");
+        }
+        assert!(uinteger::<Cst>.parse("0").is_ok());
         for bad in ["1.5", "-5.2", "1e5", "j"] {
             assert!(negatable_id::<Cst>.parse(bad).is_err(), "{bad}");
         }

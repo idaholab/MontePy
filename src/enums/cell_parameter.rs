@@ -3,30 +3,73 @@
 use std::fmt;
 use std::str::FromStr;
 
-/// A cell parameter, without its modifier, number or particles.
-///
-/// TODO: only some of the keywords of MCNP are here. The manual also lists PWT, EXT,
-/// FCL, WWN, DXC, NONU, PD, TRCL, ELPT, COSY, BFLCL and UNC.
+/// A cell parameter, without its modifier, number or particles. These are the
+/// keywords of manual section 5.2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CellParameter {
     Imp,
     Vol,
+    Pwt,
+    Ext,
+    Fcl,
+    Wwn,
+    Dxc,
+    Nonu,
+    Pd,
+    Tmp,
     U,
+    Trcl,
     Lat,
     Fill,
-    Tmp,
+    Elpt,
+    Cosy,
+    Bflcl,
+    Unc,
 }
 
 impl CellParameter {
+    pub const ALL: [Self; 18] = [
+        Self::Imp,
+        Self::Vol,
+        Self::Pwt,
+        Self::Ext,
+        Self::Fcl,
+        Self::Wwn,
+        Self::Dxc,
+        Self::Nonu,
+        Self::Pd,
+        Self::Tmp,
+        Self::U,
+        Self::Trcl,
+        Self::Lat,
+        Self::Fill,
+        Self::Elpt,
+        Self::Cosy,
+        Self::Bflcl,
+        Self::Unc,
+    ];
+
     /// The keyword, in lower case.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Imp => "imp",
             Self::Vol => "vol",
+            Self::Pwt => "pwt",
+            Self::Ext => "ext",
+            Self::Fcl => "fcl",
+            Self::Wwn => "wwn",
+            Self::Dxc => "dxc",
+            Self::Nonu => "nonu",
+            Self::Pd => "pd",
+            Self::Tmp => "tmp",
             Self::U => "u",
+            Self::Trcl => "trcl",
             Self::Lat => "lat",
             Self::Fill => "fill",
-            Self::Tmp => "tmp",
+            Self::Elpt => "elpt",
+            Self::Cosy => "cosy",
+            Self::Bflcl => "bflcl",
+            Self::Unc => "unc",
         }
     }
 }
@@ -54,14 +97,9 @@ impl FromStr for CellParameter {
 
     /// Ignores case.
     fn from_str(word: &str) -> Result<Self, Self::Err> {
-        match word.to_ascii_lowercase().as_str() {
-            "imp" => Ok(Self::Imp),
-            "vol" => Ok(Self::Vol),
-            "u" => Ok(Self::U),
-            "lat" => Ok(Self::Lat),
-            "fill" => Ok(Self::Fill),
-            "tmp" => Ok(Self::Tmp),
-            _ => Err(UnknownCellParameter(word.to_string())),
-        }
+        Self::ALL
+            .into_iter()
+            .find(|parameter| word.eq_ignore_ascii_case(parameter.as_str()))
+            .ok_or_else(|| UnknownCellParameter(word.to_string()))
     }
 }

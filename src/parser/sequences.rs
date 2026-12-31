@@ -85,6 +85,15 @@ fn error(input: &&str, error: ShortcutParseError) -> ErrMode<ContextError> {
     ErrMode::Cut(ContextError::from_external_error(input, error))
 }
 
+/// The error for a jump where there can't be one, marked at the jump.
+pub fn jump_not_allowed<'s>(
+    input: &mut &'s str,
+    token: &ShortcutToken<'s>,
+) -> ErrMode<ContextError> {
+    *input = token.start;
+    error(input, ShortcutParseError::JumpNotAllowed)
+}
+
 /// A shortcut as written, without what follows it.
 #[derive(Clone, Copy, Debug)]
 pub struct ShortcutToken<'s> {
@@ -203,8 +212,7 @@ pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(
         if let Some(token) = opt(shortcut_token).parse_next(input)? {
             if token.kind == ShortcutKind::Jump {
                 if !JUMPS {
-                    *input = token.start;
-                    return Err(error(input, ShortcutParseError::JumpNotAllowed));
+                    return Err(jump_not_allowed(input, &token));
                 }
                 let node = shortcut::<P, N>(input, token, None)?;
                 list.push(node.into());

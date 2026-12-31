@@ -29,6 +29,13 @@ pub enum Operator {
 pub enum GeometryChild {
     Tree(Shared<GeometryTree>),
     Leaf(Shared<ValueNode>),
+    /// A facet of a macrobody, such as `-5.2`. No shortcut covers one.
+    Facet {
+        /// A negatable ID, so it holds the sense.
+        number: Shared<ValueNode>,
+        /// What follows the point, and the padding after it.
+        facet: Shared<ValueNode>,
+    },
     Padding(Shared<PaddingNode>),
 }
 
@@ -40,7 +47,30 @@ enum Piece {
         /// could write both.
         joined: bool,
     },
+    Facet {
+        number: Shared<ValueNode>,
+        facet: Shared<ValueNode>,
+    },
     Padding(Shared<PaddingNode>),
+}
+
+/// Writes `number.facet` and the padding after it.
+fn write_facet(
+    number: &Shared<ValueNode>,
+    facet: &Shared<ValueNode>,
+    out: &mut Output,
+    tolerances: Tolerances,
+    expansions: &mut Vec<LineExpansion>,
+) {
+    number
+        .lock()
+        .unwrap()
+        .format_into(out, tolerances, expansions);
+    out.push('.');
+    facet
+        .lock()
+        .unwrap()
+        .format_into(out, tolerances, expansions);
 }
 
 /// A shortcut and the pieces it is written in place of.
@@ -196,7 +226,7 @@ impl GeometryTree {
             .into_iter()
             .filter_map(|piece| match piece {
                 Piece::Leaf { value, .. } => Some(value),
-                Piece::Padding(_) => None,
+                Piece::Facet { .. } | Piece::Padding(_) => None,
             })
             .collect()
     }
@@ -224,6 +254,13 @@ impl GeometryTree {
                         joined: *joined,
                     });
                     *joined = true;
+                }
+                GeometryChild::Facet { number, facet } => {
+                    out.push(Piece::Facet {
+                        number: Arc::clone(number),
+                        facet: Arc::clone(facet),
+                    });
+                    *joined = false;
                 }
                 GeometryChild::Padding(padding) => {
                     // a shortcut has nowhere to write a comment between its values
@@ -349,6 +386,10 @@ impl Node for GeometryTree {
                         .format_into(out, tolerances, expansions);
                     true
                 }
+                (None, Piece::Facet { number, facet }) => {
+                    write_facet(number, facet, out, tolerances, expansions);
+                    true
+                }
                 (None, Piece::Padding(padding)) => {
                     padding.lock().unwrap().write_from(0, out);
                     false
@@ -387,6 +428,10 @@ impl Node for GeometryTree {
             } else {
                 match &pieces[i] {
                     Piece::Leaf { value, .. } => out.extend(value.lock().unwrap().comments()),
+                    Piece::Facet { number, facet } => {
+                        out.extend(number.lock().unwrap().comments());
+                        out.extend(facet.lock().unwrap().comments());
+                    }
                     Piece::Padding(padding) => out.extend(padding.lock().unwrap().comments()),
                 }
             }
@@ -402,6 +447,7 @@ impl Node for GeometryTree {
         match self.children.values().next_back()? {
             GeometryChild::Tree(tree) => tree.lock().unwrap().trailing_comment(),
             GeometryChild::Leaf(leaf) => leaf.lock().unwrap().trailing_comment(),
+            GeometryChild::Facet { facet, .. } => facet.lock().unwrap().trailing_comment(),
             GeometryChild::Padding(padding) => padding.lock().unwrap().trailing_comment(),
         }
     }
@@ -410,6 +456,9 @@ impl Node for GeometryTree {
         match self.children.values().next_back() {
             Some(GeometryChild::Tree(tree)) => tree.lock().unwrap().delete_trailing_comment(),
             Some(GeometryChild::Leaf(leaf)) => leaf.lock().unwrap().delete_trailing_comment(),
+            Some(GeometryChild::Facet { facet, .. }) => {
+                facet.lock().unwrap().delete_trailing_comment()
+            }
             Some(GeometryChild::Padding(padding)) => {
                 padding.lock().unwrap().delete_trailing_comment()
             }
@@ -424,6 +473,9 @@ impl Node for GeometryTree {
         match self.children.values().next() {
             Some(GeometryChild::Tree(tree)) => tree.lock().unwrap().grab_beginning_comment(extra),
             Some(GeometryChild::Leaf(leaf)) => leaf.lock().unwrap().grab_beginning_comment(extra),
+            Some(GeometryChild::Facet { number, .. }) => {
+                number.lock().unwrap().grab_beginning_comment(extra)
+            }
             Some(GeometryChild::Padding(padding)) => {
                 padding.lock().unwrap().grab_beginning_comment(extra)
             }
