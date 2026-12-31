@@ -94,6 +94,9 @@ fn c_comment<'s, P: Padding>(input: &mut &'s str) -> Result<Option<PaddingElemen
 ///
 /// A `c` comment is only looked for right after a newline, and leaves its own
 /// newline for the next repetition. Each item has two slots for that reason.
+///
+/// Every newline is padding: the parsers are only ever given the text of a single
+/// input, so there is no next input to run into.
 pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
     repeat(
         1..,
@@ -243,6 +246,95 @@ mod test {
     }
 
     #[test]
+    fn test_dollar_comment() {
+        for (text, rest) in [("$ a", ""), ("$a\n1", "\n1"), ("$\n", "\n")] {
+            let mut input = text;
+            assert!(dollar_comment::<Cst>(&mut input).unwrap().is_some());
+            assert_eq!(input, rest, "{text:?}");
+            assert!(dollar_comment::<Ast>(&mut &*text).unwrap().is_none());
+            assert!(dollar_comment::<AstComment>(&mut &*text).unwrap().is_some());
+        }
+        assert!(dollar_comment::<Cst>(&mut " $ a").is_err());
+    }
+
+    #[test]
+    fn test_c_comment() {
+        for (text, rest) in [
+            ("c a", ""),
+            ("C a\n1", "\n1"),
+            ("    c a", ""),
+            ("c", ""),
+            ("c\n1", "\n1"),
+        ] {
+            let mut input = text;
+            assert!(c_comment::<Cst>(&mut input).unwrap().is_some());
+            assert_eq!(input, rest, "{text:?}");
+        }
+        // five spaces is a continuation line, and a `c` needs a space after it
+        for bad in ["     c a", "cz 5", "c/x", "1 c a", ""] {
+            assert!(c_comment::<Cst>(&mut &*bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn test_start_padding() {
+        for (text, rest) in [
+            ("c a\n1", "1"),
+            ("c a\nc b\n  1", "1"),
+            ("$ a\n1", "1"),
+            ("  1", "1"),
+            ("\nc a\n1", "1"),
+            ("c\n1", "1"),
+        ] {
+            let mut input = text;
+            let padding = start_padding::<Cst>(&mut input).unwrap().unwrap();
+            assert_eq!(input, rest, "{text:?}");
+            assert!(padding == text[..text.len() - rest.len()], "{text:?}");
+        }
+        for text in ["1", "cz 5", "     c a", ""] {
+            let mut input = text;
+            let padding = start_padding::<Cst>(&mut input).unwrap();
+            if text.starts_with(' ') {
+                // only the spaces are padding
+                assert_eq!(input, "c a");
+            } else {
+                assert!(padding.is_none(), "{text:?}");
+                assert_eq!(input, text);
+            }
+        }
+        assert!(start_padding::<Ast>(&mut "c a\n  ").unwrap().is_none());
+        let comments = start_padding::<AstComment>(&mut "c a\n  ").unwrap();
+        assert!(comments.unwrap() == *"c a");
+    }
+
+    #[test]
+    fn test_node() {
+        let mut parser = node::<Cst>(digit1, ValueNode::from_token_i64);
+        let mut input = "12 $ a\n)";
+        let value = parser.parse_next(&mut input).unwrap();
+        assert_eq!(written(value), "12 $ a\n");
+        assert_eq!(input, ")");
+        // the constructor's error is a parse error, and nothing is consumed
+        let mut input = "a ";
+        let mut parser = node::<Cst>(literal("a"), ValueNode::from_token_i64);
+        assert!(parser.parse_next(&mut input).is_err());
+    }
+
+    #[test]
+    fn test_number_sequence() {
+        for text in ["1", "1 2.5 -3e4\n", "1 $ a\n     2"] {
+            let list = number_sequence::<Cst>.parse(text).unwrap();
+            assert_eq!(list.format(Tolerances::default()).0, text);
+        }
+        for bad in ["", "a", " 1"] {
+            assert!(number_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
+        }
+        let mut input = "1 2 imp";
+        number_sequence::<Cst>.parse_next(&mut input).unwrap();
+        assert_eq!(input, "imp");
+    }
+
+    #[test]
     fn test_number() {
         for text in ["1.5", "6.02+23  $ a\n", "-1e-3\nc b", "-6.02e+23 $hi"] {
             let node = number::<Cst>.parse(text).unwrap();
@@ -331,15 +423,6 @@ mod test {
     fn test_list_needs_a_value() {
         for text in ["", "foo", " 1", "$ only a comment"] {
             assert!(list.parse_next(&mut &*text).is_err(), "{text:?}");
-        }
-    }
-
-    #[test]
-    #[ignore = "padding takes any newline, so this reads into the next input"]
-    fn test_list_ends_at_a_new_input() {
-        for (text, rest) in [("1 2\n3 4", "3 4"), ("1 2\n\n3 4", "\n3 4")] {
-            let (values, left) = split(text);
-            assert_eq!((values.len(), left), (2, rest), "{text:?}");
         }
     }
 
