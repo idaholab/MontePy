@@ -1,4 +1,11 @@
-//! A cell input (manual section 5.2): `j m d geom params`, or `j like n but list`.
+//! A cell input (manual section 5.2).
+//!
+//! ```text
+//! cell     = start_padding? unsigned_id ( like_but | material geometry parameters )
+//!            (* at JIT depth, stops at the material *)
+//! like_but = 'like' unsigned_id 'but' parameters   (* names from LikeParameter *)
+//! material = uinteger negatable_float?             (* no density if the material is 0 *)
+//! ```
 
 use crate::enums::{CellParameter, LikeParameter};
 use crate::parser::geometry::geometry;
@@ -14,6 +21,10 @@ use winnow::combinator::{cut_err, opt, peek};
 use winnow::error::{StrContext, StrContextValue};
 
 /// A word the text can't be written without, such as `like`.
+///
+/// ```text
+/// keyword(word) = word   (* in either case *)
+/// ```
 fn keyword<P: Padding>(word: &'static str) -> impl FnMut(&mut &str) -> ModalResult<ValueNode> {
     move |input| {
         node::<P>(Caseless(word), |found, padding| {
@@ -23,9 +34,13 @@ fn keyword<P: Padding>(word: &'static str) -> impl FnMut(&mut &str) -> ModalResu
     }
 }
 
-/// What follows the number of a `like n but` cell.
+/// The `like n but` part of a cell, after its number.
 ///
 /// What the cell takes from cell `n` is left to whoever has both.
+///
+/// ```text
+/// like_but = 'like' unsigned_id 'but' parameters
+/// ```
 fn like_but<P: Padding>(input: &mut &str, node: &mut SyntaxNode) -> ModalResult<()> {
     let like = keyword::<P>("like").parse_next(input)?;
     node.insert("like", like.into());
@@ -50,6 +65,11 @@ fn like_but<P: Padding>(input: &mut &str, node: &mut SyntaxNode) -> ModalResult<
 ///
 /// A `like n but` cell has the keys `like`, `parent_num`, `but` and `parameters` after
 /// its number, and no material or geometry.
+///
+///
+/// ```text
+/// cell = start_padding? unsigned_id ( like_but | material geometry parameters )
+/// ```
 pub fn cell<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     let start_pad = opt(start_padding::<P>).parse_next(input)?.flatten();

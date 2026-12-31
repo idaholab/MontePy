@@ -107,6 +107,11 @@ pub struct ShortcutToken<'s> {
 /// Recognizes a shortcut, such as `2R`, `1.5m` or `j`.
 ///
 /// The letters are read as a whole word, so the `i` of `imp` isn't an interpolate.
+///
+/// ```text
+/// shortcut_token = real? letters ![0-9.+-]
+/// letters        = 'r' | 'm' | 'j' | 'i' | 'ilog' | 'log'   (* the whole word, in either case *)
+/// ```
 pub fn shortcut_token<'s>(input: &mut &'s str) -> ModalResult<ShortcutToken<'s>> {
     let kind_of = |letters: &str| match letters.to_ascii_lowercase().as_str() {
         "r" => Some(ShortcutKind::Repeat),
@@ -137,6 +142,11 @@ pub fn shortcut_token<'s>(input: &mut &'s str) -> ModalResult<ShortcutToken<'s>>
 /// The node for `token`, reading what follows it from `input`.
 ///
 /// `previous` is the value before the shortcut, which all but a jump start from.
+///
+/// ```text
+/// shortcut = shortcut_token              (* r, m and j *)
+///          | shortcut_token value        (* i and ilog; value is that of N *)
+/// ```
 pub fn shortcut<'s, P: Padding, N: Numeric>(
     input: &mut &'s str,
     token: ShortcutToken<'s>,
@@ -203,6 +213,12 @@ pub fn shortcut<'s, P: Padding, N: Numeric>(
 /// One or more values and shortcuts.
 ///
 /// Without `JUMPS`, a jump is an error rather than the end of the list.
+///
+/// ```text
+/// sequence = ( shortcut | value )+   (* shortcut first: the 2 of 2r isn't a value *)
+/// ```
+///
+/// A jump is an error unless `JUMPS` is set.
 pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(
     input: &mut &str,
 ) -> ModalResult<ListNode> {
@@ -247,16 +263,28 @@ pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(
 }
 
 /// A [`sequence`] of real numbers, without jumps.
+///
+/// ```text
+/// real_sequence = sequence(number)
+/// ```
 pub fn real_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, Real, false>(input)
 }
 
 /// A [`sequence`] of integers, without jumps.
+///
+/// ```text
+/// integer_sequence = sequence(integer)
+/// ```
 pub fn integer_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, Integer, false>(input)
 }
 
 /// A [`sequence`] of unsigned integers, without jumps.
+///
+/// ```text
+/// uinteger_sequence = sequence(uinteger)
+/// ```
 pub fn uinteger_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, UInteger, false>(input)
 }

@@ -1,14 +1,18 @@
-//! The geometry of a cell.
-//!
-//! From the tightest binding to the loosest (manual section 5.2):
+//! The geometry of a cell (manual section 5.2). Binding is tightest first: complement
+//! and parentheses, then intersection (a space), then union (`:`). So `1 (3:4)` is `1`
+//! and the union, and `#1 2` is the complement of 1, intersected with 2.
 //!
 //! ```text
-//! factor       = '(' union ')' | '#' '(' union ')' | '#' cell | surface
-//! intersection = factor (factor | shortcut)*
-//! union        = intersection (':' intersection)*
+//! geometry     = union
+//! union        = intersection ( ':' intersection )*
+//! intersection = factor ( shortcut | factor )*   (* shortcut first: the 2 of 2r isn't a surface *)
+//! factor       = surface | group | complement
+//! group        = '(' union ')'
+//! complement   = '#' ( group | cell )
+//! surface      = sign? digit+ ( '.' digit+ )?    (* a facet with a '.' *)
+//! cell         = digit+                          (* not all 0 *)
+//! shortcut     = (* see sequences; only after a surface *)
 //! ```
-//!
-//! Parentheses so bind the tightest: `1 (3:4)` is `1` and the union.
 //!
 //! The trees are shaped as `montepy/input_parser/cell_parser.py` makes them.
 
@@ -43,6 +47,10 @@ impl Numeric for SurfaceNumber {
 /// A surface or one facet of it, such as `-5` or `5.2`.
 ///
 /// This fails when it runs into a letter, so the `2` of `2r` isn't a surface.
+///
+/// ```text
+/// surface = sign? digit+ ( '.' digit+ )?   (* not followed by a letter, '.', '+' or '-' *)
+/// ```
 fn surface<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     // a number may be half read when this fails, so put all of it back
     let start = *input;
@@ -74,6 +82,10 @@ fn surface<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
 }
 
 /// The number of a complemented cell.
+///
+/// ```text
+/// cell = digit+ ![.eE+-]   (* not all 0 *)
+/// ```
 fn cell_number<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     let number = node::<P>(
         not_zero(terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-'])))),
@@ -84,6 +96,10 @@ fn cell_number<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
 }
 
 /// Parentheses and what's in them.
+///
+/// ```text
+/// group = '(' union ')'
+/// ```
 fn group<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     let open = punctuation::<P>("(").map(share).parse_next(input)?;
     let inner = cut_err(union::<P>)
@@ -103,6 +119,11 @@ fn group<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     ))
 }
 
+/// The complement of a cell or of a group.
+///
+/// ```text
+/// complement = '#' ( group | cell )
+/// ```
 fn complement<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     let mark = punctuation::<P>("#").map(share).parse_next(input)?;
     let inner = cut_err(|input: &mut &str| match input.starts_with('(') {
@@ -120,6 +141,11 @@ fn complement<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     ))
 }
 
+/// One operand: a surface, a group, or a complement.
+///
+/// ```text
+/// factor = surface | group | complement   (* the first character tells which *)
+/// ```
 fn factor<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     match input.chars().next() {
         Some('#') => complement::<P>(input),
@@ -163,6 +189,11 @@ fn plain_surface(factor: &GeometryChild) -> Option<Shared<ValueNode>> {
     }
 }
 
+/// Operands next to each other, which is an intersection. A shortcut may follow a surface.
+///
+/// ```text
+/// intersection = factor ( shortcut | factor )*
+/// ```
 fn intersection<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     // nothing is before a shortcut here, so it can only be a mistake
     if let Some(token) = opt(shortcut_token).parse_next(input)? {
@@ -205,6 +236,11 @@ fn intersection<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     }
 }
 
+/// Intersections separated by `:`.
+///
+/// ```text
+/// union = intersection ( ':' intersection )*
+/// ```
 fn union<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
     let mut term = intersection::<P>(input)?;
     while let Some(mark) = opt(punctuation::<P>(":").map(share)).parse_next(input)? {
@@ -224,6 +260,10 @@ fn union<P: Padding>(input: &mut &str) -> ModalResult<GeometryChild> {
 }
 
 /// The geometry of a cell, up to what can't be part of it.
+///
+/// ```text
+/// geometry = union
+/// ```
 pub fn geometry<P: Padding>(input: &mut &str) -> ModalResult<Shared<GeometryTree>> {
     union::<P>.map(shifted).parse_next(input)
 }

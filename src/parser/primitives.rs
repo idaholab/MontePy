@@ -74,6 +74,10 @@ fn dollar_comment<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingEle
 }
 
 /// A `c` comment. Only valid at the start of a line.
+///
+/// ```text
+/// c_comment = ' '* [cC] ( ' ' | &newline | &eof ) [^\n]*
+/// ```
 fn c_comment<'s, P: Padding>(input: &mut &'s str) -> ModalResult<Option<PaddingElement>> {
     (
         (
@@ -96,6 +100,11 @@ fn c_comment<'s, P: Padding>(input: &mut &'s str) -> ModalResult<Option<PaddingE
 ///
 /// Every newline is padding: the parsers are only ever given the text of a single
 /// input, so there is no next input to run into.
+///
+/// ```text
+/// padding        = ( dollar_comment | '&' | [ \t]+ | newline c_comment? )+
+/// dollar_comment = '$' ' '? [^\n]*
+/// ```
 pub fn padding<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingNode>> {
     repeat(
         1..,
@@ -120,6 +129,11 @@ pub fn padding<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingNode>>
     .parse_next(input)
 }
 
+/// Padding that may start with a `c` comment, such as the first line of an input.
+///
+/// ```text
+/// start_padding = c_comment? padding?
+/// ```
 pub fn start_padding<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingNode>> {
     let start_comm = opt(c_comment::<P>).parse_next(input)?.flatten();
     let rest = opt(padding::<P>).parse_next(input)?.flatten();
@@ -137,6 +151,10 @@ pub fn start_padding<P: Padding>(input: &mut &str) -> ModalResult<Option<Padding
 }
 
 /// A node made by `make` from whatever `text` matches, and the padding after it.
+///
+/// ```text
+/// node(text) = text
+/// ```
 pub fn node<'s, P: Padding>(
     text: impl Parser<&'s str, &'s str, ErrMode<ContextError>>,
     make: impl Fn(&'s str, Option<Shared<PaddingNode>>) -> std::result::Result<ValueNode, ValueError>,
@@ -150,6 +168,11 @@ pub fn node<'s, P: Padding>(
 ///
 /// This fails when what follows would have to be part of the number, as in `1.2.3`
 /// or `1e`, instead of splitting it.
+///
+/// ```text
+/// real   = sign? ( digit+ ( '.' digit* )? | '.' digit+ ) ( marker digit+ )? ![.eE+-]
+/// marker = [eE] sign? | sign
+/// ```
 pub fn real<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
     let sign = || opt(one_of(['+', '-']));
     let significand = alt(((digit1, opt((".", digit0))).void(), (".", digit1).void()));
@@ -168,6 +191,10 @@ pub fn real<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
 ///
 /// Jumps aren't numbers here: a node with no value writes nothing, so a `j` would be
 /// lost. They belong with the other shortcuts.
+///
+/// ```text
+/// number = real
+/// ```
 pub fn number<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(real, ValueNode::from_token_f64).parse_next(input)
 }
@@ -176,6 +203,10 @@ pub fn number<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
 ///
 /// This fails on the start of a real number, such as the `1` of `1.5` or `1+5`,
 /// instead of splitting it.
+///
+/// ```text
+/// integer = sign? digit+ ![.eE+-]
+/// ```
 pub fn integer<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         terminated(
@@ -216,6 +247,10 @@ pub fn zero_id<'s>(input: &mut &'s str, start: &'s str) -> ErrMode<ContextError>
 /// A `(`, `)`, `:` or `#`, and the padding after it.
 ///
 /// The character is kept in every mode, since the text can't be written without it.
+///
+/// ```text
+/// punctuation(mark) = mark
+/// ```
 pub fn punctuation<'s, P: Padding>(
     mark: &'static str,
 ) -> impl FnMut(&mut &'s str) -> ModalResult<PaddingNode> {
@@ -246,11 +281,19 @@ pub fn unsupported(input: &&str, what: &'static str) -> ErrMode<ContextError> {
 }
 
 /// A real number whose sign means something, such as a density.
+///
+/// ```text
+/// negatable_float = real
+/// ```
 pub fn negatable_float<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(real, ValueNode::from_token_negatable_float).parse_next(input)
 }
 
 /// What `text` matches, unless it's 0.
+///
+/// ```text
+/// not_zero(text) = text   (* but not all 0 *)
+/// ```
 pub fn not_zero<'s>(
     mut text: impl Parser<&'s str, &'s str, ErrMode<ContextError>>,
 ) -> impl Parser<&'s str, &'s str, ErrMode<ContextError>> {
@@ -265,6 +308,10 @@ pub fn not_zero<'s>(
 }
 
 /// The text of an integer whose sign means something.
+///
+/// ```text
+/// signed_digits = sign? digit+ ![.eE+-]
+/// ```
 fn signed_digits<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
     terminated(
         (opt(one_of(['+', '-'])), digit1).take(),
@@ -274,11 +321,19 @@ fn signed_digits<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
 }
 
 /// An ID whose sign means something, such as the sense of a surface. It can't be 0.
+///
+/// ```text
+/// negatable_id = sign? digit+ ![.eE+-]   (* not all 0 *)
+/// ```
 pub fn negatable_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(not_zero(signed_digits), ValueNode::from_token_negatable_id).parse_next(input)
 }
 
 /// An ID with no sign, which can't be 0. Use [`uinteger`] where 0 is allowed.
+///
+/// ```text
+/// unsigned_id = digit+ ![.eE+-]   (* not all 0 *)
+/// ```
 pub fn unsigned_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         not_zero(terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-'])))),
@@ -288,6 +343,10 @@ pub fn unsigned_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
 }
 
 /// The same as [`integer`], but with no sign.
+///
+/// ```text
+/// uinteger = digit+ ![.eE+-]
+/// ```
 pub fn uinteger<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-']))),

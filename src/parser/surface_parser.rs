@@ -12,6 +12,11 @@ use winnow::error::StrContext;
 use winnow::stream::AsChar;
 use winnow::token::{one_of, take_while};
 
+/// The mnemonic of a surface's type, such as `px`.
+///
+/// ```text
+/// surface_type = [a-zA-Z/]+
+/// ```
 fn surface_type<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         take_while(1.., (AsChar::is_alpha, '/')),
@@ -20,6 +25,11 @@ fn surface_type<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     .parse_next(input)
 }
 
+/// The surface number, with the `*` or `+` before it that makes it reflecting or white.
+///
+/// ```text
+/// surface_id = [*+]? unsigned_id
+/// ```
 fn surface_id<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     let modifier = match opt(one_of(['*', '+']).take()).parse_next(input)? {
@@ -31,6 +41,13 @@ fn surface_id<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     Ok(node)
 }
 
+/// A surface input: its number, its transform or periodic pointer, its type, and its
+/// data at full depth.
+///
+/// ```text
+/// surface = start_padding? surface_id negatable_id? surface_type real_sequence?
+///           (* real_sequence only at full depth *)
+/// ```
 fn surface<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     // start pad

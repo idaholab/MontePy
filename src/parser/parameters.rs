@@ -39,10 +39,16 @@ pub trait ParameterName: Copy + FromStr<Err: std::error::Error + Send + Sync + '
 
     fn rules(self) -> ClassifierRules;
 
-    /// Parses what follows the separator.
+    /// Parses what follows the separator. The rule depends on the name; see the impl for
+    /// each one.
     fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum>;
 
     /// Parses a classifier, such as `*fill` or `imp:n,p`, without what follows it.
+    ///
+    /// ```text
+    /// classifier = '*'? name digit* ( ':' [^ \t\n=$&]+ )?
+    /// name       = [a-zA-Z]+   (* must be a known name, and the rules must allow the parts *)
+    /// ```
     fn classifier(input: &mut &str) -> ModalResult<(Self, ClassifierNode)> {
         let start = *input;
         let star = opt(literal("*")).parse_next(input)?;
@@ -122,6 +128,16 @@ impl ParameterName for CellParameter {
         }
     }
 
+    /// The rule for each name in `CellParameter`.
+    ///
+    /// ```text
+    /// data = real_sequence        (* imp, vol, pwt, fcl, wwn, dxc, pd, tmp, elpt *)
+    ///      | integer_sequence     (* u *)
+    ///      | uinteger_sequence    (* lat, nonu, cosy, bflcl, unc, and trcl without a transform *)
+    ///      | word                 (* ext *)
+    ///      | transform            (* trcl, in parentheses *)
+    ///      | fill                 (* fill *)
+    /// ```
     fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
         use CellParameter::*;
         match self {
@@ -153,6 +169,14 @@ impl ParameterName for LikeParameter {
         }
     }
 
+    /// The rule for each name in `LikeParameter`: `mat` and `rho`, and the rules of
+    /// `CellParameter` for the rest.
+    ///
+    /// ```text
+    /// data = uinteger             (* mat *)
+    ///      | negatable_float      (* rho *)
+    ///      | (* as for CellParameter *)
+    /// ```
     fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
         match self {
             // 0 makes the cell a void
@@ -164,6 +188,10 @@ impl ParameterName for LikeParameter {
 }
 
 /// A word, such as the `.7X` of `ext`.
+///
+/// ```text
+/// word = [^ \t\n$&]+
+/// ```
 fn word<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         take_till(1.., (' ', '\t', '\n', '$', '&')),
@@ -173,6 +201,10 @@ fn word<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
 }
 
 /// A transform in parentheses: its number, or its entries.
+///
+/// ```text
+/// transform = '(' sequence ')'   (* real values, with jumps; a lone 0 is an error *)
+/// ```
 fn transform<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let open = punctuation::<P>("(").parse_next(input)?;
     let start = *input;
@@ -199,6 +231,10 @@ fn transform<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
 }
 
 /// The bounds of a lattice in one direction, such as `-1:2`.
+///
+/// ```text
+/// index_pair = integer ':' integer
+/// ```
 fn index_pair<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let min = integer::<P>.parse_next(input)?;
     let separator = punctuation::<P>(":").parse_next(input)?;
@@ -218,6 +254,11 @@ fn index_pair<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
 ///
 /// TODO: of the transforms on elements of a lattice, only one after the last universe
 /// is parsed, as in `montepy/input_parser/cell_parser.py`.
+///
+/// ```text
+/// fill = index_pair index_pair index_pair uinteger_sequence transform?   (* a lattice *)
+///      | uinteger transform?                                          (* one universe *)
+/// ```
 fn fill<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut indices = SyntaxNode::default();
     let mut transformation = SyntaxNode::default();
@@ -255,6 +296,10 @@ fn fill<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
 }
 
 /// What is between a parameter's classifier and its data: padding, an `=`, or both.
+///
+/// ```text
+/// separator = padding? '='? padding?   (* at least one of them *)
+/// ```
 fn separator<P: Padding>(input: &mut &str) -> ModalResult<PaddingNode> {
     let start = input.len();
     let before = opt(padding::<P>).parse_next(input)?.flatten();
@@ -273,6 +318,10 @@ fn separator<P: Padding>(input: &mut &str) -> ModalResult<PaddingNode> {
 }
 
 /// One parameter, and what it's looked up by.
+///
+/// ```text
+/// parameter = classifier separator data
+/// ```
 pub fn parameter<K: ParameterName, P: Padding>(
     input: &mut &str,
 ) -> ModalResult<(ParameterKey, SyntaxNode)> {
@@ -297,6 +346,10 @@ pub fn parameter<K: ParameterName, P: Padding>(
 /// Zero or more parameters.
 ///
 /// A name that isn't a `K` ends the list. Giving a parameter twice is an error.
+///
+/// ```text
+/// parameters = parameter*
+/// ```
 pub fn parameters<K: ParameterName, P: Padding>(input: &mut &str) -> ModalResult<ParametersNode> {
     let mut parameters = ParametersNode::default();
     loop {
