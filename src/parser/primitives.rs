@@ -3,11 +3,11 @@ use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode}
 use crate::syntax_node::syntax_node::{Shared, share};
 use crate::syntax_node::value_node::{ValueError, ValueNode};
 
+use winnow::ModalResult;
 use winnow::Parser;
-use winnow::Result;
 use winnow::ascii::{Caseless, digit0, digit1, space1};
 use winnow::combinator::{alt, eof, not, opt, peek, repeat, terminated};
-use winnow::error::ContextError;
+use winnow::error::{ContextError, ErrMode};
 use winnow::stream::Accumulate;
 use winnow::token::{any, literal, one_of, take_till, take_while};
 
@@ -67,14 +67,14 @@ impl Padding for AstComment {
     }
 }
 
-fn dollar_comment<P: Padding>(input: &mut &str) -> Result<Option<PaddingElement>> {
+fn dollar_comment<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingElement>> {
     ((literal("$"), opt(" ")).take(), take_till(0.., '\n'))
         .map(P::make_comment)
         .parse_next(input)
 }
 
 /// A `c` comment. Only valid at the start of a line.
-fn c_comment<'s, P: Padding>(input: &mut &'s str) -> Result<Option<PaddingElement>> {
+fn c_comment<'s, P: Padding>(input: &mut &'s str) -> ModalResult<Option<PaddingElement>> {
     (
         (
             // delimiter
@@ -96,7 +96,7 @@ fn c_comment<'s, P: Padding>(input: &mut &'s str) -> Result<Option<PaddingElemen
 ///
 /// Every newline is padding: the parsers are only ever given the text of a single
 /// input, so there is no next input to run into.
-pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
+pub fn padding<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingNode>> {
     repeat(
         1..,
         alt((
@@ -120,7 +120,7 @@ pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
     .parse_next(input)
 }
 
-pub fn start_padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
+pub fn start_padding<P: Padding>(input: &mut &str) -> ModalResult<Option<PaddingNode>> {
     let start_comm = opt(c_comment::<P>).parse_next(input)?.flatten();
     let rest = opt(padding::<P>).parse_next(input)?.flatten();
 
@@ -138,9 +138,9 @@ pub fn start_padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>
 
 /// A node made by `make` from whatever `text` matches, and the padding after it.
 pub fn node<'s, P: Padding>(
-    text: impl Parser<&'s str, &'s str, ContextError>,
+    text: impl Parser<&'s str, &'s str, ErrMode<ContextError>>,
     make: impl Fn(&'s str, Option<Shared<PaddingNode>>) -> std::result::Result<ValueNode, ValueError>,
-) -> impl Parser<&'s str, ValueNode, ContextError> {
+) -> impl Parser<&'s str, ValueNode, ErrMode<ContextError>> {
     (text, opt(padding::<P>))
         .try_map(move |(text, padding)| make(text, padding.flatten().map(share)))
 }
@@ -150,7 +150,7 @@ pub fn node<'s, P: Padding>(
 ///
 /// This fails when what follows would have to be part of the number, as in `1.2.3`
 /// or `1e`, instead of splitting it.
-pub fn real<'s>(input: &mut &'s str) -> Result<&'s str> {
+pub fn real<'s>(input: &mut &'s str) -> ModalResult<&'s str> {
     let sign = || opt(one_of(['+', '-']));
     let significand = alt(((digit1, opt((".", digit0))).void(), (".", digit1).void()));
     let marker = alt((
@@ -168,7 +168,7 @@ pub fn real<'s>(input: &mut &'s str) -> Result<&'s str> {
 ///
 /// Jumps aren't numbers here: a node with no value writes nothing, so a `j` would be
 /// lost. They belong with the other shortcuts.
-pub fn number<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+pub fn number<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(real, ValueNode::from_token_f64).parse_next(input)
 }
 
@@ -176,7 +176,7 @@ pub fn number<P: Padding>(input: &mut &str) -> Result<ValueNode> {
 ///
 /// This fails on the start of a real number, such as the `1` of `1.5` or `1+5`,
 /// instead of splitting it.
-pub fn integer<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+pub fn integer<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         terminated(
             (opt(one_of(['+', '-'])), digit1).take(),
@@ -188,7 +188,7 @@ pub fn integer<P: Padding>(input: &mut &str) -> Result<ValueNode> {
 }
 
 /// The same as [`integer`], but with no sign.
-pub fn uinteger<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+pub fn uinteger<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-']))),
         ValueNode::from_token_i64,
@@ -400,7 +400,7 @@ mod test {
         }
     }
 
-    fn list(input: &mut &str) -> Result<Vec<ValueNode>> {
+    fn list(input: &mut &str) -> ModalResult<Vec<ValueNode>> {
         repeat(1.., number::<Cst>).parse_next(input)
     }
 

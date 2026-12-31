@@ -9,10 +9,10 @@ use crate::syntax_node::value_node::ValueNode;
 
 use std::fmt;
 
+use winnow::ModalResult;
 use winnow::Parser;
-use winnow::Result;
-use winnow::combinator::{not, opt, terminated};
-use winnow::error::{ContextError, FromExternalError};
+use winnow::combinator::{cut_err, not, opt, terminated};
+use winnow::error::{ContextError, ErrMode, FromExternalError, StrContext};
 use winnow::stream::AsChar;
 use winnow::token::{one_of, take_while};
 
@@ -22,7 +22,7 @@ pub trait Numeric {
     const SIGNED: bool;
 
     /// One value and the padding after it.
-    fn value<P: Padding>(input: &mut &str) -> Result<ValueNode>;
+    fn value<P: Padding>(input: &mut &str) -> ModalResult<ValueNode>;
 }
 
 pub struct Real;
@@ -32,7 +32,7 @@ pub struct UInteger;
 impl Numeric for Real {
     const KIND: NumberKind = NumberKind::Float;
     const SIGNED: bool = true;
-    fn value<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+    fn value<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
         number::<P>(input)
     }
 }
@@ -40,7 +40,7 @@ impl Numeric for Real {
 impl Numeric for Integer {
     const KIND: NumberKind = NumberKind::Int;
     const SIGNED: bool = true;
-    fn value<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+    fn value<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
         integer::<P>(input)
     }
 }
@@ -48,7 +48,7 @@ impl Numeric for Integer {
 impl Numeric for UInteger {
     const KIND: NumberKind = NumberKind::Int;
     const SIGNED: bool = false;
-    fn value<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+    fn value<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
         uinteger::<P>(input)
     }
 }
@@ -80,8 +80,9 @@ impl fmt::Display for ShortcutParseError {
 
 impl std::error::Error for ShortcutParseError {}
 
-fn error(input: &&str, error: ShortcutParseError) -> ContextError {
-    ContextError::from_external_error(input, error)
+/// An error that stops the parse: what was read is a shortcut, but it's wrong.
+fn error(input: &&str, error: ShortcutParseError) -> ErrMode<ContextError> {
+    ErrMode::Cut(ContextError::from_external_error(input, error))
 }
 
 /// A shortcut as written, without what follows it.
@@ -90,12 +91,14 @@ pub struct ShortcutToken<'s> {
     pub kind: ShortcutKind,
     count: Option<&'s str>,
     letters: &'s str,
+    /// The input from the start of the shortcut, to mark errors at.
+    start: &'s str,
 }
 
 /// Recognizes a shortcut, such as `2R`, `1.5m` or `j`.
 ///
 /// The letters are read as a whole word, so the `i` of `imp` isn't an interpolate.
-pub fn shortcut_token<'s>(input: &mut &'s str) -> Result<ShortcutToken<'s>> {
+pub fn shortcut_token<'s>(input: &mut &'s str) -> ModalResult<ShortcutToken<'s>> {
     let kind_of = |letters: &str| match letters.to_ascii_lowercase().as_str() {
         "r" => Some(ShortcutKind::Repeat),
         "m" => Some(ShortcutKind::Multiply),
@@ -104,6 +107,7 @@ pub fn shortcut_token<'s>(input: &mut &'s str) -> Result<ShortcutToken<'s>> {
         "ilog" | "log" => Some(ShortcutKind::LogInterpolate),
         _ => None,
     };
+    let start = *input;
     let (count, (letters, kind)) = terminated(
         (
             opt(real),
@@ -117,38 +121,45 @@ pub fn shortcut_token<'s>(input: &mut &'s str) -> Result<ShortcutToken<'s>> {
         kind,
         count,
         letters,
+        start,
     })
 }
 
 /// The node for `token`, reading what follows it from `input`.
 ///
 /// `previous` is the value before the shortcut, which all but a jump start from.
-pub fn shortcut<P: Padding, N: Numeric>(
-    input: &mut &str,
-    token: ShortcutToken,
+pub fn shortcut<'s, P: Padding, N: Numeric>(
+    input: &mut &'s str,
+    token: ShortcutToken<'s>,
     previous: Option<Shared<ValueNode>>,
-) -> Result<ShortcutNode> {
+) -> ModalResult<ShortcutNode> {
     use ShortcutParseError::*;
 
+    // errors in the shortcut itself are marked at its start
+    let fail = |input: &mut &'s str, problem| {
+        *input = token.start;
+        error(input, problem)
+    };
+
     let count = match (token.kind, token.count) {
-        (ShortcutKind::Multiply, None) => return Err(error(input, MissingFactor)),
+        (ShortcutKind::Multiply, None) => return Err(fail(input, MissingFactor)),
         (ShortcutKind::Multiply, Some(factor)) => {
             if !N::SIGNED && factor.starts_with('-') {
-                return Err(error(input, NegativeFactor));
+                return Err(fail(input, NegativeFactor));
             }
             Some(ValueNode::from_token_f64(factor, None))
         }
         (_, None) => None,
         (_, Some(count)) => {
             if !count.bytes().all(|b| b.is_ascii_digit()) || count.bytes().all(|b| b == b'0') {
-                return Err(error(input, BadCount(count.to_string())));
+                return Err(fail(input, BadCount(count.to_string())));
             }
             Some(ValueNode::from_token_i64(count, None))
         }
     };
     let count = count
         .transpose()
-        .map_err(|e| ContextError::from_external_error(input, e))?
+        .map_err(|e| ErrMode::Cut(ContextError::from_external_error(input, e)))?
         .map(share);
     let letter = share(ValueNode::from_token_str(token.letters, None));
     let padding = opt(padding::<P>).parse_next(input)?.flatten().map(share);
@@ -156,7 +167,12 @@ pub fn shortcut<P: Padding, N: Numeric>(
     // an interpolate's padding is before its end value, which has the padding after it
     let (end, letter_padding, end_pad) = match token.kind {
         ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
-            let end = N::value::<P>(input)?;
+            // a value may be half read when it fails, so mark all of it
+            let start = *input;
+            let end = cut_err(N::value::<P>)
+                .context(StrContext::Label("interpolate end value"))
+                .parse_next(input)
+                .inspect_err(|_| *input = start)?;
             (Some(share(end)), padding, None)
         }
         _ => (None, None, padding),
@@ -172,19 +188,22 @@ pub fn shortcut<P: Padding, N: Numeric>(
         end_pad,
         N::KIND,
     )
-    .map_err(|e| error(input, Node(e)))
+    .map_err(|e| fail(input, Node(e)))
 }
 
 /// One or more values and shortcuts.
 ///
 /// Without `JUMPS`, a jump is an error rather than the end of the list.
-pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(input: &mut &str) -> Result<ListNode> {
+pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(
+    input: &mut &str,
+) -> ModalResult<ListNode> {
     let mut list = ListNode::new(None);
     loop {
         // shortcuts go first, or the `2` of `2r` would be read as a value
         if let Some(token) = opt(shortcut_token).parse_next(input)? {
             if token.kind == ShortcutKind::Jump {
                 if !JUMPS {
+                    *input = token.start;
                     return Err(error(input, ShortcutParseError::JumpNotAllowed));
                 }
                 let node = shortcut::<P, N>(input, token, None)?;
@@ -214,23 +233,23 @@ pub fn sequence<P: Padding, N: Numeric, const JUMPS: bool>(input: &mut &str) -> 
         }
     }
     if list.is_empty() {
-        return Err(ContextError::new());
+        return Err(ErrMode::Backtrack(ContextError::new()));
     }
     Ok(list)
 }
 
 /// A [`sequence`] of real numbers, without jumps.
-pub fn real_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
+pub fn real_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, Real, false>(input)
 }
 
 /// A [`sequence`] of integers, without jumps.
-pub fn integer_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
+pub fn integer_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, Integer, false>(input)
 }
 
 /// A [`sequence`] of unsigned integers, without jumps.
-pub fn uinteger_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
+pub fn uinteger_sequence<P: Padding>(input: &mut &str) -> ModalResult<ListNode> {
     sequence::<P, UInteger, false>(input)
 }
 
@@ -342,6 +361,9 @@ mod test {
     fn test_jumps_not_allowed() {
         for text in ["j", "1 2j 3"] {
             let error = real_sequence::<Cst>.parse_next(&mut &*text).unwrap_err();
+            let ErrMode::Cut(error) = error else {
+                panic!("a jump should stop the parse: {error}");
+            };
             assert_eq!(error.to_string(), "jumps aren't allowed here", "{text:?}");
         }
     }

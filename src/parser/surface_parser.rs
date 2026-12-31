@@ -4,14 +4,15 @@ use crate::parser::sequences::*;
 use crate::syntax_node::syntax_node::SyntaxNode;
 use crate::syntax_node::value_node::{ValueNode, ValueType};
 
+use winnow::ModalResult;
 use winnow::Parser;
-use winnow::Result;
 use winnow::ascii::alpha1;
-use winnow::combinator::{alt, opt, repeat};
+use winnow::combinator::{alt, cut_err, opt, repeat};
+use winnow::error::StrContext;
 use winnow::stream::AsChar;
 use winnow::token::{one_of, take_while};
 
-fn surface_type<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+fn surface_type<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
         take_while(1.., (AsChar::is_alpha, '/')),
         ValueNode::from_token_surface_type,
@@ -19,7 +20,7 @@ fn surface_type<P: Padding>(input: &mut &str) -> Result<ValueNode> {
     .parse_next(input)
 }
 
-fn surface_id<P: Padding>(input: &mut &str) -> Result<SyntaxNode> {
+fn surface_id<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     let modifier = match opt(one_of(['*', '+']).take()).parse_next(input)? {
         Some(token) => ValueNode::new_as_str(token, None, true),
@@ -30,13 +31,16 @@ fn surface_id<P: Padding>(input: &mut &str) -> Result<SyntaxNode> {
     Ok(node)
 }
 
-fn surface<P: Padding, D: Depth>(input: &mut &str) -> Result<SyntaxNode> {
+fn surface<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     // start pad
     let start_pad = opt(start_padding::<P>).parse_next(input)?.flatten();
     node.insert("start_pad", start_pad.unwrap_or_default().into());
     //surf num
-    node.insert("surface_num", surface_id::<P>.parse_next(input)?.into());
+    let number = surface_id::<P>
+        .context(StrContext::Label("surface number"))
+        .parse_next(input)?;
+    node.insert("surface_num", number.into());
     let pointer = opt(integer::<P>).parse_next(input)?;
     node.insert(
         "pointer",
@@ -45,9 +49,14 @@ fn surface<P: Padding, D: Depth>(input: &mut &str) -> Result<SyntaxNode> {
             .into(),
     );
     // surf type
-    node.insert("surface_type", surface_type::<P>.parse_next(input)?.into());
+    let kind = cut_err(surface_type::<P>)
+        .context(StrContext::Label("surface type"))
+        .parse_next(input)?;
+    node.insert("surface_type", kind.into());
     if D::FULL_PARSE {
-        let data = real_sequence::<P>.parse_next(input)?;
+        let data = cut_err(real_sequence::<P>)
+            .context(StrContext::Label("surface data"))
+            .parse_next(input)?;
         node.insert("data", data.into());
     }
 

@@ -1,3 +1,4 @@
+mod error;
 mod parameters;
 mod primitives;
 mod sequences;

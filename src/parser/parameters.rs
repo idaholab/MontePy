@@ -12,11 +12,11 @@ use crate::syntax_node::value_node::ValueNode;
 
 use std::str::FromStr;
 
+use winnow::ModalResult;
 use winnow::Parser;
-use winnow::Result;
 use winnow::ascii::digit1;
-use winnow::combinator::{opt, repeat};
-use winnow::error::ContextError;
+use winnow::combinator::{cut_err, opt, repeat};
+use winnow::error::{ContextError, ErrMode, StrContext, StrContextValue};
 use winnow::stream::{Accumulate, AsChar};
 use winnow::token::{literal, take_till, take_while};
 
@@ -39,10 +39,11 @@ pub trait ParameterName: Copy + FromStr<Err: std::error::Error + Send + Sync + '
     fn rules(self) -> ClassifierRules;
 
     /// Parses what follows the separator.
-    fn data<P: Padding>(self, input: &mut &str) -> Result<SyntaxNodeEnum>;
+    fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum>;
 
     /// Parses a classifier, such as `*fill` or `imp:n,p`, without what follows it.
-    fn classifier(input: &mut &str) -> Result<(Self, ClassifierNode)> {
+    fn classifier(input: &mut &str) -> ModalResult<(Self, ClassifierNode)> {
+        let start = *input;
         let star = opt(literal("*")).parse_next(input)?;
         let (word, name) = take_while(1.., AsChar::is_alpha)
             .try_map(|word: &str| word.parse::<Self>().map(|name| (word, name)))
@@ -51,19 +52,25 @@ pub trait ParameterName: Copy + FromStr<Err: std::error::Error + Send + Sync + '
         let particles = opt((":", take_till(1.., (' ', '\t', '\n', '=', '$', '&'))).take())
             .parse_next(input)?;
 
+        // the name is known, so anything wrong from here on is an error
+        let wrong = || {
+            let mut error = ContextError::new();
+            error.push(StrContext::Label("classifier"));
+            ErrMode::Cut(error)
+        };
         let rules = name.rules();
         if (star.is_some() && !rules.star)
             || (number.is_some() && !rules.number)
             || particles.is_some() != rules.particles
         {
-            return Err(ContextError::new());
+            *input = start;
+            return Err(wrong());
         }
 
         let mut classifier = ClassifierNode::new(share(ValueNode::from_token_str(word, None)));
         classifier.set_modifier(star.map(|star| share(ValueNode::from_token_str(star, None))));
         if let Some(digits) = number {
-            let number =
-                ValueNode::from_token_i64(digits, None).map_err(|_| ContextError::new())?;
+            let number = ValueNode::from_token_i64(digits, None).map_err(|_| wrong())?;
             classifier.set_number(Some(share(number)));
         }
         classifier.set_particles(particles.map(|token| share(ParticleNode::new(token))));
@@ -108,7 +115,7 @@ impl ParameterName for CellParameter {
         }
     }
 
-    fn data<P: Padding>(self, input: &mut &str) -> Result<SyntaxNodeEnum> {
+    fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
         match self {
             Self::Imp | Self::Vol | Self::Tmp => {
                 real_sequence::<P>.map(Into::into).parse_next(input)
@@ -123,7 +130,7 @@ impl ParameterName for CellParameter {
 /// The data of a `fill`.
 ///
 /// TODO: only a single universe. The lattice indices and the transform aren't parsed.
-fn fill<P: Padding>(input: &mut &str) -> Result<SyntaxNodeEnum> {
+fn fill<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
     let universes: crate::syntax_node::list_node::ListNode =
         repeat(1..=1, uinteger::<P>).parse_next(input)?;
     let mut node = SyntaxNode::default();
@@ -134,13 +141,13 @@ fn fill<P: Padding>(input: &mut &str) -> Result<SyntaxNodeEnum> {
 }
 
 /// What is between a parameter's classifier and its data: padding, an `=`, or both.
-fn separator<P: Padding>(input: &mut &str) -> Result<PaddingNode> {
+fn separator<P: Padding>(input: &mut &str) -> ModalResult<PaddingNode> {
     let start = input.len();
     let before = opt(padding::<P>).parse_next(input)?.flatten();
     let equals = opt(literal("=")).parse_next(input)?;
     let after = opt(padding::<P>).parse_next(input)?.flatten();
     if input.len() == start {
-        return Err(ContextError::new());
+        return Err(ErrMode::Backtrack(ContextError::new()));
     }
 
     let mut node = before.unwrap_or_default();
@@ -154,13 +161,22 @@ fn separator<P: Padding>(input: &mut &str) -> Result<PaddingNode> {
 /// One parameter, and what it's looked up by.
 pub fn parameter<K: ParameterName, P: Padding>(
     input: &mut &str,
-) -> Result<(ParameterKey, SyntaxNode)> {
+) -> ModalResult<(ParameterKey, SyntaxNode)> {
     let (name, classifier) = K::classifier(input)?;
     let key = name.key(&classifier);
     let mut node = SyntaxNode::default();
     node.insert("classifier", classifier.into());
-    node.insert("seperator", separator::<P>(input)?.into());
-    node.insert("data", name.data::<P>(input)?);
+    let separator = cut_err(separator::<P>)
+        .context(StrContext::Label("parameter"))
+        .context(StrContext::Expected(StrContextValue::Description(
+            "`=` or a space",
+        )))
+        .parse_next(input)?;
+    node.insert("seperator", separator.into());
+    let data = cut_err(|input: &mut &str| name.data::<P>(input))
+        .context(StrContext::Label("parameter data"))
+        .parse_next(input)?;
+    node.insert("data", data);
     Ok((key, node))
 }
 
@@ -232,6 +248,23 @@ mod test {
         ] {
             let result = parameter::<CellParameter, Cst>.parse(text);
             assert!(result.is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn test_parameter_errors_are_not_backtracked() {
+        for (text, message) in [
+            ("vol=1 fill=x", "invalid parameter data"),
+            ("vol=1 *u=2", "invalid classifier"),
+            ("vol=1 lat", "invalid parameter\nexpected `=` or a space"),
+            ("vol=1 u=1 2j", "jumps aren't allowed here"),
+        ] {
+            let parameters: ModalResult<Vec<_>> =
+                repeat(1.., parameter::<CellParameter, Cst>).parse_next(&mut &*text);
+            let Err(ErrMode::Cut(error)) = parameters else {
+                panic!("{text:?} should stop the parse");
+            };
+            assert!(error.to_string().contains(message), "{text:?}: {error}");
         }
     }
 
