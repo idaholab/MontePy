@@ -42,8 +42,8 @@ pub enum ShortcutError {
     AfterJump(ShortcutKind),
     /// A multiply by zero can't be undone, since the factor would be a division by zero.
     ZeroBase,
-    /// A log interpolate needs positive end points.
-    NonPositiveLog,
+    /// A log interpolate needs non-zero end points with the same sign.
+    BadLogEnds,
     /// An interpolate needs an end value with a value.
     UnsetEnd,
     /// The factor, count or a generated value couldn't be read or built.
@@ -58,8 +58,8 @@ impl std::fmt::Display for ShortcutError {
                 f.write_str("a shortcut needs a number before it, not a jump or nothing")
             }
             ShortcutError::ZeroBase => f.write_str("a multiply can't follow a zero"),
-            ShortcutError::NonPositiveLog => {
-                f.write_str("a log interpolate needs positive end points")
+            ShortcutError::BadLogEnds => {
+                f.write_str("a log interpolate needs non-zero end points with the same sign")
             }
             ShortcutError::UnsetEnd => f.write_str("an interpolate needs an end value"),
             ShortcutError::BadNumber(message) => f.write_str(message),
@@ -75,12 +75,14 @@ impl From<ValueError> for ShortcutError {
 }
 
 /// The end points and step of an interpolate. For a log interpolate, `begin`, `end`
-/// and `spacing` are in base-10 logarithms.
+/// and `spacing` are in base-10 logarithms of the magnitudes, and `negative` holds the
+/// sign of the values.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct InterpolateRange {
     begin: f64,
     end: f64,
     spacing: f64,
+    negative: bool,
 }
 
 /// A shortcut, e.g. `2R`, `3M`, `2I` or `3J`, with the values it stands for.
@@ -220,6 +222,18 @@ pub enum LatticeIndex {
         sep: Shared<ValueNode>,
         end: Shared<ValueNode>,
     },
+}
+
+/// The logarithm of the magnitude of `value`, for a log interpolate of the sign
+/// `negative` gives. This is NaN, which is close to nothing, for the other sign.
+fn signed_log(value: f64, negative: bool) -> f64 {
+    if negative { -value } else { value }.log10()
+}
+
+/// The inverse of [`signed_log`].
+fn signed_exp(log: f64, negative: bool) -> f64 {
+    let magnitude = 10f64.powf(log);
+    if negative { -magnitude } else { magnitude }
 }
 
 /// The number a value holds, if it holds one.
@@ -484,12 +498,14 @@ impl ShortcutNode {
                 let mut begin = number_of(&previous).ok_or(ShortcutError::AfterJump(kind))?;
                 let mut end_number = number_of(&end).ok_or(ShortcutError::UnsetEnd)?;
                 let is_log = kind == ShortcutKind::LogInterpolate;
+                let negative = is_log && begin < 0.0;
                 if is_log {
-                    if begin <= 0.0 || end_number <= 0.0 {
-                        return Err(ShortcutError::NonPositiveLog);
+                    begin = signed_log(begin, negative);
+                    end_number = signed_log(end_number, negative);
+                    // zero and the other sign have no finite logarithm
+                    if !begin.is_finite() || !end_number.is_finite() {
+                        return Err(ShortcutError::BadLogEnds);
                     }
-                    begin = begin.log10();
-                    end_number = end_number.log10();
                 }
                 let count = int_count(&short.count).unwrap_or(1);
                 let spacing = (end_number - begin) / (count as f64 + 1.0);
@@ -497,13 +513,14 @@ impl ShortcutNode {
                     begin,
                     end: end_number,
                     spacing,
+                    negative,
                 });
                 short.owns_start = true;
                 short.expansion.push_back(Arc::clone(&previous));
                 for i in 0..count {
                     let mut new_val = begin + spacing * (i as f64 + 1.0);
                     if is_log {
-                        new_val = 10f64.powf(new_val);
+                        new_val = signed_exp(new_val, negative);
                     }
                     short
                         .expansion
@@ -614,7 +631,8 @@ impl ShortcutNode {
             }
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
                 let is_log = self.kind == ShortcutKind::LogInterpolate;
-                let log = |n: f64| if is_log { n.log10() } else { n };
+                let negative = numbers.first().is_some_and(|first| *first < 0.0);
+                let log = |n: f64| if is_log { signed_log(n, negative) } else { n };
                 let mut points: Vec<f64> = numbers.into_iter().map(log).collect();
                 // the start is the shortcut before's when it still matches the range
                 if let (false, Some(before), Some(range)) = (self.owns_start, leading, self.range)
@@ -726,7 +744,7 @@ impl ShortcutNode {
             ShortcutKind::Multiply => leading.is_none() || self.expansion.len() != 1,
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
                 let begin = self.range.map(|range| match self.kind {
-                    ShortcutKind::LogInterpolate => 10f64.powf(range.begin),
+                    ShortcutKind::LogInterpolate => signed_exp(range.begin, range.negative),
                     _ => range.begin,
                 });
                 self.owns_start || !led_by(begin)
@@ -832,9 +850,10 @@ impl ShortcutNode {
         {
             return;
         }
+        let negative = is_log && number_of(&run[0]).is_some_and(|first| first < 0.0);
         let Some(points) = run
             .iter()
-            .map(|value| number_of(value).map(|n| if is_log { n.log10() } else { n }))
+            .map(|value| number_of(value).map(|n| if is_log { signed_log(n, negative) } else { n }))
             .collect::<Option<Vec<_>>>()
         else {
             return;
@@ -855,6 +874,7 @@ impl ShortcutNode {
                 begin,
                 end,
                 spacing,
+                negative,
             });
         }
     }
@@ -879,7 +899,7 @@ impl ShortcutNode {
                 range.end
             };
             if is_log {
-                10f64.powf(begin_or_end)
+                signed_exp(begin_or_end, range.negative)
             } else {
                 begin_or_end
             }
@@ -889,7 +909,8 @@ impl ShortcutNode {
             };
             let step = f64::from(direction) * range.spacing;
             if is_log {
-                10f64.powf(edge.log10() + step)
+                let negative = edge < 0.0;
+                signed_exp(signed_log(edge, negative) + step, negative)
             } else {
                 edge + step
             }
@@ -1030,7 +1051,7 @@ impl ShortcutNode {
         let leading_matches = match (self.range, leading) {
             (Some(range), Some(leading)) => {
                 let begin = if is_log {
-                    10f64.powf(range.begin)
+                    signed_exp(range.begin, range.negative)
                 } else {
                     range.begin
                 };
@@ -2290,6 +2311,54 @@ mod test {
         assert_eq!(values[0], 1.0);
         assert_eq!(values[4], 6.0);
         assert!((values[1] - 2.25).abs() < 1e-12);
+    }
+
+    fn log_interpolate(begin: f64, end: f64) -> Result<ShortcutNode, ShortcutError> {
+        ShortcutNode::from_parse(
+            ShortcutKind::LogInterpolate,
+            count(2),
+            letter("ILOG"),
+            Some(num(begin)),
+            Some(num(end)),
+            None,
+            None,
+            NumberKind::Float,
+        )
+    }
+
+    #[test]
+    fn log_interpolate_between_negative_numbers() {
+        let mut short = log_interpolate(-1.0, -1000.0).unwrap();
+        let values: Vec<f64> = short
+            .expansion()
+            .iter()
+            .map(|value| number_of(value).unwrap())
+            .collect();
+        for (value, expected) in values.iter().zip([-1.0, -10.0, -100.0, -1000.0]) {
+            assert!((value - expected).abs() < 1e-9, "{values:?}");
+        }
+        // only the next value of the same sign carries it on
+        let tolerances = Tolerances::default();
+        for (next, accepted) in [(1e4, false), (-1e4, true)] {
+            let node = num(next);
+            let value = node.lock().unwrap().value_type();
+            assert_eq!(
+                short.consume(&node, &value, 1, false, tolerances),
+                accepted,
+                "{next}"
+            );
+        }
+    }
+
+    #[test]
+    fn log_interpolate_needs_ends_of_one_sign() {
+        for (begin, end) in [(-1.0, 10.0), (1.0, -10.0), (0.0, 10.0), (-1.0, 0.0)] {
+            let result = log_interpolate(begin, end);
+            assert!(
+                matches!(result, Err(ShortcutError::BadLogEnds)),
+                "{begin} {end}"
+            );
+        }
     }
 
     #[test]
