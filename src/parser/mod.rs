@@ -24,3 +24,54 @@ mod parameters;
 mod primitives;
 mod sequences;
 mod surface_parser;
+
+use crate::file_reader::*;
+use crate::mcnp_input::mcnp_input::{BlockType, Input, InputFile};
+use rayon::prelude::*;
+
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::sync::mpsc;
+use std::thread::spawn;
+
+pub fn parse_file(
+    path: &Path,
+    jit_parse: bool,
+    n_processes: Option<usize>,
+    cst_parse: bool,
+    start_block: Option<BlockType>,
+    version: McnpVersion,
+) -> Result<(), ReadError> {
+    parse_stream(
+        Source::Path(path.to_path_buf()),
+        Some(InputFile::new(Some(path.to_path_buf()))),
+        jit_parse,
+        n_processes,
+        cst_parse,
+        start_block,
+        version,
+    )
+}
+
+pub fn parse_stream(
+    source: Source,
+    input_file: Option<InputFile>,
+    jit_parse: bool,
+    n_processes: Option<usize>,
+    cst_parse: bool,
+    start_block: Option<BlockType>,
+    version: McnpVersion,
+) -> Result<(), ReadError> {
+    let (chunk_rx, reader_handle) = spawn_reader(source, start_block, version);
+    let max_batch = n_processes.unwrap_or(1) * 2;
+    while let Ok(first) = chunk_rx.recv() {
+        let batch: Vec<_> = std::iter::once(first)
+            .chain(chunk_rx.try_iter().take(max_batch - 1))
+            .collect();
+        let parsed: Vec<_> = batch.into_par_iter().map(|i| i.parse).collect(); 
+    }
+
+    reader.join()?;
+    Ok(())
+}
