@@ -8,7 +8,7 @@ use std::str::FromStr;
 ///
 /// Parsing ignores case, and `Display` writes the MCNP mnemonic in upper case.
 #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum SurfaceType {
     // planes
     P,

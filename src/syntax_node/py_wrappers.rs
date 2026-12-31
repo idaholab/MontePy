@@ -4,6 +4,7 @@
 //! node see the same one. Each method locks only as long as it needs to, and never
 //! holds a lock while taking that of another Python object.
 
+use crate::enums::SurfaceType;
 use crate::syntax_node::classifier_node::ClassifierNode;
 use crate::syntax_node::geometry_tree::{GeometryChild, GeometryTree, Operator};
 use crate::syntax_node::list_node::{
@@ -245,6 +246,17 @@ fn value_of(value: Option<PyRef<'_, ValueNodeWrap>>) -> Option<Shared<ValueNode>
     value.map(|value| Arc::clone(&value.0))
 }
 
+/// The surface type that Python's string, such as a `SurfaceType`, names.
+fn surface_type_of(value: Option<&Bound<'_, PyAny>>) -> PyResult<Option<SurfaceType>> {
+    value
+        .map(|value| {
+            let name = value.extract::<String>()?;
+            name.parse::<SurfaceType>()
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+        .transpose()
+}
+
 /// A value of the named kind. `value` is a magnitude when the kind is negatable.
 fn typed_value(
     kind: &str,
@@ -263,6 +275,7 @@ fn typed_value(
         "negatable_float" => ValueType::NegatableFloat(get!(f64), is_negative),
         "str" => ValueType::Str(get!(String).map(Into::into)),
         "enum" => ValueType::EnumStr(get!(String).map(Into::into)),
+        "surface_type" => ValueType::SurfaceType(surface_type_of(value)?),
         _ => return Err(PyValueError::new_err("unknown kind of value")),
     })
 }
@@ -277,6 +290,11 @@ fn value_to_python(py: Python<'_>, value: ValueType) -> PyResult<Py<PyAny>> {
         ValueType::Str(value) | ValueType::EnumStr(value) => {
             value.as_deref().into_pyobject(py)?.into_any().unbind()
         }
+        ValueType::SurfaceType(value) => value
+            .map(SurfaceType::as_str)
+            .into_pyobject(py)?
+            .into_any()
+            .unbind(),
     })
 }
 
@@ -333,6 +351,7 @@ node_class!(ValueNodeWrap, "ValueNodeRust", ValueNode, {
             ValueType::NegatableFloat(..) => "negatable_float",
             ValueType::Str(_) => "str",
             ValueType::EnumStr(_) => "enum",
+            ValueType::SurfaceType(_) => "surface_type",
         }
     }
 
@@ -435,6 +454,7 @@ node_class!(ValueNodeWrap, "ValueNodeRust", ValueNode, {
                     .transpose()?
                     .map(Into::into),
             ),
+            ValueType::SurfaceType(_) => ValueType::SurfaceType(surface_type_of(value)?),
         };
         Ok(self.0.lock().unwrap().set_value(new)?)
     }

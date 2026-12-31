@@ -1,3 +1,4 @@
+use crate::enums::SurfaceType;
 use crate::syntax_node::number_format::{self, is_close};
 use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
@@ -20,6 +21,7 @@ pub enum ValueType {
     Str(Option<Arc<str>>),
     /// The raw string of an enum that Python owns. Compared ignoring case.
     EnumStr(Option<Arc<str>>),
+    SurfaceType(Option<SurfaceType>),
 }
 
 impl ValueType {
@@ -29,6 +31,7 @@ impl ValueType {
             ValueType::Float(value) | ValueType::NegatableFloat(value, _) => value.is_some(),
             ValueType::NegatableId(value, _) => value.is_some(),
             ValueType::Str(value) | ValueType::EnumStr(value) => value.is_some(),
+            ValueType::SurfaceType(value) => value.is_some(),
         }
     }
 
@@ -56,6 +59,7 @@ impl ValueType {
             ValueType::NegatableFloat(..) => ValueType::NegatableFloat(None, false),
             ValueType::Str(_) => ValueType::Str(None),
             ValueType::EnumStr(_) => ValueType::EnumStr(None),
+            ValueType::SurfaceType(_) => ValueType::SurfaceType(None),
         }
     }
 
@@ -96,6 +100,8 @@ pub enum ValueError {
     NotANumber(String),
     /// The token can't be read as an integer.
     NotAnInteger(String),
+    /// The token isn't a surface type.
+    NotASurfaceType(String),
 }
 
 impl fmt::Display for ValueError {
@@ -106,6 +112,7 @@ impl fmt::Display for ValueError {
             ValueError::NotFinite => f.write_str("a value must be a finite number"),
             ValueError::NotANumber(token) => write!(f, "can't be read as a number: {token}"),
             ValueError::NotAnInteger(token) => write!(f, "can't be read as an integer: {token}"),
+            ValueError::NotASurfaceType(token) => write!(f, "isn't a surface type: {token}"),
         }
     }
 }
@@ -246,6 +253,22 @@ impl ValueNode {
         Self::parsed(ValueType::Int(int_value), token, padding, never_pad)
     }
 
+    pub fn new_as_surface_type(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Result<Self, ValueError> {
+        let surface = if Self::is_jump(token) {
+            None
+        } else {
+            let surface = token
+                .parse()
+                .map_err(|_| ValueError::NotASurfaceType(token.to_string()))?;
+            Some(surface)
+        };
+        Self::parsed(ValueType::SurfaceType(surface), token, padding, never_pad)
+    }
+
     /// A number read from a file, with whatever padding followed it.
     ///
     /// Unlike [`Self::new_as_f64`] given no padding, no space is made up, so the node
@@ -274,6 +297,16 @@ impl ValueNode {
         let mut node = Self::new_as_str(token, padding, true);
         node.never_pad = false;
         node
+    }
+
+    /// The same as [`Self::from_token_f64`], for surface types.
+    pub(crate) fn from_token_surface_type(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+    ) -> Result<Self, ValueError> {
+        let mut node = Self::new_as_surface_type(token, padding, true)?;
+        node.never_pad = false;
+        Ok(node)
     }
 
     fn parsed(
@@ -449,6 +482,7 @@ impl ValueNode {
             (ValueType::EnumStr(Some(new)), ValueType::EnumStr(Some(old))) => {
                 !new.eq_ignore_ascii_case(old)
             }
+            (ValueType::SurfaceType(new), ValueType::SurfaceType(old)) => new != old,
             (new, old) => {
                 if let (Some(new), Some(old)) = (new.signed_int(), old.signed_int()) {
                     new != old
@@ -464,6 +498,7 @@ impl ValueNode {
     pub fn get_value_as_str(&self) -> Option<&str> {
         match &self.value {
             ValueType::Str(value) | ValueType::EnumStr(value) => value.as_deref(),
+            ValueType::SurfaceType(value) => value.map(SurfaceType::as_str),
             _ => None,
         }
     }
@@ -622,7 +657,10 @@ impl ValueNode {
                 formatter.value_length += padding.text(0).map_or(0, |text| text.chars().count());
             }
         }
-        if matches!(self.value, ValueType::Str(_) | ValueType::EnumStr(_)) {
+        if matches!(
+            self.value,
+            ValueType::Str(_) | ValueType::EnumStr(_) | ValueType::SurfaceType(_)
+        ) {
             return formatter;
         }
         let mut leading = token.len() - token.trim_start_matches(['0', '+', '-']).len();
@@ -855,6 +893,34 @@ mod test_value_node {
         assert_eq!(node.format(Tolerances::default()).0, "1 ");
         let node = ValueNode::new_as_i64("1", None, true).unwrap();
         assert_eq!(node.format(Tolerances::default()).0, "1");
+    }
+
+    #[test]
+    fn surface_type_nodes() {
+        let written = |node: &ValueNode| node.format(Tolerances::default()).0;
+        // what was read is written back, whatever its case
+        let mut node = ValueNode::from_token_surface_type("c/x", None).unwrap();
+        assert_eq!(written(&node), "c/x");
+        assert_eq!(node.get_value_as_str(), Some("C/X"));
+        assert!(!node.value_changed(0.0, 0.0));
+        assert!(!node.never_pad());
+        // a new value is written in upper case
+        node.set_value(ValueType::SurfaceType(Some(SurfaceType::PZ)))
+            .unwrap();
+        assert_eq!(written(&node), "PZ ");
+        assert_eq!(
+            node.set_value(ValueType::Str(Some("so".into()))),
+            Err(ValueError::TypeChanged)
+        );
+
+        let node = ValueNode::new_as_surface_type("so", None, false).unwrap();
+        assert_eq!(written(&node), "so ");
+        let jump = ValueNode::new_as_surface_type("j", None, false).unwrap();
+        assert!(!jump.has_value());
+        assert_eq!(
+            ValueNode::from_token_surface_type("foo", None).unwrap_err(),
+            ValueError::NotASurfaceType("foo".to_string())
+        );
     }
 
     #[test]

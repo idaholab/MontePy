@@ -1,3 +1,4 @@
+use crate::enums::SurfaceType;
 use crate::syntax_node::number_format::is_close;
 use crate::syntax_node::output::Output;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
@@ -206,7 +207,7 @@ fn number(value: &ValueType) -> Option<f64> {
         ValueType::Int(value) => value.map(|value| value as f64),
         ValueType::Float(value) | ValueType::NegatableFloat(value, _) => *value,
         ValueType::NegatableId(value, _) => value.map(|value| value as f64),
-        ValueType::Str(_) | ValueType::EnumStr(_) => None,
+        ValueType::Str(_) | ValueType::EnumStr(_) | ValueType::SurfaceType(_) => None,
     }
 }
 
@@ -214,6 +215,7 @@ fn number(value: &ValueType) -> Option<f64> {
 fn text(value: &ValueType) -> Option<&str> {
     match value {
         ValueType::Str(value) | ValueType::EnumStr(value) => value.as_deref(),
+        ValueType::SurfaceType(value) => value.map(SurfaceType::as_str),
         _ => None,
     }
 }
@@ -224,7 +226,7 @@ fn type_class(value: &ValueType) -> u8 {
     match value {
         ValueType::Int(_) | ValueType::NegatableId(..) => 0,
         ValueType::Float(_) | ValueType::NegatableFloat(..) => 1,
-        ValueType::Str(_) | ValueType::EnumStr(_) => 2,
+        ValueType::Str(_) | ValueType::EnumStr(_) | ValueType::SurfaceType(_) => 2,
     }
 }
 
