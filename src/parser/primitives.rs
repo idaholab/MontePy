@@ -102,6 +102,7 @@ pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
         1..,
         alt((
             dollar_comment::<P>.map(|comment| [comment, None]),
+            literal('&').map(|amp| [P::make_whitespace(amp), None]),
             space1.map(|space| [P::make_whitespace(space), None]),
             (
                 "\n".map(P::make_whitespace),
@@ -427,7 +428,6 @@ mod test {
     }
 
     #[test]
-    #[ignore = "padding doesn't know the & continuation"]
     fn test_list_continues_after_an_ampersand() {
         let (values, rest) = split("1 &\n2");
         assert_eq!((values.len(), rest), (2, ""));
