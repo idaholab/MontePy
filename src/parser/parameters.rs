@@ -5,7 +5,7 @@ use crate::parser::primitives::*;
 use crate::parser::sequences::*;
 use crate::syntax_node::classifier_node::ClassifierNode;
 use crate::syntax_node::padding_node::PaddingNode;
-use crate::syntax_node::parameters_node::ParameterKey;
+use crate::syntax_node::parameters_node::{ParameterKey, ParametersNode};
 use crate::syntax_node::particle_node::ParticleNode;
 use crate::syntax_node::syntax_node::{Node, SyntaxNode, SyntaxNodeEnum, Tolerances, share};
 use crate::syntax_node::value_node::ValueNode;
@@ -16,7 +16,7 @@ use winnow::ModalResult;
 use winnow::Parser;
 use winnow::ascii::digit1;
 use winnow::combinator::{cut_err, opt, repeat};
-use winnow::error::{ContextError, ErrMode, StrContext, StrContextValue};
+use winnow::error::{ContextError, ErrMode, FromExternalError, StrContext, StrContextValue};
 use winnow::stream::{Accumulate, AsChar};
 use winnow::token::{literal, take_till, take_while};
 
@@ -180,10 +180,27 @@ pub fn parameter<K: ParameterName, P: Padding>(
     Ok((key, node))
 }
 
+/// Zero or more parameters.
+///
+/// A name that isn't a `K` ends the list. Giving a parameter twice is an error.
+pub fn parameters<K: ParameterName, P: Padding>(input: &mut &str) -> ModalResult<ParametersNode> {
+    let mut parameters = ParametersNode::default();
+    loop {
+        let start = *input;
+        let Some((_, node)) = opt(parameter::<K, P>).parse_next(input)? else {
+            return Ok(parameters);
+        };
+        parameters.append(share(node), false).map_err(|error| {
+            *input = start;
+            ErrMode::Cut(ContextError::from_external_error(input, error))
+        })?;
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::syntax_node::parameters_node::ParametersNode;
+    use crate::parser::error::Source;
 
     fn parse(text: &str) -> (ParameterKey, SyntaxNode) {
         parameter::<CellParameter, Cst>.parse(text).unwrap()
@@ -227,6 +244,37 @@ mod test {
         let mut parameters = ParametersNode::default();
         parameters.append(share(parse("fill=1").1), false).unwrap();
         assert!(parameters.append(share(parse("*fill=2").1), false).is_err());
+    }
+
+    #[test]
+    fn test_parameters() {
+        for (text, length) in [
+            ("", 0),
+            ("u=1", 1),
+            ("imp:n=1 imp:p=0 $ a\nc b\n     *fill=2 tmp1=1 tmp2=2\n", 5),
+        ] {
+            let list = parameters::<CellParameter, Cst>.parse(text).unwrap();
+            assert_eq!(list.len(), length, "{text:?}");
+            assert_eq!(list.format(Tolerances::default()).0, text);
+        }
+        // what isn't a parameter is left
+        let mut input = "u=1 foo=2";
+        parameters::<CellParameter, Cst>(&mut input).unwrap();
+        assert_eq!(input, "foo=2");
+    }
+
+    #[test]
+    fn test_parameters_given_twice() {
+        let source = Source {
+            path: "",
+            first_line: 1,
+        };
+        for text in ["fill=1\n     *fill=2", "imp:n=1\n     IMP:N=2 u=1"] {
+            let error = crate::parser::error::parse(parameters::<CellParameter, Cst>, text, source)
+                .unwrap_err();
+            assert_eq!((error.line, error.column), (2, 6), "{error}");
+            assert!(error.message.contains("multiple values"), "{error}");
+        }
     }
 
     #[test]
