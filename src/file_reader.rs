@@ -6,7 +6,8 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, JoinHandle};
 
 /// The first code point which is not allowed, and is replaced with a space.
 const ASCII_CEILING: u8 = 127;
@@ -77,6 +78,33 @@ pub struct ReadOutput {
     pub warnings: Vec<ReadWarning>,
 }
 
+/// Where the text of a problem comes from.
+///
+/// It is owned, so it can move to the thread that reads it. The file is opened
+/// on that thread, not by the caller.
+#[derive(Debug)]
+pub enum Source {
+    /// A file on disk. Its directory is the base for `read` file names.
+    Path(PathBuf),
+    /// The whole problem, already in memory.
+    ///
+    /// It has no directory, so `read` file names are relative to the current directory.
+    Memory(Vec<u8>),
+}
+
+impl Source {
+    /// Opens the source, returning its reader and the file it is.
+    fn open(self) -> io::Result<(Box<dyn io::BufRead + Send>, Option<InputFile>)> {
+        match self {
+            Source::Path(path) => {
+                let file = io::BufReader::new(File::open(&path)?);
+                Ok((Box::new(file), Some(InputFile::new(Some(path)))))
+            }
+            Source::Memory(bytes) => Ok((Box::new(io::Cursor::new(bytes)), None)),
+        }
+    }
+}
+
 /// Reads the file at `path`, and every file it pulls in with `read` inputs.
 ///
 /// The inputs are read serially, on this thread, and collected in order.
@@ -87,12 +115,30 @@ pub fn read_inputs_from_file(
     start_block: Option<BlockType>,
     version: McnpVersion,
 ) -> Result<ReadOutput, ReadError> {
-    collect(
-        io::BufReader::new(File::open(path)?),
-        Some(InputFile::new(Some(path.to_path_buf()))),
-        start_block,
-        version,
-    )
+    let (reader, input_file) = Source::Path(path.to_path_buf()).open()?;
+    collect(reader, input_file, start_block, version)
+}
+
+/// Reads a source on a new thread, sending each input as it is complete.
+///
+/// The inputs arrive on the returned receiver in MCNP read order. The thread
+/// finishes with the warnings, or the error that stopped it. The receiver ends
+/// when the thread does.
+pub fn spawn_reader(
+    source: Source,
+    start_block: Option<BlockType>,
+    version: McnpVersion,
+) -> (
+    Receiver<Input>,
+    JoinHandle<Result<Vec<ReadWarning>, ReadError>>,
+) {
+    let (sender, receiver) = mpsc::channel();
+    let handle = thread::spawn(move || {
+        // The file is opened here, so an open error is returned by the thread.
+        let (reader, input_file) = source.open()?;
+        read_inputs(reader, &sender, input_file, start_block, version)
+    });
+    (receiver, handle)
 }
 
 /// Reads a stream serially, and collects its inputs in order.
@@ -145,7 +191,11 @@ pub fn read_inputs<R: io::BufRead>(
         limit: max_line_length(version)?,
         directory,
         // The root counts as read, so a `read` of the root is an error.
-        opened: input_file.path().map(Path::to_path_buf).into_iter().collect(),
+        opened: input_file
+            .path()
+            .map(Path::to_path_buf)
+            .into_iter()
+            .collect(),
         sender,
         warnings: Vec::new(),
     };
@@ -549,6 +599,17 @@ mod tests {
 
     const VERSION: McnpVersion = (6, 3, 0);
 
+    #[test]
+    fn memory_source_is_read_on_a_thread() {
+        let text = b"title\n1 0 -1\n".to_vec();
+        let (receiver, handle) = spawn_reader(Source::Memory(text), None, VERSION);
+        let inputs: Vec<Input> = receiver.into_iter().collect();
+        let warnings = handle.join().unwrap().unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(inputs.len(), 2);
+        assert_eq!(inputs[1].input_text(), "1 0 -1\n");
+    }
+
     fn read(text: &str, start_block: Option<BlockType>) -> ReadOutput {
         collect(text.as_bytes(), None, start_block, VERSION).unwrap()
     }
@@ -764,6 +825,7 @@ mod tests {
                 ),
                 ("1 0 -1\n".to_string(), None),
                 ("1 SO 5.0\n".to_string(), None),
+                ("mode p\n".to_string(), None),
             ]
         );
     }
