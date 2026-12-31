@@ -2,6 +2,7 @@
 
 use crate::enums::CellParameter;
 use crate::parser::primitives::*;
+use crate::parser::sequences::*;
 use crate::syntax_node::classifier_node::ClassifierNode;
 use crate::syntax_node::padding_node::PaddingNode;
 use crate::syntax_node::parameters_node::ParameterKey;
@@ -110,7 +111,7 @@ impl ParameterName for CellParameter {
     fn data<P: Padding>(self, input: &mut &str) -> Result<SyntaxNodeEnum> {
         match self {
             Self::Imp | Self::Vol | Self::Tmp => {
-                number_sequence::<P>.map(Into::into).parse_next(input)
+                real_sequence::<P>.map(Into::into).parse_next(input)
             }
             Self::U => integer_sequence::<P>.map(Into::into).parse_next(input),
             Self::Lat => uinteger_sequence::<P>.map(Into::into).parse_next(input),

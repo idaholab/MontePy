@@ -1,5 +1,4 @@
 use crate::syntax_node::constants::BLANK_SPACE_CONTINUE;
-use crate::syntax_node::list_node::ListNode;
 use crate::syntax_node::padding_node::{CommentNode, PaddingElement, PaddingNode};
 use crate::syntax_node::syntax_node::{Shared, share};
 use crate::syntax_node::value_node::{ValueError, ValueNode};
@@ -151,7 +150,7 @@ pub fn node<'s, P: Padding>(
 ///
 /// This fails when what follows would have to be part of the number, as in `1.2.3`
 /// or `1e`, instead of splitting it.
-fn real<'s>(input: &mut &'s str) -> Result<&'s str> {
+pub fn real<'s>(input: &mut &'s str) -> Result<&'s str> {
     let sign = || opt(one_of(['+', '-']));
     let significand = alt(((digit1, opt((".", digit0))).void(), (".", digit1).void()));
     let marker = alt((
@@ -195,21 +194,6 @@ pub fn uinteger<P: Padding>(input: &mut &str) -> Result<ValueNode> {
         ValueNode::from_token_i64,
     )
     .parse_next(input)
-}
-
-/// One or more [`number`]s.
-pub fn number_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
-    repeat(1.., number::<P>).parse_next(input)
-}
-
-/// One or more [`integer`]s.
-pub fn integer_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
-    repeat(1.., integer::<P>).parse_next(input)
-}
-
-/// One or more [`uinteger`]s.
-pub fn uinteger_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
-    repeat(1.., uinteger::<P>).parse_next(input)
 }
 
 #[cfg(test)]
@@ -343,41 +327,6 @@ mod test {
         let mut input = "a ";
         let mut parser = node::<Cst>(literal("a"), ValueNode::from_token_i64);
         assert!(parser.parse_next(&mut input).is_err());
-    }
-
-    #[test]
-    fn test_number_sequence() {
-        for text in ["1", "1 2.5 -3e4\n", "1 $ a\n     2"] {
-            let list = number_sequence::<Cst>.parse(text).unwrap();
-            assert_eq!(list.format(Tolerances::default()).0, text);
-        }
-        for bad in ["", "a", " 1"] {
-            assert!(number_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
-        }
-        let mut input = "1 2 imp";
-        number_sequence::<Cst>.parse_next(&mut input).unwrap();
-        assert_eq!(input, "imp");
-    }
-
-    #[test]
-    fn test_integer_sequences() {
-        for (text, unsigned) in [("1", true), ("1 2 $ a\n     3\n", true), ("-1 +2", false)] {
-            let list = integer_sequence::<Cst>.parse(text).unwrap();
-            assert_eq!(list.format(Tolerances::default()).0, text);
-            assert_eq!(
-                uinteger_sequence::<Cst>.parse(text).is_ok(),
-                unsigned,
-                "{text:?}"
-            );
-        }
-        for bad in ["", "a", "1.5", "1 2.5"] {
-            assert!(integer_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
-            assert!(uinteger_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
-        }
-        // a real number is left whole
-        let mut input = "1 2.5";
-        integer_sequence::<Cst>.parse_next(&mut input).unwrap();
-        assert_eq!(input, "2.5");
     }
 
     #[test]

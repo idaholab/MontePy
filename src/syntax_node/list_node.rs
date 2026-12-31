@@ -51,6 +51,23 @@ pub enum ShortcutError {
     Value(ValueError),
 }
 
+impl std::fmt::Display for ShortcutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ShortcutError::AfterJump(_) => {
+                f.write_str("a shortcut needs a number before it, not a jump or nothing")
+            }
+            ShortcutError::ZeroBase => f.write_str("a multiply can't follow a zero"),
+            ShortcutError::NonPositiveLog => {
+                f.write_str("a log interpolate needs positive end points")
+            }
+            ShortcutError::UnsetEnd => f.write_str("an interpolate needs an end value"),
+            ShortcutError::BadNumber(message) => f.write_str(message),
+            ShortcutError::Value(error) => write!(f, "{error}"),
+        }
+    }
+}
+
 impl From<ValueError> for ShortcutError {
     fn from(error: ValueError) -> Self {
         ShortcutError::Value(error)
@@ -1266,6 +1283,11 @@ impl ListNode {
 
     pub fn iter(&self) -> impl Iterator<Item = &ListItem> {
         self.items.iter()
+    }
+
+    /// The number of items. A shortcut is one item.
+    pub fn len(&self) -> usize {
+        self.items.len()
     }
 
     pub fn push(&mut self, item: ListItem) {

@@ -1,5 +1,6 @@
 use crate::enums::SurfaceType;
 use crate::parser::primitives::*;
+use crate::parser::sequences::*;
 use crate::syntax_node::syntax_node::SyntaxNode;
 use crate::syntax_node::value_node::{ValueNode, ValueType};
 
@@ -46,7 +47,7 @@ fn surface<P: Padding, D: Depth>(input: &mut &str) -> Result<SyntaxNode> {
     // surf type
     node.insert("surface_type", surface_type::<P>.parse_next(input)?.into());
     if D::FULL_PARSE {
-        let data = number_sequence::<P>.parse_next(input)?;
+        let data = real_sequence::<P>.parse_next(input)?;
         node.insert("data", data.into());
     }
 
