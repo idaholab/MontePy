@@ -1,6 +1,6 @@
-//! A cell input: `j m d geom params` (manual section 5.2).
+//! A cell input (manual section 5.2): `j m d geom params`, or `j like n but list`.
 
-use crate::enums::CellParameter;
+use crate::enums::{CellParameter, LikeParameter};
 use crate::parser::geometry::geometry;
 use crate::parser::parameters::parameters;
 use crate::parser::primitives::*;
@@ -11,14 +11,45 @@ use winnow::ModalResult;
 use winnow::Parser;
 use winnow::ascii::Caseless;
 use winnow::combinator::{cut_err, opt, peek};
-use winnow::error::StrContext;
+use winnow::error::{StrContext, StrContextValue};
+
+/// A word the text can't be written without, such as `like`.
+fn keyword<P: Padding>(word: &'static str) -> impl FnMut(&mut &str) -> ModalResult<ValueNode> {
+    move |input| {
+        node::<P>(Caseless(word), |found, padding| {
+            Ok(ValueNode::from_token_str(found, padding))
+        })
+        .parse_next(input)
+    }
+}
+
+/// What follows the number of a `like n but` cell.
+///
+/// What the cell takes from cell `n` is left to whoever has both.
+fn like_but<P: Padding>(input: &mut &str, node: &mut SyntaxNode) -> ModalResult<()> {
+    let like = keyword::<P>("like").parse_next(input)?;
+    node.insert("like", like.into());
+    let parent = cut_err(unsigned_id::<P>)
+        .context(StrContext::Label("cell number after `like`"))
+        .parse_next(input)?;
+    node.insert("parent_num", parent.into());
+    let but = cut_err(keyword::<P>("but"))
+        .context(StrContext::Label("`like n but` cell"))
+        .context(StrContext::Expected(StrContextValue::StringLiteral("but")))
+        .parse_next(input)?;
+    node.insert("but", but.into());
+    let parameters = parameters::<LikeParameter, P>(input)?;
+    node.insert("parameters", parameters.into());
+    Ok(())
+}
 
 /// A cell, keyed as `montepy/input_parser/cell_parser.py` does.
 ///
 /// At [`Jit`] depth only the cell and material numbers are read, and the rest of the
 /// input is left. A `like n but` cell then has no material.
 ///
-/// TODO: `like n but` isn't parsed.
+/// A `like n but` cell has the keys `like`, `parent_num`, `but` and `parameters` after
+/// its number, and no material or geometry.
 pub fn cell<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     let start_pad = opt(start_padding::<P>).parse_next(input)?.flatten();
@@ -30,7 +61,7 @@ pub fn cell<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
 
     if opt(peek(Caseless("like"))).parse_next(input)?.is_some() {
         if D::FULL_PARSE {
-            return Err(unsupported(input, "`like n but` cells"));
+            like_but::<P>(input, &mut node)?;
         }
         return Ok(node);
     }
@@ -114,6 +145,23 @@ mod test {
     }
 
     #[test]
+    fn test_cell_like_but() {
+        for text in [
+            "2 like 1 but u=3",
+            "c a\n2 LIKE 1 BUT mat=3 rho=-2.7 imp:n=1 $ end\n",
+            "3 like 2 but\n     *trcl=(1 0 0) mat 0",
+            "4 like 1 but",
+        ] {
+            let node = read(text).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(written(&node), text);
+            assert!(node.get("material").is_none());
+        }
+        let node = read("2 like 1 but rho=-2.7").unwrap();
+        let parent = value(&node, "parent_num");
+        assert_eq!(parent.lock().unwrap().get_value_as_i64(), Some(1));
+    }
+
+    #[test]
     fn test_cell_values() {
         let node = read("7 3 -2.7 1 imp:n=1").unwrap();
         assert_eq!(
@@ -143,10 +191,13 @@ mod test {
             ("1 0", "invalid geometry"),
             ("1 0 1 foo=2", "not expected here"),
             ("1 0 1 u=1 u=2", "multiple values"),
-            (
-                "2 like 1 but u=3",
-                "`like n but` cells aren't supported yet",
-            ),
+            ("1 0 1 mat=2", "not expected here"),
+            ("1 0 1 rho=-2", "not expected here"),
+            ("2 like x but u=3", "invalid cell number after `like`"),
+            ("2 like 0 but u=3", "can't be 0"),
+            ("2 like 1 u=3", "invalid `like n but` cell"),
+            ("2 like 1 but 3", "not expected here"),
+            ("2 like 1 but mat=1 mat=2", "multiple values"),
         ] {
             let Err(error) = read(text) else {
                 panic!("{text:?} should fail");

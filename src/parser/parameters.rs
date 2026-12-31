@@ -1,6 +1,6 @@
 //! The `key=value` parameters of an input.
 
-use crate::enums::CellParameter;
+use crate::enums::{CellParameter, LikeParameter};
 use crate::parser::primitives::*;
 use crate::parser::sequences::*;
 use crate::syntax_node::classifier_node::ClassifierNode;
@@ -137,6 +137,28 @@ impl ParameterName for CellParameter {
             Trcl if input.starts_with('(') => transform::<P>.map(Into::into).parse_next(input),
             Trcl => uinteger_sequence::<P>.map(Into::into).parse_next(input),
             Fill => fill::<P>.map(Into::into).parse_next(input),
+        }
+    }
+}
+
+impl ParameterName for LikeParameter {
+    fn name(self) -> &'static str {
+        self.as_str()
+    }
+
+    fn rules(self) -> ClassifierRules {
+        match self {
+            Self::Mat | Self::Rho => ClassifierRules::default(),
+            Self::Cell(parameter) => parameter.rules(),
+        }
+    }
+
+    fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
+        match self {
+            // 0 makes the cell a void
+            Self::Mat => uinteger::<P>.map(Into::into).parse_next(input),
+            Self::Rho => negatable_float::<P>.map(Into::into).parse_next(input),
+            Self::Cell(parameter) => parameter.data::<P>(input),
         }
     }
 }

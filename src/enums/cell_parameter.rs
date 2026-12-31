@@ -74,6 +74,40 @@ impl CellParameter {
     }
 }
 
+/// A keyword of the list after `like n but`, which may also change the material and
+/// density.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LikeParameter {
+    Mat,
+    Rho,
+    Cell(CellParameter),
+}
+
+impl LikeParameter {
+    /// The keyword, in lower case.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mat => "mat",
+            Self::Rho => "rho",
+            Self::Cell(parameter) => parameter.as_str(),
+        }
+    }
+}
+
+impl FromStr for LikeParameter {
+    type Err = UnknownCellParameter;
+
+    fn from_str(word: &str) -> Result<Self, Self::Err> {
+        if word.eq_ignore_ascii_case("mat") {
+            Ok(Self::Mat)
+        } else if word.eq_ignore_ascii_case("rho") {
+            Ok(Self::Rho)
+        } else {
+            word.parse().map(Self::Cell)
+        }
+    }
+}
+
 impl fmt::Display for CellParameter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
