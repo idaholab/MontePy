@@ -44,6 +44,8 @@ pub enum ShortcutError {
     ZeroBase,
     /// A log interpolate needs non-zero end points with the same sign.
     BadLogEnds,
+    /// An interpolate between surface numbers needs non-zero ends with the same sign.
+    BadIdEnds,
     /// An interpolate needs an end value with a value.
     UnsetEnd,
     /// The factor, count or a generated value couldn't be read or built.
@@ -58,6 +60,9 @@ impl std::fmt::Display for ShortcutError {
                 f.write_str("a shortcut needs a number before it, not a jump or nothing")
             }
             ShortcutError::ZeroBase => f.write_str("a multiply can't follow a zero"),
+            ShortcutError::BadIdEnds => f.write_str(
+                "an interpolate between surfaces needs non-zero ends with the same sign",
+            ),
             ShortcutError::BadLogEnds => {
                 f.write_str("a log interpolate needs non-zero end points with the same sign")
             }
@@ -236,14 +241,12 @@ fn signed_exp(log: f64, negative: bool) -> f64 {
     if negative { -magnitude } else { magnitude }
 }
 
-/// The number a value holds, if it holds one.
+/// The number a value holds, if it holds one, with the sign of a negatable value.
 fn number(value: &ValueType) -> Option<f64> {
-    match value {
-        ValueType::Int(value) => value.map(|value| value as f64),
-        ValueType::Float(value) | ValueType::NegatableFloat(value, _) => *value,
-        ValueType::NegatableId(value, _) => value.map(|value| value as f64),
-        ValueType::Str(_) | ValueType::EnumStr(_) | ValueType::SurfaceType(_) => None,
-    }
+    value
+        .signed_int()
+        .map(|value| value as f64)
+        .or_else(|| value.signed_float())
 }
 
 /// The text a value holds, if it is a string.
@@ -281,6 +284,25 @@ fn make_number(number: f64, kind: NumberKind) -> Result<ValueNode, ValueError> {
             ValueType::Int(Some(whole as i64))
         }
         NumberKind::Float => ValueType::Float(Some(number)),
+    };
+    ValueNode::from_value(value, false)
+}
+
+/// The same as [`make_number`], but negatable if `like` is.
+fn make_number_like(
+    number: f64,
+    kind: NumberKind,
+    like: &ValueType,
+) -> Result<ValueNode, ValueError> {
+    let node = make_number(number, kind)?;
+    let value = match (like, node.value_type()) {
+        (ValueType::NegatableId(..), ValueType::Int(Some(whole))) => {
+            ValueType::NegatableId(Some(whole.unsigned_abs()), whole < 0)
+        }
+        (ValueType::NegatableFloat(..), ValueType::Float(Some(number))) => {
+            ValueType::NegatableFloat(Some(number.abs()), number < 0.0)
+        }
+        _ => return Ok(node),
     };
     ValueNode::from_value(value, false)
 }
@@ -489,7 +511,8 @@ impl ShortcutNode {
                     return Err(ShortcutError::ZeroBase);
                 }
                 short.expansion.push_back(Arc::clone(&previous));
-                let product = make_number(base * factor, data_type)?;
+                let like = previous.lock().unwrap().value_type();
+                let product = make_number_like(base * factor, data_type, &like)?;
                 short.expansion.push_back(share(product));
             }
             ShortcutKind::Interpolate | ShortcutKind::LogInterpolate => {
@@ -497,6 +520,14 @@ impl ShortcutNode {
                 let end = end.ok_or(ShortcutError::UnsetEnd)?;
                 let mut begin = number_of(&previous).ok_or(ShortcutError::AfterJump(kind))?;
                 let mut end_number = number_of(&end).ok_or(ShortcutError::UnsetEnd)?;
+                let like = previous.lock().unwrap().value_type();
+                let is_id = |value: &ValueType| matches!(value, ValueType::NegatableId(..));
+                // between surfaces, a change of sign would change the sense partway
+                if (is_id(&like) || is_id(&end.lock().unwrap().value_type()))
+                    && begin * end_number <= 0.0
+                {
+                    return Err(ShortcutError::BadIdEnds);
+                }
                 let is_log = kind == ShortcutKind::LogInterpolate;
                 let negative = is_log && begin < 0.0;
                 if is_log {
@@ -524,7 +555,7 @@ impl ShortcutNode {
                     }
                     short
                         .expansion
-                        .push_back(share(make_number(new_val, data_type)?));
+                        .push_back(share(make_number_like(new_val, data_type, &like)?));
                 }
                 short.expansion.push_back(end);
             }
@@ -2356,6 +2387,74 @@ mod test {
             let result = log_interpolate(begin, end);
             assert!(
                 matches!(result, Err(ShortcutError::BadLogEnds)),
+                "{begin} {end}"
+            );
+        }
+    }
+
+    fn surface(number: i64) -> Shared<ValueNode> {
+        let token = number.to_string();
+        share(ValueNode::new_as_negatable_id(&token, None, false).unwrap())
+    }
+
+    fn surfaces(
+        kind: ShortcutKind,
+        number: Option<Shared<ValueNode>>,
+        previous: i64,
+        end: Option<i64>,
+    ) -> Result<ShortcutNode, ShortcutError> {
+        ShortcutNode::from_parse(
+            kind,
+            number,
+            letter("x"),
+            Some(surface(previous)),
+            end.map(surface),
+            None,
+            None,
+            NumberKind::Int,
+        )
+    }
+
+    fn signed(short: &ShortcutNode) -> Vec<i64> {
+        short
+            .expansion()
+            .iter()
+            .map(|value| {
+                let value = value.lock().unwrap();
+                assert!(matches!(value.value_type(), ValueType::NegatableId(..)));
+                value.get_value_as_signed_i64().unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shortcuts_keep_the_sense_of_surfaces() {
+        let short = surfaces(ShortcutKind::Interpolate, count(2), -1, Some(-4)).unwrap();
+        assert_eq!(signed(&short), [-1, -2, -3, -4]);
+        let short = surfaces(ShortcutKind::Repeat, count(2), -3, None).unwrap();
+        assert_eq!(signed(&short), [-3, -3, -3]);
+        let short = surfaces(ShortcutKind::Multiply, count(2), -3, None).unwrap();
+        assert_eq!(signed(&short), [-3, -6]);
+    }
+
+    #[test]
+    fn a_changed_sense_no_longer_fits_an_interpolate() {
+        let short = surfaces(ShortcutKind::Interpolate, count(2), -1, Some(-4)).unwrap();
+        assert!(short.fits(None));
+        short.expansion()[1]
+            .lock()
+            .unwrap()
+            .set_value(ValueType::NegatableId(Some(2), false))
+            .unwrap();
+        assert!(!short.fits(None));
+    }
+
+    #[test]
+    fn interpolate_between_surfaces_needs_one_sense() {
+        for (begin, end) in [(-1, 3), (1, -3), (-2, 2)] {
+            let result = surfaces(ShortcutKind::Interpolate, count(1), begin, Some(end));
+            assert!(
+                matches!(result, Err(ShortcutError::BadIdEnds)),
                 "{begin} {end}"
             );
         }

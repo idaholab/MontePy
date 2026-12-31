@@ -41,11 +41,12 @@ fn surface<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
         .context(StrContext::Label("surface number"))
         .parse_next(input)?;
     node.insert("surface_num", number.into());
-    let pointer = opt(integer::<P>).parse_next(input)?;
+    // positive is a transform, negative a periodic surface
+    let pointer = opt(negatable_id::<P>).parse_next(input)?;
     node.insert(
         "pointer",
         pointer
-            .unwrap_or_else(|| ValueNode::blank(ValueType::Int(None), false))
+            .unwrap_or_else(|| ValueNode::blank(ValueType::NegatableId(None, false), false))
             .into(),
     );
     // surf type
@@ -172,9 +173,13 @@ mod test {
     #[test]
     fn test_surface_pointer() {
         // positive is a transform, negative a periodic surface
-        for (text, pointer) in [("1 2 px 5", 2), ("1 -2 px 5", -2)] {
+        for (text, number, is_neg) in [("1 2 px 5", 2, false), ("1 -2 px 5", 2, true)] {
             let tree = full(text);
-            assert_eq!(value(&tree, "pointer").0, Some(pointer), "{text:?}");
+            assert_eq!(value(&tree, "pointer").0, Some(number), "{text:?}");
+            let Some(SyntaxNodeEnum::ValueNode(pointer)) = tree.get("pointer") else {
+                panic!("no pointer");
+            };
+            assert_eq!(pointer.lock().unwrap().is_negative(), Some(is_neg));
             assert_eq!(number_of(&tree), Some(1));
         }
     }
@@ -227,7 +232,7 @@ mod test {
         let mut input = "c note\n1 -2 px $ a\n 5";
         let tree = surface::<Ast, Jit>.parse_next(&mut input).unwrap();
         assert_eq!(number_of(&tree), Some(1));
-        assert_eq!(value(&tree, "pointer").0, Some(-2));
+        assert_eq!(value(&tree, "pointer").0, Some(2));
         assert_eq!(value(&tree, "surface_type").1.as_deref(), Some("PX"));
         // the data is neither built nor consumed
         assert!(tree.get("data").is_none());

@@ -187,6 +187,18 @@ pub fn integer<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     .parse_next(input)
 }
 
+/// The same as [`integer`], for a number whose sign means something.
+pub fn negatable_id<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
+    node::<P>(
+        terminated(
+            (opt(one_of(['+', '-'])), digit1).take(),
+            not(one_of(['.', 'e', 'E', '+', '-'])),
+        ),
+        ValueNode::from_token_negatable_id,
+    )
+    .parse_next(input)
+}
+
 /// The same as [`integer`], but with no sign.
 pub fn uinteger<P: Padding>(input: &mut &str) -> ModalResult<ValueNode> {
     node::<P>(
@@ -390,6 +402,24 @@ mod test {
         let node = integer::<Cst>.parse_next(&mut input).unwrap();
         assert_eq!(written(node), "1");
         assert_eq!(input, ":2");
+    }
+
+    #[test]
+    fn test_negatable_id() {
+        for (text, value, is_neg) in [("12 $ a\n", 12, false), ("-5", -5, true), ("+5", 5, false)] {
+            let node = negatable_id::<Cst>.parse(text).unwrap();
+            assert_eq!(node.get_value_as_signed_i64(), Some(value), "{text:?}");
+            assert_eq!(node.get_value_as_i64(), Some(value.abs()), "{text:?}");
+            assert_eq!(node.is_negative(), Some(is_neg), "{text:?}");
+            assert_eq!(written(node), text);
+        }
+        assert_eq!(
+            negatable_id::<Cst>.parse("-0").unwrap().is_negative(),
+            Some(true)
+        );
+        for bad in ["1.5", "-5.2", "1e5", "j"] {
+            assert!(negatable_id::<Cst>.parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -64,7 +64,7 @@ impl ValueType {
     }
 
     /// The number this stands for, with the sign of a negatable value applied.
-    fn signed_float(&self) -> Option<f64> {
+    pub(crate) fn signed_float(&self) -> Option<f64> {
         match *self {
             ValueType::Float(value) => value,
             ValueType::NegatableFloat(value, is_neg) => {
@@ -251,6 +251,35 @@ impl ValueNode {
             Some(number)
         };
         Self::parsed(ValueType::Int(int_value), token, padding, never_pad)
+    }
+
+    /// A number whose sign means something, such as the sense of a surface. The node
+    /// holds the number without its sign, and whether it had a `-`.
+    pub fn new_as_negatable_id(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+        never_pad: bool,
+    ) -> Result<Self, ValueError> {
+        let value = if Self::is_jump(token) {
+            ValueType::NegatableId(None, false)
+        } else {
+            let number: i64 = token
+                .parse()
+                .map_err(|_| ValueError::NotAnInteger(token.to_string()))?;
+            // from the text, so that `-0` keeps its sign
+            ValueType::NegatableId(Some(number.unsigned_abs()), token.starts_with('-'))
+        };
+        Self::parsed(value, token, padding, never_pad)
+    }
+
+    /// The same as [`Self::from_token_f64`], for negatable IDs.
+    pub(crate) fn from_token_negatable_id(
+        token: &str,
+        padding: Option<Shared<PaddingNode>>,
+    ) -> Result<Self, ValueError> {
+        let mut node = Self::new_as_negatable_id(token, padding, true)?;
+        node.never_pad = false;
+        Ok(node)
     }
 
     pub fn new_as_surface_type(
@@ -516,6 +545,21 @@ impl ValueNode {
             ValueType::NegatableId(value, _) => value.map(|value| value as i64),
             _ => None,
         }
+    }
+
+    /// Whether a negatable value has its `-`. `None` for other types, and when there's
+    /// no number.
+    pub fn is_negative(&self) -> Option<bool> {
+        match self.value {
+            ValueType::NegatableId(Some(_), is_neg)
+            | ValueType::NegatableFloat(Some(_), is_neg) => Some(is_neg),
+            _ => None,
+        }
+    }
+
+    /// The same as [`Self::get_value_as_i64`], with the sign of a negatable ID.
+    pub fn get_value_as_signed_i64(&self) -> Option<i64> {
+        self.value.signed_int()
     }
 
     /// Makes a float or string value an integer. Other types are left alone.
