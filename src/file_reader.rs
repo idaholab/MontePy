@@ -1,12 +1,12 @@
 //! Splits an MCNP input file into inputs, without parsing them.
 
 use crate::mcnp_input::mcnp_input::{BlockType, Input, InputFile};
-use indexmap::IndexMap;
-use std::collections::VecDeque;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
 
 /// The first code point which is not allowed, and is replaced with a space.
 const ASCII_CEILING: u8 = 127;
@@ -40,6 +40,10 @@ pub enum ReadError {
         line_no: usize,
         target: PathBuf,
     },
+    /// The receiver was dropped, so reading stopped early.
+    ///
+    /// [`read_inputs`] does not return this. It returns the warnings so far.
+    ReceiverDropped,
 }
 
 impl From<io::Error> for ReadError {
@@ -65,21 +69,17 @@ pub enum ReadWarning {
     },
 }
 
+/// Everything read from a problem, collected in the order MCNP reads it.
 #[derive(Debug, Default)]
 pub struct ReadOutput {
-    /// The inputs of each file, in the order they appear in it.
-    ///
-    /// The first entry is the file that was asked for, and the rest are in the
-    /// order they were found. To get MCNP's order, follow each
-    /// [`Input::read_target`] with the inputs of that file.
-    pub files: IndexMap<Arc<InputFile>, Vec<Input>>,
+    /// Every input, in the order MCNP reads them.
+    pub inputs: Vec<Input>,
     pub warnings: Vec<ReadWarning>,
 }
 
-/// Files named by `read` inputs which have yet to be read, and the block each starts in.
-type ReadQueue = VecDeque<(Arc<InputFile>, BlockType)>;
-
 /// Reads the file at `path`, and every file it pulls in with `read` inputs.
+///
+/// The inputs are read serially, on this thread, and collected in order.
 ///
 /// See [`read_inputs`].
 pub fn read_inputs_from_file(
@@ -87,7 +87,7 @@ pub fn read_inputs_from_file(
     start_block: Option<BlockType>,
     version: McnpVersion,
 ) -> Result<ReadOutput, ReadError> {
-    read_inputs(
+    collect(
         io::BufReader::new(File::open(path)?),
         Some(InputFile::new(Some(path.to_path_buf()))),
         start_block,
@@ -95,105 +95,122 @@ pub fn read_inputs_from_file(
     )
 }
 
-/// Splits a stream into inputs.
+/// Reads a stream serially, and collects its inputs in order.
+///
+/// See [`read_inputs`].
+fn collect<R: io::BufRead>(
+    reader: R,
+    input_file: Option<InputFile>,
+    start_block: Option<BlockType>,
+    version: McnpVersion,
+) -> Result<ReadOutput, ReadError> {
+    let (sender, receiver) = mpsc::channel();
+    let warnings = read_inputs(reader, &sender, input_file, start_block, version)?;
+    // Dropping the only sender ends the iteration below.
+    drop(sender);
+    Ok(ReadOutput {
+        inputs: receiver.into_iter().collect(),
+        warnings,
+    })
+}
+
+/// Splits a stream into inputs, sending each one as soon as it is complete.
 ///
 /// If `start_block` is `None` this is a complete problem, starting with an
 /// optional message block and then the title. Otherwise the stream starts
 /// directly in that block.
 ///
 /// Every file named by a `read` input is read too. They are found relative to
-/// the directory of `input_file`.
+/// the directory of `input_file`. Inputs are sent in the order MCNP reads them:
+/// a `read` input is sent, then every input of the file it names, then the rest
+/// of its own file.
+///
+/// If the receiver of `sender` is dropped, reading stops early.
+///
+/// Returns the warnings found while reading.
 pub fn read_inputs<R: io::BufRead>(
     reader: R,
+    sender: &Sender<Input>,
     input_file: Option<InputFile>,
     start_block: Option<BlockType>,
     version: McnpVersion,
-) -> Result<ReadOutput, ReadError> {
-    let limit = max_line_length(version)?;
+) -> Result<Vec<ReadWarning>, ReadError> {
     let input_file = Arc::new(input_file.unwrap_or_else(|| InputFile::new(None)));
     let directory = input_file
         .path()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .unwrap_or_default();
-    let mut output = ReadOutput::default();
-    let mut reads = ReadQueue::new();
-    // Claim the first place in the map.
-    output.files.insert(Arc::clone(&input_file), Vec::new());
-
-    let mut inputs = Vec::new();
-    let mut lines = Lines::new(reader, input_file);
-    let block = match start_block {
-        Some(block) => block,
-        None => {
-            read_front_matter(&mut lines, &mut inputs)?;
-            BlockType::Cell
-        }
+    let mut state = ReadState {
+        limit: max_line_length(version)?,
+        directory,
+        // The root counts as read, so a `read` of the root is an error.
+        opened: input_file.path().map(Path::to_path_buf).into_iter().collect(),
+        sender,
+        warnings: Vec::new(),
     };
-    read_blocks(&mut lines, block, limit, &mut inputs, &mut output.warnings)?;
-    add_file(
-        lines.input_file,
-        inputs,
-        &directory,
-        &mut output,
-        &mut reads,
-    )?;
-
-    while let Some((input_file, block)) = reads.pop_front() {
-        // Only files with paths are queued.
-        let path = input_file.path().unwrap_or(Path::new(""));
-        let reader = io::BufReader::new(File::open(path)?);
-        let mut inputs = Vec::new();
-        let mut lines = Lines::new(reader, input_file);
-        read_blocks(&mut lines, block, limit, &mut inputs, &mut output.warnings)?;
-        add_file(
-            lines.input_file,
-            inputs,
-            &directory,
-            &mut output,
-            &mut reads,
-        )?;
+    let mut lines = Lines::new(reader, Arc::clone(&input_file));
+    let result = match start_block {
+        Some(block) => state.read_blocks(&mut lines, block),
+        None => match read_front_matter(&mut state, &mut lines) {
+            Ok(()) => state.read_blocks(&mut lines, BlockType::Cell),
+            Err(error) => Err(error),
+        },
+    };
+    match result {
+        Ok(()) | Err(ReadError::ReceiverDropped) => Ok(state.warnings),
+        Err(error) => Err(error),
     }
-    Ok(output)
 }
 
-/// Stores the inputs of a file, and queues the files that it reads.
-fn add_file(
-    input_file: Arc<InputFile>,
-    mut inputs: Vec<Input>,
-    directory: &Path,
-    output: &mut ReadOutput,
-    reads: &mut ReadQueue,
-) -> Result<(), ReadError> {
-    for input in inputs.iter_mut() {
+/// The state shared by every file read for one problem.
+struct ReadState<'a> {
+    limit: usize,
+    /// The directory that `read` file names are relative to.
+    directory: PathBuf,
+    /// Every file path read so far, so that no file is read twice.
+    opened: HashSet<PathBuf>,
+    sender: &'a Sender<Input>,
+    warnings: Vec<ReadWarning>,
+}
+
+impl ReadState<'_> {
+    /// Sends an input from `file`, and reads the file it names if it is a `read` input.
+    fn deliver(&mut self, mut input: Input, file: &Arc<InputFile>) -> Result<(), ReadError> {
         if !is_read_input(input.input_text()) {
-            continue;
+            return self.send(input);
         }
-        let path = || input_file.path().map(Path::to_path_buf);
+        let line_no = input.line_no();
+        let path = || file.path().map(Path::to_path_buf);
         let Some(name) = read_file_name(input.input_text()) else {
             return Err(ReadError::BadReadInput {
                 path: path(),
-                line_no: input.line_no(),
+                line_no,
             });
         };
-        let target_path = directory.join(name);
-        let target = Arc::new(InputFile::new(Some(target_path.clone())));
-        if output
-            .files
-            .insert(Arc::clone(&target), Vec::new())
-            .is_some()
-        {
+        let target_path = self.directory.join(name);
+        if !self.opened.insert(target_path.clone()) {
             return Err(ReadError::FileReadTwice {
                 path: path(),
-                line_no: input.line_no(),
+                line_no,
                 target: target_path,
             });
         }
-        reads.push_back((Arc::clone(&target), input.block_type()));
-        input.set_read_target(target);
+        let reader = io::BufReader::new(File::open(&target_path)?);
+        let block = input.block_type();
+        let target = Arc::new(InputFile::new(Some(target_path)));
+        input.set_read_target(Arc::clone(&target));
+        self.send(input)?;
+        // MCNP reads the file at this point, so its inputs come before the rest of this file.
+        let mut lines = Lines::new(reader, target);
+        self.read_blocks(&mut lines, block)
     }
-    output.files.insert(input_file, inputs);
-    Ok(())
+
+    fn send(&self, input: Input) -> Result<(), ReadError> {
+        self.sender
+            .send(input)
+            .map_err(|_| ReadError::ReceiverDropped)
+    }
 }
 
 fn max_line_length(version: McnpVersion) -> Result<usize, ReadError> {
@@ -303,53 +320,60 @@ impl Pending {
         self.held.clear();
     }
 
-    /// Emits the input, with its held comments, at the end of a block or file.
+    /// Sends the input, with its held comments, at the end of a block or file.
     fn end_input(
         &mut self,
+        state: &mut ReadState<'_>,
         input_file: &Arc<InputFile>,
         block: BlockType,
-        inputs: &mut Vec<Input>,
-    ) {
+    ) -> Result<(), ReadError> {
         self.commit_held();
-        self.emit(input_file, block, inputs);
+        self.emit(state, input_file, block)
     }
 
-    /// Emits the input before a new one starts, and moves the held comments to the new one.
+    /// Sends the input before a new one starts, and moves the held comments to the new one.
     fn start_input(
         &mut self,
+        state: &mut ReadState<'_>,
         input_file: &Arc<InputFile>,
         block: BlockType,
-        inputs: &mut Vec<Input>,
-    ) {
+    ) -> Result<(), ReadError> {
         let held = std::mem::take(&mut self.held);
         let held_line = self.held_line;
-        self.emit(input_file, block, inputs);
+        self.emit(state, input_file, block)?;
         if !held.is_empty() {
             self.text = held;
             self.start_line = held_line;
         }
+        Ok(())
     }
 
-    /// Emits the accumulated text, if there is any, and resets for the next input.
-    fn emit(&mut self, input_file: &Arc<InputFile>, block: BlockType, inputs: &mut Vec<Input>) {
+    /// Sends the accumulated text, if there is any, and resets for the next input.
+    fn emit(
+        &mut self,
+        state: &mut ReadState<'_>,
+        input_file: &Arc<InputFile>,
+        block: BlockType,
+    ) -> Result<(), ReadError> {
         if self.text.is_empty() {
-            return;
+            return Ok(());
         }
         // Moves everything out of self, leaving an empty Pending behind.
         let done = std::mem::take(self);
-        inputs.push(Input::new(
+        let input = Input::new(
             Arc::clone(input_file),
             block,
             done.start_line,
             done.text.into(),
-        ));
+        );
+        state.deliver(input, input_file)
     }
 }
 
 /// Reads the optional message block, and the title.
 fn read_front_matter<R: io::BufRead>(
+    state: &mut ReadState<'_>,
     lines: &mut Lines<R>,
-    inputs: &mut Vec<Input>,
 ) -> Result<(), ReadError> {
     let Some(mut line) = lines.next_line()? else {
         return Ok(());
@@ -367,89 +391,89 @@ fn read_front_matter<R: io::BufRead>(
                 None => break,
             }
         }
-        pending.end_input(&lines.input_file, BlockType::Message, inputs);
+        pending.end_input(state, &lines.input_file, BlockType::Message)?;
         let Some(title) = lines.next_line()? else {
             return Ok(());
         };
         line = title;
     }
     // The title is always exactly one line, whatever it holds.
-    inputs.push(Input::new(
+    let title = Input::new(
         Arc::clone(&lines.input_file),
         BlockType::Title,
         lines.line_no,
         format!("{}\n", line.trim_end()).into(),
-    ));
-    Ok(())
+    );
+    state.deliver(title, &lines.input_file)
 }
 
-/// Reads the cell, surface and data blocks, starting in `start_block`.
-fn read_blocks<R: io::BufRead>(
-    lines: &mut Lines<R>,
-    start_block: BlockType,
-    limit: usize,
-    inputs: &mut Vec<Input>,
-    warnings: &mut Vec<ReadWarning>,
-) -> Result<(), ReadError> {
-    let input_file = Arc::clone(&lines.input_file);
-    // `None` once past the data block.
-    let mut block = Some(start_block);
-    let mut pending = Pending::default();
-    // Whether the last line ended in " &".
-    let mut continued = false;
+impl ReadState<'_> {
+    /// Reads the cell, surface and data blocks, starting in `start_block`.
+    fn read_blocks<R: io::BufRead>(
+        &mut self,
+        lines: &mut Lines<R>,
+        start_block: BlockType,
+    ) -> Result<(), ReadError> {
+        let input_file = Arc::clone(&lines.input_file);
+        // `None` once past the data block.
+        let mut block = Some(start_block);
+        let mut pending = Pending::default();
+        // Whether the last line ended in " &".
+        let mut continued = false;
 
-    while let Some(line) = lines.next_line()? {
-        let line = expand_tabs(&line);
-        let blank = line.trim().is_empty();
-        let Some(current) = block else {
-            if blank {
-                continue;
-            }
-            warnings.push(ReadWarning::UndefinedBlock {
-                path: lines.path(),
-                line_no: lines.line_no,
-                line,
-            });
-            break;
-        };
-        if blank {
-            pending.end_input(&input_file, current, inputs);
-            block = next_block(current);
-            continued = false;
-            continue;
-        }
-
-        let comment = is_comment(&line);
-        let margin = &line[..line.len().min(BLANK_SPACE_CONTINUE)];
-        if !margin.trim().is_empty() && !comment && !continued && pending.has_code {
-            pending.start_input(&input_file, current, inputs);
-        }
-        if !comment && margin.trim_start().starts_with('#') {
-            return Err(ReadError::VerticalFormat {
-                path: lines.path(),
-                line_no: lines.line_no,
-            });
-        }
-
-        let kept = match overrun(&line, comment, limit) {
-            Some(removed) => {
-                warnings.push(ReadWarning::LineOverRun {
+        while let Some(line) = lines.next_line()? {
+            let line = expand_tabs(&line);
+            let blank = line.trim().is_empty();
+            let Some(current) = block else {
+                if blank {
+                    continue;
+                }
+                self.warnings.push(ReadWarning::UndefinedBlock {
                     path: lines.path(),
                     line_no: lines.line_no,
-                    limit,
-                    removed: removed.to_string(),
+                    line,
                 });
-                &line[..limit]
+                break;
+            };
+            if blank {
+                pending.end_input(self, &input_file, current)?;
+                block = next_block(current);
+                continued = false;
+                continue;
             }
-            None => &line,
-        };
-        continued = kept.ends_with(" &");
-        pending.push(lines.line_no, kept, comment);
+
+            let comment = is_comment(&line);
+            let margin = &line[..line.len().min(BLANK_SPACE_CONTINUE)];
+            if !margin.trim().is_empty() && !comment && !continued && pending.has_code {
+                pending.start_input(self, &input_file, current)?;
+            }
+            if !comment && margin.trim_start().starts_with('#') {
+                return Err(ReadError::VerticalFormat {
+                    path: lines.path(),
+                    line_no: lines.line_no,
+                });
+            }
+
+            let kept = match overrun(&line, comment, self.limit) {
+                Some(removed) => {
+                    self.warnings.push(ReadWarning::LineOverRun {
+                        path: lines.path(),
+                        line_no: lines.line_no,
+                        limit: self.limit,
+                        removed: removed.to_string(),
+                    });
+                    &line[..self.limit]
+                }
+                None => &line,
+            };
+            continued = kept.ends_with(" &");
+            pending.push(lines.line_no, kept, comment);
+        }
+        if let Some(current) = block {
+            pending.end_input(self, &input_file, current)?;
+        }
+        Ok(())
     }
-    if let Some(current) = block {
-        pending.end_input(&input_file, current, inputs);
-    }
-    Ok(())
 }
 
 fn next_block(block: BlockType) -> Option<BlockType> {
@@ -526,12 +550,12 @@ mod tests {
     const VERSION: McnpVersion = (6, 3, 0);
 
     fn read(text: &str, start_block: Option<BlockType>) -> ReadOutput {
-        read_inputs(text.as_bytes(), None, start_block, VERSION).unwrap()
+        collect(text.as_bytes(), None, start_block, VERSION).unwrap()
     }
 
-    /// The inputs of the file that was asked for.
+    /// The inputs that were read, in order.
     fn root(output: &ReadOutput) -> &[Input] {
-        &output.files[0]
+        &output.inputs
     }
 
     fn chunks(output: &ReadOutput) -> Vec<(BlockType, usize, &str)> {
@@ -653,7 +677,7 @@ mod tests {
     #[test]
     fn long_lines() {
         let code = format!("1 0 {}", "1 ".repeat(40));
-        let output = read_inputs(code.as_bytes(), None, Some(BlockType::Cell), (6, 1, 0)).unwrap();
+        let output = collect(code.as_bytes(), None, Some(BlockType::Cell), (6, 1, 0)).unwrap();
         assert_eq!(
             root(&output)[0].input_text(),
             format!("{}\n", code[..80].trim_end())
@@ -690,7 +714,7 @@ mod tests {
 
     #[test]
     fn errors() {
-        let read = |text: &str| read_inputs(text.as_bytes(), None, Some(BlockType::Data), VERSION);
+        let read = |text: &str| collect(text.as_bytes(), None, Some(BlockType::Data), VERSION);
         assert!(matches!(
             read("# m1 m2"),
             Err(ReadError::VerticalFormat { line_no: 1, .. })
@@ -704,46 +728,51 @@ mod tests {
             Err(ReadError::BadReadInput { line_no: 1, .. })
         ));
         assert!(matches!(
-            read_inputs(&b""[..], None, None, (4, 0, 0)),
+            collect(&b""[..], None, None, (4, 0, 0)),
             Err(ReadError::UnsupportedVersion(_))
         ));
     }
 
     #[test]
-    fn read_inputs_are_kept_and_linked() {
+    fn read_files_are_sent_in_mcnp_order() {
         let path = Path::new("tests/inputs/testReadRec1.imcnp");
         let output = read_inputs_from_file(path, None, VERSION).unwrap();
-        let names: Vec<_> = output
-            .files
-            .keys()
-            .map(|file| file.path().unwrap().file_name().unwrap())
+        assert!(output.warnings.is_empty());
+        let sent: Vec<_> = root(&output)
+            .iter()
+            .map(|input| {
+                let target = input
+                    .read_target()
+                    .and_then(|file| file.path())
+                    .and_then(Path::file_name)
+                    .map(|name| name.to_str().unwrap().to_string());
+                (input.input_text().to_string(), target)
+            })
             .collect();
+        // Each `read` input is followed by the inputs of the file it names.
         assert_eq!(
-            names,
+            sent,
             [
-                "testReadRec1.imcnp",
-                "testReadRec2.imcnp",
-                "testReadRec3.imcnp"
+                ("Recursion start\n".to_string(), None),
+                (
+                    "read file=testReadRec2.imcnp\n".to_string(),
+                    Some("testReadRec2.imcnp".to_string())
+                ),
+                (
+                    "read file=testReadRec3.imcnp\n".to_string(),
+                    Some("testReadRec3.imcnp".to_string())
+                ),
+                ("1 0 -1\n".to_string(), None),
+                ("1 SO 5.0\n".to_string(), None),
             ]
         );
-        for (index, inputs) in output.files.values().enumerate().take(2) {
-            let read = inputs.iter().find(|i| i.read_target().is_some()).unwrap();
-            assert!(is_read_input(read.input_text()));
-            assert_eq!(
-                output.files.get_index_of(read.read_target().unwrap()),
-                Some(index + 1)
-            );
-        }
-        let last = &output.files[2][0];
-        assert_eq!(last.input_text(), "1 0 -1\n");
-        assert_eq!(last.block_type(), BlockType::Cell);
     }
 
     #[test]
     fn reading_a_file_twice_is_an_error() {
         let text = b"read file=testReadTarget.imcnp\nread file=testReadTarget.imcnp\n";
         let root = InputFile::new(Some(PathBuf::from("tests/inputs/root.imcnp")));
-        let result = read_inputs(&text[..], Some(root), Some(BlockType::Cell), VERSION);
+        let result = collect(&text[..], Some(root), Some(BlockType::Cell), VERSION);
         assert!(matches!(
             result,
             Err(ReadError::FileReadTwice { line_no: 2, .. })
