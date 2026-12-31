@@ -6,7 +6,7 @@ use crate::syntax_node::value_node::{ValueError, ValueNode};
 
 use winnow::Parser;
 use winnow::Result;
-use winnow::ascii::{Caseless, digit1, space1};
+use winnow::ascii::{Caseless, digit0, digit1, space1};
 use winnow::combinator::{alt, eof, not, opt, peek, repeat, terminated};
 use winnow::error::ContextError;
 use winnow::stream::Accumulate;
@@ -146,18 +146,31 @@ pub fn node<'s, P: Padding>(
         .try_map(move |(text, padding)| make(text, padding.flatten().map(share)))
 }
 
+/// The text of a real number: a sign, digits that may have a decimal point, and an
+/// exponent. Fortran lets the exponent leave out its `e`, as in `6.02+23`.
+///
+/// This fails when what follows would have to be part of the number, as in `1.2.3`
+/// or `1e`, instead of splitting it.
+fn real<'s>(input: &mut &'s str) -> Result<&'s str> {
+    let sign = || opt(one_of(['+', '-']));
+    let significand = alt(((digit1, opt((".", digit0))).void(), (".", digit1).void()));
+    let marker = alt((
+        (one_of(['e', 'E']), sign()).void(),
+        one_of(['+', '-']).void(),
+    ));
+    terminated(
+        (sign(), significand, opt((marker, digit1))).take(),
+        not(one_of(['.', 'e', 'E', '+', '-'])),
+    )
+    .parse_next(input)
+}
+
 /// A real number and the padding after it.
 ///
 /// Jumps aren't numbers here: a node with no value writes nothing, so a `j` would be
 /// lost. They belong with the other shortcuts.
-///
-/// The pattern only gathers characters; the constructor checks the number.
 pub fn number<P: Padding>(input: &mut &str) -> Result<ValueNode> {
-    node::<P>(
-        take_while(1.., ('0'..='9', '+', '-', '.', 'e', 'E')),
-        ValueNode::from_token_f64,
-    )
-    .parse_next(input)
+    node::<P>(real, ValueNode::from_token_f64).parse_next(input)
 }
 
 /// An integer and the padding after it.
@@ -365,6 +378,41 @@ mod test {
         let mut input = "1 2.5";
         integer_sequence::<Cst>.parse_next(&mut input).unwrap();
         assert_eq!(input, "2.5");
+    }
+
+    #[test]
+    fn test_real() {
+        for text in [
+            "0",
+            "12",
+            "+1",
+            "-1",
+            "1.",
+            "1.5",
+            ".5",
+            "-.5",
+            "1e5",
+            "1E+5",
+            "1.e-5",
+            "6.02+23",
+            "-1.602-19",
+            ".5-3",
+            "5.-3",
+        ] {
+            assert_eq!(real.parse(text).unwrap(), text);
+        }
+        for bad in [
+            "", "+", ".", "-.", "e5", ".e5", "j", "inf", "nan", "1e", "1e+", "1+", "1-", "1.2.3",
+            "1..", "1e5.0", "1e5e5", "1+5+3", "1-e5", "--1",
+        ] {
+            assert!(real.parse(bad).is_err(), "{bad:?}");
+        }
+        // what can't be part of a number is left
+        for (text, rest) in [("1 ext", " ext"), ("2j", "j"), ("1:2", ":2"), ("5)", ")")] {
+            let mut input = text;
+            real(&mut input).unwrap();
+            assert_eq!(input, rest, "{text:?}");
+        }
     }
 
     #[test]
