@@ -184,8 +184,19 @@ pub fn uinteger<P: Padding>(input: &mut &str) -> Result<ValueNode> {
     .parse_next(input)
 }
 
-pub fn number_sequence<'s, P: Padding>(input: &mut &'s str) -> Result<ListNode> {
+/// One or more [`number`]s.
+pub fn number_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
     repeat(1.., number::<P>).parse_next(input)
+}
+
+/// One or more [`integer`]s.
+pub fn integer_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
+    repeat(1.., integer::<P>).parse_next(input)
+}
+
+/// One or more [`uinteger`]s.
+pub fn uinteger_sequence<P: Padding>(input: &mut &str) -> Result<ListNode> {
+    repeat(1.., uinteger::<P>).parse_next(input)
 }
 
 #[cfg(test)]
@@ -333,6 +344,27 @@ mod test {
         let mut input = "1 2 imp";
         number_sequence::<Cst>.parse_next(&mut input).unwrap();
         assert_eq!(input, "imp");
+    }
+
+    #[test]
+    fn test_integer_sequences() {
+        for (text, unsigned) in [("1", true), ("1 2 $ a\n     3\n", true), ("-1 +2", false)] {
+            let list = integer_sequence::<Cst>.parse(text).unwrap();
+            assert_eq!(list.format(Tolerances::default()).0, text);
+            assert_eq!(
+                uinteger_sequence::<Cst>.parse(text).is_ok(),
+                unsigned,
+                "{text:?}"
+            );
+        }
+        for bad in ["", "a", "1.5", "1 2.5"] {
+            assert!(integer_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
+            assert!(uinteger_sequence::<Cst>.parse(bad).is_err(), "{bad:?}");
+        }
+        // a real number is left whole
+        let mut input = "1 2.5";
+        integer_sequence::<Cst>.parse_next(&mut input).unwrap();
+        assert_eq!(input, "2.5");
     }
 
     #[test]
