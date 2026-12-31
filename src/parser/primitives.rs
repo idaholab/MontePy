@@ -117,6 +117,22 @@ pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
     .parse_next(input)
 }
 
+pub fn start_padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
+    let start_comm = opt(c_comment::<P>).parse_next(input)?.flatten();
+    let rest = opt(padding::<P>).parse_next(input)?.flatten();
+
+    let mut node = PaddingNode::default();
+    node.accumulate(start_comm);
+    if let Some(rest) = rest {
+        node.extend(rest);
+    }
+    if !node.is_empty() {
+        Ok(Some(node))
+    } else {
+        Ok(None)
+    }
+}
+
 /// A node made by `make` from whatever `text` matches, and the padding after it.
 pub fn node<'s, P: Padding>(
     text: impl Parser<&'s str, &'s str, ContextError>,
