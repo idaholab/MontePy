@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 
 mod enums;
-//mod file_reader;
+mod file_reader;
 mod mcnp_input;
 mod parser;
 mod syntax_node;

@@ -264,16 +264,31 @@ impl<R: io::BufRead> Lines<R> {
 }
 
 /// The input being accumulated, which has not been emitted yet.
+///
+/// Comments after the last code line are held back. They move to the next
+/// input, unless the block ends or the next line continues this input.
 #[derive(Default)]
 struct Pending {
     text: String,
     start_line: usize,
-    /// Whether any line so far is not a comment.
+    /// Whether any line in `text` is not a comment.
     has_code: bool,
+    /// Comment lines after the last code line, not yet in `text`.
+    held: String,
+    held_line: usize,
 }
 
 impl Pending {
     fn push(&mut self, line_no: usize, line: &str, is_comment: bool) {
+        if is_comment && self.has_code {
+            if self.held.is_empty() {
+                self.held_line = line_no;
+            }
+            self.held.push_str(line.trim_end());
+            self.held.push('\n');
+            return;
+        }
+        self.commit_held();
         if self.text.is_empty() {
             self.start_line = line_no;
         }
@@ -282,8 +297,41 @@ impl Pending {
         self.has_code |= !is_comment;
     }
 
-    /// Emits the accumulated input, if there is one, and resets for the next.
-    fn flush(&mut self, input_file: &Arc<InputFile>, block: BlockType, inputs: &mut Vec<Input>) {
+    /// Moves the held comments into `text`.
+    fn commit_held(&mut self) {
+        self.text.push_str(&self.held);
+        self.held.clear();
+    }
+
+    /// Emits the input, with its held comments, at the end of a block or file.
+    fn end_input(
+        &mut self,
+        input_file: &Arc<InputFile>,
+        block: BlockType,
+        inputs: &mut Vec<Input>,
+    ) {
+        self.commit_held();
+        self.emit(input_file, block, inputs);
+    }
+
+    /// Emits the input before a new one starts, and moves the held comments to the new one.
+    fn start_input(
+        &mut self,
+        input_file: &Arc<InputFile>,
+        block: BlockType,
+        inputs: &mut Vec<Input>,
+    ) {
+        let held = std::mem::take(&mut self.held);
+        let held_line = self.held_line;
+        self.emit(input_file, block, inputs);
+        if !held.is_empty() {
+            self.text = held;
+            self.start_line = held_line;
+        }
+    }
+
+    /// Emits the accumulated text, if there is any, and resets for the next input.
+    fn emit(&mut self, input_file: &Arc<InputFile>, block: BlockType, inputs: &mut Vec<Input>) {
         if self.text.is_empty() {
             return;
         }
@@ -319,7 +367,7 @@ fn read_front_matter<R: io::BufRead>(
                 None => break,
             }
         }
-        pending.flush(&lines.input_file, BlockType::Message, inputs);
+        pending.end_input(&lines.input_file, BlockType::Message, inputs);
         let Some(title) = lines.next_line()? else {
             return Ok(());
         };
@@ -365,7 +413,7 @@ fn read_blocks<R: io::BufRead>(
             break;
         };
         if blank {
-            pending.flush(&input_file, current, inputs);
+            pending.end_input(&input_file, current, inputs);
             block = next_block(current);
             continued = false;
             continue;
@@ -374,7 +422,7 @@ fn read_blocks<R: io::BufRead>(
         let comment = is_comment(&line);
         let margin = &line[..line.len().min(BLANK_SPACE_CONTINUE)];
         if !margin.trim().is_empty() && !comment && !continued && pending.has_code {
-            pending.flush(&input_file, current, inputs);
+            pending.start_input(&input_file, current, inputs);
         }
         if !comment && margin.trim_start().starts_with('#') {
             return Err(ReadError::VerticalFormat {
@@ -399,7 +447,7 @@ fn read_blocks<R: io::BufRead>(
         pending.push(lines.line_no, kept, comment);
     }
     if let Some(current) = block {
-        pending.flush(&input_file, current, inputs);
+        pending.end_input(&input_file, current, inputs);
     }
     Ok(())
 }
@@ -538,10 +586,50 @@ mod tests {
     }
 
     #[test]
-    fn comments_stay_with_the_preceding_input() {
+    fn trailing_comments_move_to_the_next_input() {
         assert_eq!(
             cells("c a\n1 0 -1\nc b\n2 0 1"),
-            ["c a\n1 0 -1\nc b\n", "2 0 1\n"]
+            ["c a\n1 0 -1\n", "c b\n2 0 1\n"]
+        );
+    }
+
+    #[test]
+    fn trailing_comments_stay_at_the_end_of_a_block() {
+        let output = read("1 0 -1\nc end\n\n2 0 1\n", Some(BlockType::Cell));
+        assert_eq!(
+            chunks(&output),
+            [
+                (BlockType::Cell, 1, "1 0 -1\nc end\n"),
+                (BlockType::Surface, 4, "2 0 1\n"),
+            ]
+        );
+    }
+
+    #[test]
+    fn comments_inside_a_continuation_stay_in_the_input() {
+        assert_eq!(
+            cells("1 0 -1 &\nc mid\n     imp:n=1"),
+            ["1 0 -1 &\nc mid\n     imp:n=1\n"]
+        );
+    }
+
+    #[test]
+    fn leading_comments_start_the_first_input() {
+        let output = read("c top\n1 0 -1\n", Some(BlockType::Cell));
+        assert_eq!(chunks(&output), [(BlockType::Cell, 1, "c top\n1 0 -1\n")]);
+    }
+
+    #[test]
+    fn comments_before_a_read_input_stay_with_it() {
+        let path = Path::new("tests/inputs/testRead.imcnp");
+        let output = read_inputs_from_file(path, None, VERSION).unwrap();
+        let read = root(&output)
+            .iter()
+            .find(|input| input.read_target().is_some())
+            .unwrap();
+        assert_eq!(
+            read.input_text(),
+            "C this is a comment\nread file=testReadTarget.imcnp\n"
         );
     }
 
