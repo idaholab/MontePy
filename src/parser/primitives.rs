@@ -13,13 +13,13 @@ use winnow::stream::Accumulate;
 use winnow::token::{any, literal, one_of, take_till, take_while};
 
 /// What a parse keeps from padding. `None` drops that piece.
-trait Padding {
+pub trait Padding {
     fn make_whitespace(input: &str) -> Option<PaddingElement>;
     fn make_comment(input: (&str, &str)) -> Option<PaddingElement>;
 }
 
 /// Keeps everything, so the input can be written back out.
-struct Cst;
+pub struct Cst;
 
 impl Padding for Cst {
     fn make_whitespace(input: &str) -> Option<PaddingElement> {
@@ -31,7 +31,7 @@ impl Padding for Cst {
 }
 
 /// Keeps only the comments.
-struct Ast;
+pub struct Ast;
 
 impl Padding for Ast {
     fn make_whitespace(_input: &str) -> Option<PaddingElement> {
@@ -42,7 +42,7 @@ impl Padding for Ast {
     }
 }
 
-struct AstComment;
+pub struct AstComment;
 
 impl Padding for AstComment {
     fn make_whitespace(_input: &str) -> Option<PaddingElement> {
@@ -79,7 +79,7 @@ fn c_comment<'s, P: Padding>(input: &mut &'s str) -> Result<Option<PaddingElemen
 ///
 /// A `c` comment is only looked for right after a newline, and leaves its own
 /// newline for the next repetition. Each item has two slots for that reason.
-fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
+pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
     repeat(
         1..,
         alt((
@@ -103,8 +103,8 @@ fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
 }
 
 /// A node made by `make` from whatever `text` matches, and the padding after it.
-fn node<'s, P: Padding>(
-    text: impl Parser<&'s str, &'s str, ContextError>,
+pub fn node<P: Padding, D: Depth>(
+    text: impl Parser<& str, & str, ContextError>,
     make: impl Fn(&str, Option<Shared<PaddingNode>>) -> std::result::Result<ValueNode, ValueError>,
 ) -> impl Parser<&'s str, ValueNode, ContextError> {
     (text, opt(padding::<P>))
@@ -117,7 +117,7 @@ fn node<'s, P: Padding>(
 /// lost. They belong with the other shortcuts.
 ///
 /// The pattern only gathers characters; the constructor checks the number.
-fn number<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
+pub fn number<P: Padding>(input: &mut &str) -> Result<ValueNode> {
     node::<P>(
         take_while(1.., ('0'..='9', '+', '-', '.', 'e', 'E')),
         ValueNode::from_token_f64,
@@ -129,8 +129,8 @@ fn number<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
 ///
 /// This fails on the start of a real number, such as the `1` of `1.5` or `1+5`,
 /// instead of splitting it.
-fn integer<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
-    node::<P>(
+pub fn integer<P: Padding, D: Depth = Full>(input: &mut &str) -> Result<ValueNode> {
+    node::<P, D>(
         terminated(
             (opt(one_of(['+', '-'])), digit1).take(),
             not(one_of(['.', 'e', 'E', '+', '-'])),
@@ -141,7 +141,7 @@ fn integer<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
 }
 
 /// The same as [`integer`], but with no sign.
-fn uinteger<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
+pub fn uinteger<P: Padding>(input: &mut &str) -> Result<ValueNode> {
     node::<P>(
         terminated(digit1, not(one_of(['.', 'e', 'E', '+', '-']))),
         ValueNode::from_token_i64,
@@ -149,7 +149,7 @@ fn uinteger<'s, P: Padding>(input: &mut &'s str) -> Result<ValueNode> {
     .parse_next(input)
 }
 
-fn number_sequence<'s, P: Padding>(input: &mut &'s str) -> Result<ListNode> {
+pub fn number_sequence<'s, P: Padding>(input: &mut &'s str) -> Result<ListNode> {
     repeat(1.., number::<P>).parse_next(input)
 }
 
