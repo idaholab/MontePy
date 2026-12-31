@@ -1246,13 +1246,13 @@ impl ListNode {
         Self {
             items: Vec::new(),
             padding,
-         }
+        }
     }
 
     pub fn with_capacity(size: usize) -> Self {
         Self {
             items: Vec::with_capacity(size),
-            padding: None
+            padding: None,
         }
     }
 
@@ -1552,12 +1552,12 @@ impl Node for ListNode {
 }
 
 impl Accumulate<ValueNode> for ListNode {
-   fn initial(size: Option<usize>) -> Self {
-       Self::with_capacity(size.unwrap_or(0))
-   }
-   fn accumulate(&mut self, acc: ValueNode) {
-       self.push(ListItem::Value(share(acc)))
-   }
+    fn initial(size: Option<usize>) -> Self {
+        Self::with_capacity(size.unwrap_or(0))
+    }
+    fn accumulate(&mut self, acc: ValueNode) {
+        self.push(ListItem::Value(share(acc)))
+    }
 }
 impl ListItem {
     pub fn as_value(&self) -> Option<&Shared<ValueNode>> {

@@ -18,6 +18,21 @@ pub trait Padding {
     fn make_comment(input: (&str, &str)) -> Option<PaddingElement>;
 }
 
+/// How deep down a tree the parser will go.
+pub trait Depth {
+    const FULL_PARSE: bool;
+}
+
+pub struct Jit;
+pub struct Full;
+
+impl Depth for Jit {
+    const FULL_PARSE: bool = false;
+}
+impl Depth for Full {
+    const FULL_PARSE: bool = true;
+}
+
 /// Keeps everything, so the input can be written back out.
 pub struct Cst;
 
@@ -103,9 +118,9 @@ pub fn padding<P: Padding>(input: &mut &str) -> Result<Option<PaddingNode>> {
 }
 
 /// A node made by `make` from whatever `text` matches, and the padding after it.
-pub fn node<P: Padding, D: Depth>(
-    text: impl Parser<& str, & str, ContextError>,
-    make: impl Fn(&str, Option<Shared<PaddingNode>>) -> std::result::Result<ValueNode, ValueError>,
+pub fn node<'s, P: Padding>(
+    text: impl Parser<&'s str, &'s str, ContextError>,
+    make: impl Fn(&'s str, Option<Shared<PaddingNode>>) -> std::result::Result<ValueNode, ValueError>,
 ) -> impl Parser<&'s str, ValueNode, ContextError> {
     (text, opt(padding::<P>))
         .try_map(move |(text, padding)| make(text, padding.flatten().map(share)))
@@ -129,8 +144,8 @@ pub fn number<P: Padding>(input: &mut &str) -> Result<ValueNode> {
 ///
 /// This fails on the start of a real number, such as the `1` of `1.5` or `1+5`,
 /// instead of splitting it.
-pub fn integer<P: Padding, D: Depth = Full>(input: &mut &str) -> Result<ValueNode> {
-    node::<P, D>(
+pub fn integer<P: Padding>(input: &mut &str) -> Result<ValueNode> {
+    node::<P>(
         terminated(
             (opt(one_of(['+', '-'])), digit1).take(),
             not(one_of(['.', 'e', 'E', '+', '-'])),
