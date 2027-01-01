@@ -2,6 +2,8 @@ use pyo3::prelude::*;
 
 #[pymodule]
 pub mod mcnp_input {
+    use crate::parser;
+    use crate::parser::primitives::{Depth, Padding};
     use crate::syntax_node::syntax_node::SyntaxNode;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -20,7 +22,7 @@ pub mod mcnp_input {
         _input_file: Arc<InputFile>,
         _block_type: BlockType,
         _line_no: usize,
-        _input_text: Arc<str>,
+        _input_text: Option<Box<str>>,
         _root_node: Option<SyntaxNode>,
         _read_target: Option<Arc<InputFile>>,
     }
@@ -63,6 +65,17 @@ pub mod mcnp_input {
 
         pub fn input_text(&self) -> &str {
             &self._input_text
+        }
+
+        pub fn parse<P: Padding, D: Depth>(&mut self) -> winnow::Result<&Self> {
+            self._root_node = Some(match self._block_type {
+                BlockType::Message | BlockType::Title => todo!(),
+                BlockType::Cell | _ => parser::cell::cell::<P, D>(&mut self.input_text()),
+                BlockType::Surface => parser::surface::surface::<P, D>(&mut self.input_text()),
+                BlockType::Data => todo!(),
+            });
+            self._input_text = None;
+            Ok(self)
         }
     }
 

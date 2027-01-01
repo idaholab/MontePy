@@ -69,9 +69,22 @@ pub fn parse_stream(
         let batch: Vec<_> = std::iter::once(first)
             .chain(chunk_rx.try_iter().take(max_batch - 1))
             .collect();
-        let parsed: Vec<_> = batch.into_par_iter().map(|i| i.parse).collect(); 
+        let parsed: Vec<_> = batch
+            .into_par_iter()
+            .map(|i| {
+                if jit_parse {
+                    i.parse::<primitives::Ast, primitives::Jit>()
+                } else {
+                    if cst_parse {
+                        i.parse::<primitives::Cst, primitives::Full>()
+                    } else {
+                        i.parse::<primitives::AstComment, primitives::Full>()
+                    }
+                }
+            })
+            .collect();
     }
 
-    reader.join()?;
+    reader_handle.join()?;
     Ok(())
 }
