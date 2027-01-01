@@ -18,7 +18,7 @@
 //! The rules are a summary. The code is the reference where they differ.
 
 pub mod cell;
-mod error;
+pub(crate) mod error;
 mod geometry;
 mod parameters;
 pub mod primitives;
@@ -71,7 +71,7 @@ pub fn parse_stream(
             .collect();
         let parsed: Vec<_> = batch
             .into_par_iter()
-            .map(|i| {
+            .map(|mut i| {
                 if jit_parse {
                     i.parse::<primitives::Ast, primitives::Jit>()
                 } else {
@@ -85,6 +85,8 @@ pub fn parse_stream(
             .collect();
     }
 
-    reader_handle.join()?;
+    reader_handle
+        .join()
+        .map_err(|_| ReadError::ReaderPanicked)??;
     Ok(())
 }

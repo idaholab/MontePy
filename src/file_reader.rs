@@ -45,6 +45,8 @@ pub enum ReadError {
     ///
     /// [`read_inputs`] does not return this. It returns the warnings so far.
     ReceiverDropped,
+    /// The thread reading the problem panicked.
+    ReaderPanicked,
 }
 
 impl From<io::Error> for ReadError {
@@ -227,12 +229,12 @@ struct ReadState<'a> {
 impl ReadState<'_> {
     /// Sends an input from `file`, and reads the file it names if it is a `read` input.
     fn deliver(&mut self, mut input: Input, file: &Arc<InputFile>) -> Result<(), ReadError> {
-        if !is_read_input(input.input_text()) {
+        if !is_read_input(input.input_text().unwrap_or_default()) {
             return self.send(input);
         }
         let line_no = input.line_no();
         let path = || file.path().map(Path::to_path_buf);
-        let Some(name) = read_file_name(input.input_text()) else {
+        let Some(name) = read_file_name(input.input_text().unwrap_or_default()) else {
             return Err(ReadError::BadReadInput {
                 path: path(),
                 line_no,
@@ -607,7 +609,7 @@ mod tests {
         let warnings = handle.join().unwrap().unwrap();
         assert!(warnings.is_empty());
         assert_eq!(inputs.len(), 2);
-        assert_eq!(inputs[1].input_text(), "1 0 -1\n");
+        assert_eq!(inputs[1].input_text().unwrap_or_default(), "1 0 -1\n");
     }
 
     fn read(text: &str, start_block: Option<BlockType>) -> ReadOutput {
@@ -622,14 +624,14 @@ mod tests {
     fn chunks(output: &ReadOutput) -> Vec<(BlockType, usize, &str)> {
         root(output)
             .iter()
-            .map(|input| (input.block_type(), input.line_no(), input.input_text()))
+            .map(|input| (input.block_type(), input.line_no(), input.input_text().unwrap_or_default()))
             .collect()
     }
 
     fn cells(text: &str) -> Vec<String> {
         root(&read(text, Some(BlockType::Cell)))
             .iter()
-            .map(|input| input.input_text().to_string())
+            .map(|input| input.input_text().unwrap_or_default().to_string())
             .collect()
     }
 
@@ -713,7 +715,7 @@ mod tests {
             .find(|input| input.read_target().is_some())
             .unwrap();
         assert_eq!(
-            read.input_text(),
+            read.input_text().unwrap_or_default(),
             "C this is a comment\nread file=testReadTarget.imcnp\n"
         );
     }
@@ -740,7 +742,7 @@ mod tests {
         let code = format!("1 0 {}", "1 ".repeat(40));
         let output = collect(code.as_bytes(), None, Some(BlockType::Cell), (6, 1, 0)).unwrap();
         assert_eq!(
-            root(&output)[0].input_text(),
+            root(&output)[0].input_text().unwrap_or_default(),
             format!("{}\n", code[..80].trim_end())
         );
         assert!(matches!(
@@ -756,7 +758,7 @@ mod tests {
             let text = long.repeat(2);
             let output = read(&text, Some(BlockType::Cell));
             assert_eq!(
-                root(&output)[0].input_text(),
+                root(&output)[0].input_text().unwrap_or_default(),
                 format!("{}\n", text.trim_end())
             );
             assert!(output.warnings.is_empty());
@@ -807,7 +809,7 @@ mod tests {
                     .and_then(|file| file.path())
                     .and_then(Path::file_name)
                     .map(|name| name.to_str().unwrap().to_string());
-                (input.input_text().to_string(), target)
+                (input.input_text().unwrap_or_default().to_string(), target)
             })
             .collect();
         // Each `read` input is followed by the inputs of the file it names.
