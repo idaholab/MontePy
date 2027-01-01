@@ -48,7 +48,7 @@ fn surface_id<P: Padding>(input: &mut &str) -> ModalResult<SyntaxNode> {
 /// surface = start_padding? surface_id negatable_id? surface_type real_sequence?
 ///           (* real_sequence only at full depth *)
 /// ```
-fn surface<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
+pub fn surface<P: Padding, D: Depth>(input: &mut &str) -> ModalResult<SyntaxNode> {
     let mut node = SyntaxNode::default();
     // start pad
     let start_pad = opt(start_padding::<P>).parse_next(input)?.flatten();

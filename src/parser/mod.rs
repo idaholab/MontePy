@@ -17,13 +17,13 @@
 //!
 //! The rules are a summary. The code is the reference where they differ.
 
-mod cell;
+pub mod cell;
 mod error;
 mod geometry;
 mod parameters;
-mod primitives;
+pub mod primitives;
 mod sequences;
-mod surface_parser;
+pub mod surface;
 
 use crate::file_reader::*;
 use crate::mcnp_input::mcnp_input::{BlockType, Input, InputFile};
