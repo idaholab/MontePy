@@ -80,8 +80,8 @@ pub mod mcnp_input {
         /// Parses the text into a syntax tree, then clears the text.
         ///
         /// If the text can't be parsed, the error is returned and the text is kept.
-        /// Message, title and data inputs have no parser here yet, so they are
-        /// left unparsed with their text kept.
+        /// Data inputs have no parser here yet, so they are left unparsed with their
+        /// text kept.
         pub fn parse<P: Padding, D: Depth>(&mut self) -> Result<(), ParsingError> {
             // Already parsed.
             let Some(text) = self._input_text.as_deref() else {
@@ -90,7 +90,9 @@ pub mod mcnp_input {
             let parser: fn(&mut &str) -> ModalResult<SyntaxNode> = match self._block_type {
                 BlockType::Cell => parser::cell::cell::<P, D>,
                 BlockType::Surface => parser::surface::surface::<P, D>,
-                BlockType::Message | BlockType::Title | BlockType::Data => return Ok(()),
+                BlockType::Title => parser::text_block::title,
+                BlockType::Message => parser::text_block::message::<P>,
+                BlockType::Data => return Ok(()),
             };
             let source = Source {
                 path: self._input_file.path().and_then(Path::to_str).unwrap_or(""),

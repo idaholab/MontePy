@@ -1,6 +1,6 @@
 //! The `key=value` parameters of an input.
 
-use crate::enums::{CellParameter, LikeParameter};
+use crate::enums::{CellParameter, LikeParameter, MessageParameter};
 use crate::parser::primitives::*;
 use crate::parser::sequences::*;
 use crate::syntax_node::classifier_node::ClassifierNode;
@@ -32,12 +32,29 @@ pub struct ClassifierRules {
     pub particles: bool,
 }
 
+/// Whether a parameter's data is required, optional, or not given at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DataKind {
+    /// The usual `name=data`, where the data must be given.
+    #[default]
+    Required,
+    /// The data may be left out, as in the `m` of `C m`.
+    Optional,
+    /// There is no data, as in `print`.
+    Absent,
+}
+
 /// The parameter names one type of input allows.
 pub trait ParameterName: Copy + FromStr<Err: std::error::Error + Send + Sync + 'static> {
     /// The name in lower case.
     fn name(self) -> &'static str;
 
     fn rules(self) -> ClassifierRules;
+
+    /// Whether the data is required, optional, or absent. Most names require it.
+    fn data_kind(self) -> DataKind {
+        DataKind::Required
+    }
 
     /// Parses what follows the separator. The rule depends on the name; see the impl for
     /// each one.
@@ -187,6 +204,43 @@ impl ParameterName for LikeParameter {
     }
 }
 
+impl ParameterName for MessageParameter {
+    fn name(self) -> &'static str {
+        self.as_str()
+    }
+
+    fn rules(self) -> ClassifierRules {
+        ClassifierRules::default()
+    }
+
+    /// Options such as `print` have no data, and `c` may leave out its dump number.
+    fn data_kind(self) -> DataKind {
+        use MessageParameter::*;
+        match self {
+            Balance | Eol | Fatal | Notek | Print => DataKind::Absent,
+            C => DataKind::Optional,
+            Cn | Dbug | Tasks => DataKind::Required,
+            _ => DataKind::Required,
+        }
+    }
+
+    /// The rule for each name in `MessageParameter`.
+    ///
+    /// ```text
+    /// data = word                (* a file name, as in o=sphere.o *)
+    ///      | uinteger            (* cn, c, dbug and tasks *)
+    ///      | (* none *)          (* balance, eol, fatal, notek and print *)
+    /// ```
+    fn data<P: Padding>(self, input: &mut &str) -> ModalResult<SyntaxNodeEnum> {
+        use MessageParameter::*;
+        match self {
+            C | Cn | Dbug | Tasks => uinteger::<P>.map(Into::into).parse_next(input),
+            Balance | Eol | Fatal | Notek | Print => Err(ErrMode::Backtrack(ContextError::new())),
+            _ => word::<P>.map(Into::into).parse_next(input),
+        }
+    }
+}
+
 /// A word, such as the `.7X` of `ext`.
 ///
 /// ```text
@@ -329,17 +383,34 @@ pub fn parameter<K: ParameterName, P: Padding>(
     let key = name.key(&classifier);
     let mut node = SyntaxNode::default();
     node.insert("classifier", classifier.into());
-    let separator = cut_err(separator::<P>)
-        .context(StrContext::Label("parameter"))
-        .context(StrContext::Expected(StrContextValue::Description(
-            "`=` or a space",
-        )))
-        .parse_next(input)?;
-    node.insert("seperator", separator.into());
-    let data = cut_err(|input: &mut &str| name.data::<P>(input))
-        .context(StrContext::Label("parameter data"))
-        .parse_next(input)?;
-    node.insert("data", data);
+    match name.data_kind() {
+        DataKind::Required => {
+            let separator = cut_err(separator::<P>)
+                .context(StrContext::Label("parameter"))
+                .context(StrContext::Expected(StrContextValue::Description(
+                    "`=` or a space",
+                )))
+                .parse_next(input)?;
+            node.insert("seperator", separator.into());
+            let data = cut_err(|input: &mut &str| name.data::<P>(input))
+                .context(StrContext::Label("parameter data"))
+                .parse_next(input)?;
+            node.insert("data", data);
+        }
+        DataKind::Optional | DataKind::Absent => {
+            // a name with no data may still be followed by padding, so it may be the last
+            if let Some(separator) = opt(separator::<P>).parse_next(input)? {
+                node.insert("seperator", separator.into());
+            }
+            if name.data_kind() == DataKind::Optional {
+                if let Some(data) =
+                    opt(|input: &mut &str| name.data::<P>(input)).parse_next(input)?
+                {
+                    node.insert("data", data);
+                }
+            }
+        }
+    }
     Ok((key, node))
 }
 
@@ -354,13 +425,15 @@ pub fn parameters<K: ParameterName, P: Padding>(input: &mut &str) -> ModalResult
     let mut parameters = ParametersNode::default();
     loop {
         let start = *input;
-        let Some((_, node)) = opt(parameter::<K, P>).parse_next(input)? else {
+        let Some((key, node)) = opt(parameter::<K, P>).parse_next(input)? else {
             return Ok(parameters);
         };
-        parameters.append(share(node), false).map_err(|error| {
-            *input = start;
-            ErrMode::Cut(ContextError::from_external_error(input, error))
-        })?;
+        parameters
+            .append_keyed(key, share(node), false)
+            .map_err(|error| {
+                *input = start;
+                ErrMode::Cut(ContextError::from_external_error(input, error))
+            })?;
     }
 }
 

@@ -95,6 +95,19 @@ impl ParametersNode {
         is_default: bool,
     ) -> Result<(), ParameterError> {
         let key = ParameterKey::of(&tree.lock().unwrap())?;
+        self.append_keyed(key, tree, is_default)
+    }
+
+    /// Adds a parameter at the end, under a key the parser has already worked out.
+    ///
+    /// A key can differ from the spelling in the tree: `i` is the `inp` of a message
+    /// block, for example.
+    pub fn append_keyed(
+        &mut self,
+        key: ParameterKey,
+        tree: Shared<SyntaxNode>,
+        is_default: bool,
+    ) -> Result<(), ParameterError> {
         if self.parameters.contains_key(&key) {
             return Err(ParameterError::Redundant(key));
         }

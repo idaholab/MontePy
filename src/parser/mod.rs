@@ -24,6 +24,7 @@ mod parameters;
 pub mod primitives;
 mod sequences;
 pub mod surface;
+pub mod text_block;
 
 use crate::file_reader::*;
 use crate::mcnp_input::mcnp_input::{BlockType, Input, InputFile};
